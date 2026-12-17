@@ -19,9 +19,11 @@ public sealed class SolidEdgeSession : IAsyncDisposable
     private readonly Thread _staThread;
     private readonly ILogger<SolidEdgeSession> _logger;
     private dynamic? _application;
+    private bool _launchedBySession;
     private bool _disposed;
 
     public DiagnosticRingBuffer Diagnostics { get; }
+    public bool LaunchedBySession => _launchedBySession;
 
     public SolidEdgeSession(ILogger<SolidEdgeSession>? logger = null, DiagnosticRingBuffer? diagnostics = null)
     {
@@ -111,6 +113,7 @@ public sealed class SolidEdgeSession : IAsyncDisposable
             catch
             {
                 _application = null;
+                _launchedBySession = false;
             }
         }
 
@@ -118,6 +121,7 @@ public sealed class SolidEdgeSession : IAsyncDisposable
         if (TryGetActiveObject(SeConstants.ProgIdApplication, out object? activeObj) && activeObj is not null)
         {
             _application = activeObj;
+            _launchedBySession = false;
             try
             {
                 _application.DisplayAlerts = false;
@@ -142,6 +146,7 @@ public sealed class SolidEdgeSession : IAsyncDisposable
         _application = Activator.CreateInstance(seType)
             ?? throw new InvalidOperationException("Failed to create SolidEdge.Application COM instance.");
 
+        _launchedBySession = true;
         _application.Visible = visible;
         _application.DisplayAlerts = false;
         return _application;
@@ -162,6 +167,7 @@ public sealed class SolidEdgeSession : IAsyncDisposable
         catch
         {
             _application = null;
+            _launchedBySession = false;
             return ConnectOnSta(launchIfNotRunning: true, visible: true);
         }
     }
@@ -177,6 +183,7 @@ public sealed class SolidEdgeSession : IAsyncDisposable
         catch
         {
             _application = null;
+            _launchedBySession = false;
             return null;
         }
     }

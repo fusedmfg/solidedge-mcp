@@ -86,16 +86,7 @@ internal sealed class SketchProfileBuilder
         if (pts.Count < 3)
             throw new ArgumentException("Closed polygon requires at least 3 points.");
 
-        // Normalize to counter-clockwise winding so Solid Edge ProfileSide=igLeft is ALWAYS interior
-        double signedArea2 = 0;
-        for (int i = 0; i < pts.Count; i++)
-        {
-            var a = pts[i];
-            var b = pts[(i + 1) % pts.Count];
-            signedArea2 += (a.X * b.Y) - (b.X * a.Y);
-        }
-
-        IReadOnlyList<Point2D> ordered = signedArea2 < 0 ? pts.Reverse().ToList() : pts;
+        IReadOnlyList<Point2D> ordered = NormalizeToCcw(pts);
         var lines = new List<object>(ordered.Count);
 
         for (int i = 0; i < ordered.Count; i++)
@@ -170,9 +161,15 @@ internal sealed class SketchProfileBuilder
         if (fitPointsMm.Count < 4)
             throw new ArgumentException("Closed B-spline requires at least 4 fit points.");
 
-        var closed = new List<Point2D>(fitPointsMm);
-        if (double.Hypot(closed[^1].X - closed[0].X, closed[^1].Y - closed[0].Y) > 1e-4)
-            closed.Add(closed[0]);
+        // Strip trailing duplicate closing point (if present), normalize ring to CCW so ProfileSide=igLeft is interior, then close
+        var ring = new List<Point2D>(fitPointsMm);
+        if (ring.Count > 1 && double.Hypot(ring[^1].X - ring[0].X, ring[^1].Y - ring[0].Y) <= 1e-4)
+            ring.RemoveAt(ring.Count - 1);
+        if (ring.Count < 3)
+            throw new ArgumentException("Closed B-spline requires at least 3 distinct fit points.");
+
+        var closed = new List<Point2D>(NormalizeToCcw(ring));
+        closed.Add(closed[0]);
 
         double[] coords = new double[closed.Count * 2];
         for (int i = 0; i < closed.Count; i++)
@@ -186,6 +183,18 @@ internal sealed class SketchProfileBuilder
         _originM = [coords[0], coords[1]];
         _segmentCount++;
         return this;
+    }
+
+    private static IReadOnlyList<Point2D> NormalizeToCcw(IReadOnlyList<Point2D> pts)
+    {
+        double signedArea2 = 0;
+        for (int i = 0; i < pts.Count; i++)
+        {
+            var a = pts[i];
+            var b = pts[(i + 1) % pts.Count];
+            signedArea2 += (a.X * b.Y) - (b.X * a.Y);
+        }
+        return signedArea2 < 0 ? pts.Reverse().ToList() : pts;
     }
 
     public SketchProfileBuilder AddOpenPolyline(IReadOnlyList<Point2D> pts)

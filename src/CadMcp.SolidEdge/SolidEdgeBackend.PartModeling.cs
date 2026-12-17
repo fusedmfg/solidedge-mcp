@@ -101,6 +101,7 @@ public sealed partial class SolidEdgeBackend
                 dynamic feat = request.IsCutout
                     ? model.RevolvedCutouts.AddFinite(built.Profile, built.RefAxis, SeConstants.IgLeft, SeConstants.IgRight, angleRad)
                     : model.RevolvedProtrusions.AddFinite(built.Profile, built.RefAxis, SeConstants.IgRight, SeConstants.IgRight, angleRad);
+                ReferenceResolver.ValidateFeatureStatus(feat, request.IsCutout ? "RevolvedCutout" : "RevolvedProtrusion");
                 featName = ComInterop.TryGetName(feat, "RevolvedFeature");
             }
 
@@ -132,7 +133,9 @@ public sealed partial class SolidEdgeBackend
                 holeType = SeConstants.IgTappedHole;
                 diaMm = spec.MajorDiameterMm;
                 threadMinor = SeConstants.MmToM(spec.RecommendedTapDrillMm);
-                threadDesc = spec.Designation;
+                // Pass caller's designation (e.g. "M5") so Solid Edge's hole table recognizes standard ISO/ANSI keys
+                // (canonical "M5x0.8" is rejected by Solid Edge's default ISO Metric HoleSize table).
+                threadDesc = request.ThreadDesignation.Trim();
             }
             else if (request.CounterboreDiameterMm is > 0 && request.CounterboreDepthMm is > 0)
             {
@@ -155,10 +158,38 @@ public sealed partial class SolidEdgeBackend
                 Type.Missing, Type.Missing, Type.Missing, Type.Missing, Type.Missing, Type.Missing,
                 threadDesc, true)!;
 
-            dynamic hole = request.ThroughAll
-                ? model.Holes.AddThroughAllEx(built.Profile, SeConstants.IgLeft, holeData, request.PhysicalThread)
-                : model.Holes.AddFiniteEx(built.Profile, SeConstants.IgLeft, SeConstants.MmToM(request.DepthMm), holeData, request.PhysicalThread);
+            if (holeType == SeConstants.IgTappedHole && !string.IsNullOrWhiteSpace(request.ThreadDesignation))
+            {
+                // Populate Solid Edge's internal thread table entry when recognized by the active template's
+                // hole table (e.g. "M5" in ISO Metric). If unrecognized (e.g. ANSI thread in a Metric template),
+                // Solid Edge zeroes HoleDiameter and corrupts the HoleData record, so recreate cleanly without it.
+                ComInterop.TrySetProperty((object)holeData, "ThreadDataByDescription", request.ThreadDesignation.Trim());
+                bool matched = false;
+                try { matched = Convert.ToDouble(holeData.HoleDiameter) > 0; } catch { }
+                if (!matched)
+                {
+                    holeData = ComInterop.Invoke((object)doc.HoleDataCollection, "Add", _logger,
+                        holeType, SeConstants.MmToM(diaMm), cbDia, cbDepth, csDia, csAngle,
+                        Type.Missing, Type.Missing, Type.Missing, Type.Missing,
+                        threadMinor, Type.Missing,
+                        request.ThroughAll ? Type.Missing : SeConstants.MmToM(request.DepthMm),
+                        Type.Missing, Type.Missing, Type.Missing, Type.Missing, Type.Missing, Type.Missing,
+                        threadDesc, true)!;
+                }
+            }
 
+            int holeSide = request.Direction switch
+            {
+                ExtrudeDirection.Positive => SeConstants.IgRight,
+                ExtrudeDirection.Negative => SeConstants.IgLeft,
+                _ => throw new ArgumentException("Hole direction must be 'Positive' or 'Negative' (Solid Edge holes do not support Symmetric extent).")
+            };
+
+            dynamic hole = request.ThroughAll
+                ? model.Holes.AddThroughAllEx(built.Profile, holeSide, holeData, request.PhysicalThread)
+                : model.Holes.AddFiniteEx(built.Profile, holeSide, SeConstants.MmToM(request.DepthMm), holeData, request.PhysicalThread);
+
+            ReferenceResolver.ValidateFeatureStatus(hole, "Hole");
             built.Hide();
             return new OperationResult(
                 true,
@@ -182,6 +213,7 @@ public sealed partial class SolidEdgeBackend
             }
 
             dynamic round = model.Rounds.Add(count, edgeArr, radArr);
+            ReferenceResolver.ValidateFeatureStatus(round, "Round");
             return new OperationResult(true, $"Applied R{radiusMm:F2} mm fillet to {count} edges.", ComInterop.TryGetName(round, "Round"));
         }, ct);
 
@@ -196,6 +228,7 @@ public sealed partial class SolidEdgeBackend
                 edgeArr[i] = edges.Item(i + 1);
 
             dynamic chamfer = model.Chamfers.AddEqualSetback(count, edgeArr, SeConstants.MmToM(setbackMm));
+            ReferenceResolver.ValidateFeatureStatus(chamfer, "Chamfer");
             return new OperationResult(true, $"Applied {setbackMm:F2} mm chamfer to {count} edges.", ComInterop.TryGetName(chamfer, "Chamfer"));
         }, ct);
 
@@ -249,6 +282,7 @@ public sealed partial class SolidEdgeBackend
             }
 
             dynamic round = model.Rounds.Add(selected.Length, selected, radii);
+            ReferenceResolver.ValidateFeatureStatus(round, "Round");
             return new OperationResult(true, $"Applied R{radiusMm:F2} mm fillet to {selected.Length} selected edges.", ComInterop.TryGetName(round, "Round"));
         }, ct);
 
@@ -264,6 +298,7 @@ public sealed partial class SolidEdgeBackend
                 selected[i] = allEdges.Item(edgeIndices[i]);
 
             dynamic chamfer = model.Chamfers.AddEqualSetback(selected.Length, selected, SeConstants.MmToM(setbackMm));
+            ReferenceResolver.ValidateFeatureStatus(chamfer, "Chamfer");
             return new OperationResult(true, $"Applied {setbackMm:F2} mm chamfer to {selected.Length} selected edges.", ComInterop.TryGetName(chamfer, "Chamfer"));
         }, ct);
 
@@ -320,6 +355,7 @@ public sealed partial class SolidEdgeBackend
 
             dynamic pat = ComInterop.InvokeByRef((object)model.Patterns, "Add", new[] { 1 }, _logger,
                 featArray.Length, featArray, (object)built.Profile, SeConstants.SeFastPattern)!;
+            ReferenceResolver.ValidateFeatureStatus(pat, "CircularPattern");
             built.Hide();
             return new OperationResult(true, $"Created {request.Count}x circular pattern ({request.TotalAngleDeg:F1}°).", ComInterop.TryGetName(pat, "CircularPattern"));
         }, ct);
@@ -338,6 +374,7 @@ public sealed partial class SolidEdgeBackend
 
             dynamic pat = ComInterop.InvokeByRef((object)model.Patterns, "Add", new[] { 1 }, _logger,
                 featArray.Length, featArray, (object)built.Profile, SeConstants.SeFastPattern)!;
+            ReferenceResolver.ValidateFeatureStatus(pat, "LinearPattern");
             built.Hide();
             return new OperationResult(true, $"Created {request.CountX}x{request.CountY} linear pattern ({request.SpacingXMm}x{request.SpacingYMm} mm).", ComInterop.TryGetName(pat, "LinearPattern"));
         }, ct);
@@ -351,6 +388,7 @@ public sealed partial class SolidEdgeBackend
             dynamic mirrorPlane = ReferenceResolver.ResolveRefPlane(doc, request.MirrorPlane, request.PlaneOffsetMm);
 
             dynamic mirror = model.MirrorCopies.Add(mirrorPlane, featArray.Length, featArray);
+            ReferenceResolver.ValidateFeatureStatus(mirror, "MirrorCopy");
             return new OperationResult(true, $"Mirrored {featArray.Length} feature(s) across {request.MirrorPlane}.", ComInterop.TryGetName(mirror, "MirrorCopy"));
         }, ct);
 
@@ -417,6 +455,7 @@ public sealed partial class SolidEdgeBackend
                     SeConstants.IgNone, 0.0, ComInterop.NullDispatch,
                     SeConstants.IgNone, 0.0,
                     SeConstants.IgNone, 0.0)!;
+                ReferenceResolver.ValidateFeatureStatus(feat, "LoftedProtrusion");
                 featName = ComInterop.TryGetName(feat, "LoftedProtrusion");
             }
 
@@ -488,6 +527,7 @@ public sealed partial class SolidEdgeBackend
                 dynamic feat = ComInterop.Invoke(targetColl, "Add", _logger,
                     1, traceCurves, traceTypes, 1, crossSections, crossTypes, origins, segMaps,
                     SeConstants.IgRight, SeConstants.IgNone, 0.0, ComInterop.NullDispatch, SeConstants.IgNone, 0.0, ComInterop.NullDispatch)!;
+                ReferenceResolver.ValidateFeatureStatus(feat, request.IsCutout ? "SweptCutout" : "SweptProtrusion");
                 featName = ComInterop.TryGetName(feat, "SweptFeature");
             }
 
@@ -516,6 +556,7 @@ public sealed partial class SolidEdgeBackend
             {
                 thinWall = model.Thinwalls.Add(side, SeConstants.MmToM(wallThicknessMm));
             }
+            ReferenceResolver.ValidateFeatureStatus(thinWall, "ThinWall");
             return new OperationResult(true, $"Shelled body to {wallThicknessMm:F2} mm wall thickness ({openFaceIndices?.Count ?? 0} open face(s)).", ComInterop.TryGetName(thinWall, "ThinWall"));
         }, ct);
 
@@ -538,6 +579,7 @@ public sealed partial class SolidEdgeBackend
             }
 
             dynamic draft = model.Drafts.Add(plane, faceArr.Length, faceArr, angleArr, SeConstants.IgInside);
+            ReferenceResolver.ValidateFeatureStatus(draft, "Draft");
             return new OperationResult(true, $"Applied {angleDegrees:F2}° draft to {faceArr.Length} face(s).", ComInterop.TryGetName(draft, "Draft"));
         }, ct);
 
@@ -560,6 +602,7 @@ public sealed partial class SolidEdgeBackend
                 : ComInterop.InvokeByRef((object)model.WebNetworks, "Add", [1], _logger,
                     1, profiles, SeConstants.MmToM(request.ThicknessMm),
                     SeConstants.SeWebNormal, SeConstants.SeWebExtendToNext, SeConstants.SeWebProfileExtend)!;
+            ReferenceResolver.ValidateFeatureStatus(web, "Rib");
             built.Hide();
             return new OperationResult(true, $"Added {request.ThicknessMm:F2} mm structural rib.", ComInterop.TryGetName(web, "Rib"));
         }, ct);

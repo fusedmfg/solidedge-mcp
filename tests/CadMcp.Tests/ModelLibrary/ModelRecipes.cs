@@ -155,9 +155,11 @@ public static class ModelRecipes
                     new(0, 0), new(60, 0), new(60, 8), new(8, 8), new(8, 50), new(0, 50)
                 };
                 await rig.Modeling.ExtrudePolygonAsync(JsonSerializer.Serialize(lPts), depthMm: 40.0, plane: "FrontXZ", ct: ct);
-                await rig.Modeling.CreateHoleAsync(35.0, 12.0, throughAll: true, threadDesignation: "M6", ct: ct);
-                await rig.Modeling.CreateHoleAsync(35.0, 28.0, throughAll: true, threadDesignation: "M6", ct: ct);
-                await rig.Modeling.ChamferAllEdgesAsync(1.0, ct);
+                await rig.Modeling.CreateHoleAsync(35.0, -12.0, throughAll: true, threadDesignation: "M6", ct: ct);
+                await rig.Modeling.CreateHoleAsync(35.0, -28.0, throughAll: true, threadDesignation: "M6", ct: ct);
+                string bracketEdges = await rig.Advanced.QueryEdgesAsync("Line", minLengthMm: 50.0, ct: ct);
+                var outerEdges = ExtractIndices(bracketEdges, maxCount: 2, fallback: [1, 2]);
+                await rig.Advanced.ChamferEdgesAsync(JsonSerializer.Serialize(outerEdges), 1.0, ct);
                 await rig.Interop.ExportParasolidAsync(Path.Combine(outDir, "08_gusseted_l_bracket.x_t"), false, ct);
             }),
 
@@ -204,9 +206,9 @@ public static class ModelRecipes
                 await rig.Modeling.ExtrudeBoxAsync(80.0, 50.0, 40.0, ct: ct);
                 // Main longitudinal gallery along FrontXZ
                 await rig.Modeling.ExtrudeCylinderAsync(diameterMm: 12.0, heightMm: 70.0, plane: "RightYZ", centerXMm: 0, centerYMm: 20.0, planeOffsetMm: -35.0, isCutout: true, ct: ct);
-                // 3 vertical drop ports on TopXY
+                // 3 vertical drop ports on TopXY (top face at Z=40 drilling downward)
                 foreach (double x in new[] { -22.0, 0.0, 22.0 })
-                    await rig.Modeling.CreateHoleAsync(x, 0, diameterMm: 8.0, depthMm: 22.0, planeOffsetMm: 40.0, ct: ct);
+                    await rig.Modeling.CreateHoleAsync(x, 0, diameterMm: 8.0, depthMm: 22.0, planeOffsetMm: 40.0, direction: "Negative", ct: ct);
                 // ANSI 3/8-16 UNC mounting taps
                 await rig.Modeling.CreateHoleAsync(-30.0, 18.0, depthMm: 15.0, threadDesignation: "3/8-16 UNC", ct: ct);
                 await rig.Modeling.CreateHoleAsync(30.0, -18.0, depthMm: 15.0, threadDesignation: "3/8-16 UNC", ct: ct);
@@ -231,8 +233,9 @@ public static class ModelRecipes
                 // Base mounting holes
                 await rig.Modeling.CreateHoleAsync(-28.0, 0, diameterMm: 6.6, throughAll: true, ct: ct);
                 await rig.Modeling.CreateHoleAsync(28.0, 0, diameterMm: 6.6, throughAll: true, ct: ct);
-                // Top M5 grease fitting tap
-                await rig.Modeling.CreateHoleAsync(0, 0, depthMm: 10.0, planeOffsetMm: 43.0, threadDesignation: "M5", ct: ct);
+                // Top grease-fitting boss + M5 grease tap (8 mm deep into the 9 mm top wall above the Ø22 bore)
+                await rig.Modeling.ExtrudeCylinderAsync(diameterMm: 10.0, heightMm: 6.0, plane: "TopXY", centerXMm: 0, centerYMm: 0, planeOffsetMm: 38.0, ct: ct);
+                await rig.Modeling.CreateHoleAsync(0, 0, depthMm: 8.0, planeOffsetMm: 44.0, threadDesignation: "M5", direction: "Negative", ct: ct);
                 await rig.Modeling.ListFeaturesAsync(ct);
                 await rig.Interop.ExportParasolidAsync(Path.Combine(outDir, "12_bearing_pillow_block.x_t"), false, ct);
             }),
@@ -285,7 +288,7 @@ public static class ModelRecipes
                 await rig.Advanced.ExtrudeSlotAsync(-30, -20, -18, -20, 4.5, 5.0, ct: ct);
                 string edgesJson = await rig.Advanced.QueryEdgesAsync("Line", minLengthMm: 20.0, ct: ct);
                 var longEdges = ExtractIndices(edgesJson, maxCount: 2, fallback: [1, 2]);
-                await rig.Advanced.FilletEdgesAsync(JsonSerializer.Serialize(longEdges), 2.0, ct);
+                await rig.Advanced.FilletEdgesAsync(JsonSerializer.Serialize(longEdges), 0.5, ct);
                 await rig.Interop.ExportParasolidAsync(Path.Combine(outDir, "15_molded_housing_draft_ribs.x_t"), false, ct);
             }),
 
@@ -303,7 +306,7 @@ public static class ModelRecipes
                 string holeJson = await rig.Modeling.CreateHoleAsync(12.0, 0, diameterMm: 5.0, throughAll: true, ct: ct);
                 string holeName = ExtractFeatureName(holeJson, "Hole_2");
                 string holeArrJson = JsonSerializer.Serialize(new[] { holeName });
-                await rig.Advanced.CircularPatternAsync(holeArrJson, 6, 360.0, 0, 0, "TopXY", ct);
+                await rig.Advanced.CircularPatternAsync(holeArrJson, 5, 360.0, 0, 0, "TopXY", ct);
                 await rig.Advanced.MirrorFeaturesAsync(holeArrJson, "RightYZ", 0, ct);
                 await rig.Advanced.CreateDatumPlaneAsync("TopXY", 0, 30.0, ct: ct);
                 await rig.Interop.ExportParasolidAsync(Path.Combine(outDir, "16_spline_cam_pattern_mirror.x_t"), false, ct);

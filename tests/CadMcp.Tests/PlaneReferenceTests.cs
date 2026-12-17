@@ -161,6 +161,33 @@ public sealed class PlaneReferenceTests
             // Regression: non-intersecting cutout must throw igFeatureFailed rather than silently returning Success=true
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 rig.Modeling.ExtrudeCylinderAsync(diameterMm: 10, heightMm: 5, plane: "TopXY", centerXMm: 200, centerYMm: 200, planeOffsetMm: 50, isCutout: true));
+
+            // Regression: CW closed B-spline cutout must normalize to CCW and remove ONLY the interior (~300-450 mm³), not the plate
+            var cwSpline = new[]
+            {
+                new Point2D(25, 10),
+                new Point2D(35, 0),
+                new Point2D(25, -10),
+                new Point2D(15, 0)
+            };
+            double beforeSplineVol = (await backend.GetMassPropertiesAsync()).VolumeCubicMm;
+            await rig.Advanced.ExtrudeSplineAsync(JsonSerializer.Serialize(cwSpline), depthMm: 12, plane: "TopXY", planeOffsetMm: 10, direction: "Negative", isCutout: true);
+            double afterSplineVol = (await backend.GetMassPropertiesAsync()).VolumeCubicMm;
+            double removedSplineVol = beforeSplineVol - afterSplineVol;
+            Assert.InRange(removedSplineVol, 1500, 4500);
+        }
+        finally
+        {
+            try { await rig.Session.CloseDocumentAsync(saveChanges: false); } catch { }
+        }
+
+        // 4. Regression: AddSheetMetalTabAsync applies its thicknessMm override to Material_Thickness
+        try
+        {
+            await backend.CreateNewSheetMetalAsync(thicknessMm: 1.5, bendRadiusMm: 1.5);
+            await backend.AddSheetMetalTabAsync(widthMm: 50, depthMm: 40, thicknessMm: 3.0);
+            var smBbox = await backend.GetBoundingBoxAsync();
+            Assert.InRange(smBbox.SizeZMm, 2.9, 3.1);
         }
         finally
         {

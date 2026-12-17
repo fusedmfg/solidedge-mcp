@@ -10,24 +10,30 @@ public sealed partial class SolidEdgeBackend
     public Task<DocumentInfo> CreateNewSheetMetalAsync(double thicknessMm = 1.5, double bendRadiusMm = 1.5, double kFactor = 0.33, CancellationToken ct = default) =>
         _session.RunOnStaAsync<DocumentInfo>(() =>
         {
+            if (thicknessMm <= 0)
+                throw new ArgumentOutOfRangeException(nameof(thicknessMm), "Sheet metal thickness must be positive.");
+            if (bendRadiusMm <= 0)
+                throw new ArgumentOutOfRangeException(nameof(bendRadiusMm), "Bend radius must be positive.");
+
             dynamic app = _session.GetApplicationOnSta();
             dynamic doc = app.Documents.Add(SeConstants.ProgIdSheetMetalDocument);
-            ReferenceResolver.EnsureOrderedMode(doc);
-            try
-            {
-                doc.Variables.Edit("Material_Thickness", $"{thicknessMm} mm");
-                doc.Variables.Edit("Bend_Radius", $"{bendRadiusMm} mm");
-                doc.Variables.Edit("Neutral_Factor", kFactor.ToString("G", System.Globalization.CultureInfo.InvariantCulture));
-            }
-            catch { /* template variable names vary by locale */ }
+            doc.ModelingMode = SeConstants.SeModelingModeSynchronous;
+            doc.SetGlobalParameter(SeConstants.SeSheetMetalGlobalMaterialThickness, SeConstants.MmToM(thicknessMm));
+            doc.SetGlobalParameter(SeConstants.SeSheetMetalGlobalBendRadius, SeConstants.MmToM(bendRadiusMm));
+            doc.SetGlobalParameter(SeConstants.SeSheetMetalGlobalNeutralFactor, kFactor);
             return DescribeDocument(doc);
         }, ct);
 
     public Task<OperationResult> AddSheetMetalTabAsync(double widthMm, double depthMm, double thicknessMm = 1.5, PlaneReference plane = default, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
+            if (thicknessMm <= 0)
+                throw new ArgumentOutOfRangeException(nameof(thicknessMm), "Sheet metal thickness must be positive.");
+
             dynamic doc = GetActiveDoc();
-            ReferenceResolver.EnsureOrderedMode(doc);
+            doc.ModelingMode = SeConstants.SeModelingModeSynchronous;
+            doc.SetGlobalParameter(SeConstants.SeSheetMetalGlobalMaterialThickness, SeConstants.MmToM(thicknessMm));
+
             dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, plane, 0);
 
             var built = SketchProfileBuilder.Begin(doc, refPlane, _logger)
@@ -47,10 +53,12 @@ public sealed partial class SolidEdgeBackend
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             dynamic edge = model.Body.Edges(SeConstants.IgQueryAll).Item(request.EdgeIndex);
 
-            int side = request.FlipSide ? SeConstants.IgLeft : SeConstants.IgRight;
-            dynamic flange = model.Flanges.Add(edge, side, SeConstants.MmToM(request.LengthMm));
+            double signedLenM = SeConstants.MmToM(request.FlipSide ? -request.LengthMm : request.LengthMm);
+            dynamic flange = model.Flanges.AddSync(edge, signedLenM);
             if (flange is null)
                 throw new InvalidOperationException($"Solid Edge could not create a flange on edge #{request.EdgeIndex} (select a sheet-metal thickness-boundary bend edge).");
+
+            ReferenceResolver.ValidateFeatureStatus(flange, "Flange");
 
             if (Math.Abs(request.BendAngleDeg - 90.0) > 1e-4)
                 ComInterop.TrySetProperty((object)flange, "BendAngle", SeConstants.DegToRad(request.BendAngleDeg));

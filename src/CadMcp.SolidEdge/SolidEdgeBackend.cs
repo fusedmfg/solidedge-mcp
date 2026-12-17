@@ -33,7 +33,7 @@ public sealed partial class SolidEdgeBackend : ICadBackend
         {
             bool wasRunning = _session.TryGetCachedApplicationOnSta() is not null;
             dynamic app = _session.ConnectOnSta(launchIfNotRunning, visible);
-            var status = BuildStatus(app);
+            var status = BuildStatus(app, _session.LaunchedBySession);
             SolidEdgeLog.Connected(_logger, status.BackendVersion, wasRunning, status.OpenDocumentCount);
             return status;
         }, ct);
@@ -54,7 +54,7 @@ public sealed partial class SolidEdgeBackend : ICadBackend
                     ActiveDocumentPath: null,
                     OpenDocumentCount: 0);
             }
-            return BuildStatus(app);
+            return BuildStatus(app, _session.LaunchedBySession);
         }, ct);
 
     public Task<DocumentInfo> CreateNewPartAsync(string? templatePath = null, CancellationToken ct = default) =>
@@ -161,7 +161,7 @@ public sealed partial class SolidEdgeBackend : ICadBackend
         }
     }
 
-    private static CadSessionStatus BuildStatus(dynamic app)
+    private static CadSessionStatus BuildStatus(dynamic app, bool launchedBySession)
     {
         string version = "";
         int docCount = 0;
@@ -188,7 +188,8 @@ public sealed partial class SolidEdgeBackend : ICadBackend
             KernelVersion: DetectInstalledParasolidVersion(),
             ActiveDocumentName: activeName,
             ActiveDocumentPath: activePath,
-            OpenDocumentCount: docCount);
+            OpenDocumentCount: docCount,
+            LaunchedBySession: launchedBySession);
     }
 
     private static DocumentInfo DescribeDocument(dynamic doc)

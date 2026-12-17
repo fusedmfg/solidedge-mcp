@@ -1,0 +1,11 @@
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.pdf binary
+*.par binary
+*.asm binary
+*.psm binary
+*.dft binary
+*.x_b binary
+*.nupkg binary

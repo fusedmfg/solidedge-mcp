@@ -16,6 +16,11 @@ internal static class SeConstants
     public const int SeModelingModeSynchronous = 1;
     public const int SeModelingModeOrdered = 2;
 
+    // SheetMetalGlobalConstants
+    public const int SeSheetMetalGlobalMaterialThickness = 4;
+    public const int SeSheetMetalGlobalBendRadius = 5;
+    public const int SeSheetMetalGlobalNeutralFactor = 8;
+
     // PatternTypeConstants & PatternOffsetTypeConstants
     public const int SeSmartPattern = 0;
     public const int SeFastPattern = 1;

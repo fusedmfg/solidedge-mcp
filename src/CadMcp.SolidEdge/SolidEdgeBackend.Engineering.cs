@@ -80,6 +80,7 @@ public sealed partial class SolidEdgeBackend
                 (object)cutter.RefAxis!, SeConstants.IgStart, 1, sections, SeConstants.IgRight,
                 heightM, pitchM, turns, helixDir)!;
 
+            ReferenceResolver.ValidateFeatureStatus(helixCut, "HelixCutout");
             cutter.Hide();
             ReferenceResolver.FitActiveView(doc);
 
@@ -146,6 +147,7 @@ public sealed partial class SolidEdgeBackend
                     (object)axisBuilt.RefAxis!, SeConstants.IgStart, 1, sections, SeConstants.IgRight,
                     heightM, leadM, turns, helixDir)!;
 
+                ReferenceResolver.ValidateFeatureStatus(helixGear, "HelixProtrusion");
                 gearProf.Hide();
                 gearFeatName = ComInterop.TryGetName(helixGear, "HelicalGear");
             }

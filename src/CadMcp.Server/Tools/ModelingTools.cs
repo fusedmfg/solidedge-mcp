@@ -113,6 +113,7 @@ public sealed class ModelingTools(ICadBackend cad)
         [Description("Optional counterbore depth (mm).")] double? counterboreDepthMm = null,
         [Description("Optional countersink diameter (mm).")] double? countersinkDiameterMm = null,
         [Description("Optional countersink angle (deg, e.g. 90 or 82).")] double? countersinkAngleDeg = null,
+        [Description("Drill direction relative to plane normal: Positive (+normal, default) or Negative (-normal).")] string direction = "Positive",
         CancellationToken ct = default)
     {
         var req = new HoleRequest(
@@ -120,7 +121,8 @@ public sealed class ModelingTools(ICadBackend cad)
             PlaneReference.Parse(plane),
             planeOffsetMm, threadDesignation, physicalThread,
             counterboreDiameterMm, counterboreDepthMm,
-            countersinkDiameterMm, countersinkAngleDeg);
+            countersinkDiameterMm, countersinkAngleDeg,
+            Enum.Parse<ExtrudeDirection>(direction, ignoreCase: true));
         var res = await cad.CreateHoleAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }

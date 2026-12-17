@@ -143,7 +143,8 @@ public sealed record CadSessionStatus(
     string KernelVersion,
     string? ActiveDocumentName,
     string? ActiveDocumentPath,
-    int OpenDocumentCount);
+    int OpenDocumentCount,
+    bool LaunchedBySession = false);
 
 public sealed record DocumentInfo(
     string Name,
@@ -277,7 +278,8 @@ public sealed record HoleRequest(
     double? CounterboreDiameterMm = null,
     double? CounterboreDepthMm = null,
     double? CountersinkDiameterMm = null,
-    double? CountersinkAngleDeg = null);
+    double? CountersinkAngleDeg = null,
+    ExtrudeDirection Direction = ExtrudeDirection.Positive);
 
 public sealed record CircularPatternRequest(
     IReadOnlyList<string> FeatureNames,
