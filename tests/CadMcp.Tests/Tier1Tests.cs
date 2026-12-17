@@ -58,7 +58,7 @@ public sealed class Tier1Tests
         foreach (string name in expectedTier1)
             Assert.Contains(name, toolNames);
 
-        Assert.Equal(80, toolNames.Count);
+        Assert.True(toolNames.Count >= 80, $"Expected at least 80 tools, found {toolNames.Count}.");
     }
 
     [Fact]

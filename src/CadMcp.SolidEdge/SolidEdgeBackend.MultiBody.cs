@@ -144,4 +144,98 @@ public sealed partial class SolidEdgeBackend
                 featName,
                 new { VolumeCubicMm = volMm3 });
         }, ct);
+
+    public Task<OperationResult> ScaleBodyAsync(
+        string bodyNameOrIndex,
+        double scaleX,
+        double scaleY,
+        double scaleZ,
+        CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (!double.IsFinite(scaleX) || !double.IsFinite(scaleY) || !double.IsFinite(scaleZ)
+                || scaleX <= 0 || scaleY <= 0 || scaleZ <= 0)
+                throw new ArgumentOutOfRangeException(nameof(scaleX), "Scale factors (scaleX, scaleY, scaleZ) must be finite positive numbers.");
+
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.EnsureOrderedMode(doc);
+            var (idx, modelObj) = ReferenceResolver.ResolveModelByNameOrIndex((object)doc, bodyNameOrIndex, requireBody: true);
+            dynamic model = modelObj;
+            model.ActivateBody();
+            _pendingNewBody = false;
+
+            // Verified SE 2026 COM invariant: ScaleBodyFeatures.Add requires 6th arg RefKeyPoint = NullDispatch (VT_DISPATCH null)
+            object?[] callArgs =
+            [
+                1,
+                ComInterop.ToDispatchArray((object)model.Body),
+                scaleX,
+                scaleY,
+                scaleZ,
+                ComInterop.NullDispatch
+            ];
+            dynamic? feat = ComInterop.InvokeByRef((object)model.ScaleBodyFeatures, "Add", [1], _logger, callArgs);
+            if (feat is null)
+                throw new InvalidOperationException($"Solid Edge failed to scale body '{bodyNameOrIndex}'.");
+
+            ReferenceResolver.ValidateFeatureStatus(feat, "ScaleBody");
+            dynamic refreshed = doc.Models.Item(idx);
+            if (refreshed.Body is null)
+                throw new InvalidOperationException($"ScaleBody produced a null solid body on '{bodyNameOrIndex}'.");
+
+            double volMm3 = Math.Round(Convert.ToDouble(refreshed.Body.Volume) * 1e9, 4);
+            ReferenceResolver.FitActiveView(doc);
+
+            return new OperationResult(
+                true,
+                $"Scaled body '{bodyNameOrIndex}' by ({scaleX:F3}, {scaleY:F3}, {scaleZ:F3}) (resulting volume: {volMm3:F2} mm³).",
+                ComInterop.TryGetName(feat, "ScaleBody"),
+                new { VolumeCubicMm = volMm3 });
+        }, ct);
+
+    public Task<OperationResult> SplitBodyAsync(
+        string bodyNameOrIndex,
+        PlaneReference splitPlane,
+        double planeOffsetMm = 0,
+        CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (!double.IsFinite(planeOffsetMm))
+                throw new ArgumentException("Plane offset must be a finite number.", nameof(planeOffsetMm));
+
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.EnsureOrderedMode(doc);
+            var (_, modelObj) = ReferenceResolver.ResolveModelByNameOrIndex((object)doc, bodyNameOrIndex, requireBody: true);
+            dynamic model = modelObj;
+            model.ActivateBody();
+            _pendingNewBody = false;
+
+            dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, splitPlane, planeOffsetMm);
+            int beforeCount = (int)doc.Models.Count;
+
+            object?[] callArgs =
+            [
+                1,
+                ComInterop.ToDispatchArray((object)model.Body),
+                1,
+                ComInterop.ToDispatchArray((object)refPlane),
+                SeConstants.IgCreateMultipleDesignBodiesOnNonManifold,
+                SeConstants.IgCreateMultipleConstructionBodiesOnNonManifold
+            ];
+            dynamic? feat = ComInterop.InvokeByRef((object)model.Splits, "Add", [1, 3], _logger, callArgs);
+            if (feat is null)
+                throw new InvalidOperationException($"Solid Edge failed to split body '{bodyNameOrIndex}'.");
+
+            ReferenceResolver.ValidateFeatureStatus(feat, "SplitBody");
+            int afterCount = (int)doc.Models.Count;
+            if (afterCount <= beforeCount)
+                throw new InvalidOperationException($"SplitBody did not produce a second design body (body count remained {afterCount}; ensure the split plane intersects the body).");
+
+            ReferenceResolver.FitActiveView(doc);
+            return new OperationResult(
+                true,
+                $"Split body '{bodyNameOrIndex}' with plane '{splitPlane}' (offset {planeOffsetMm:F2} mm); design body count is now {afterCount}.",
+                ComInterop.TryGetName(feat, "SplitBody"),
+                new { BodyCount = afterCount });
+        }, ct);
 }

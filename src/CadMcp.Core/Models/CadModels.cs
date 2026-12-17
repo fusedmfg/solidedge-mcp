@@ -469,3 +469,137 @@ public sealed record PmiSummaryResult(
     bool ShowAnnotations,
     int DimensionCount,
     IReadOnlyList<string> ModelViews);
+
+// === Tier 2: Assembly Interference/Transforms/BOM, Draft Annotations/PartsList, Sheet Metal Bends/Hem/Jog/ContourFlange, Body Scale/Split & Surfaces ===
+
+public enum InterferenceComparisonMode
+{
+    Set1VsAllOther,
+    Set1VsVisible,
+    Set1VsItself,
+    Set1VsSet2
+}
+
+public enum InterferenceStatus
+{
+    Unknown,
+    NoInterference,
+    ConfirmedInterference,
+    ProbableInterference,
+    ConfirmedAndProbable,
+    IncompleteAnalysis
+}
+
+public sealed record InterferenceCheckResult(
+    InterferenceStatus Status,
+    int InterferenceCount,
+    int CheckedSet1Count,
+    InterferenceComparisonMode ComparisonMode,
+    string Summary);
+
+public sealed record OccurrenceTransformInfo(
+    string Name,
+    Point3D OriginMm,
+    double RotXDeg,
+    double RotYDeg,
+    double RotZDeg,
+    bool Visible,
+    bool IncludeInBom,
+    bool IsSubassembly);
+
+public sealed record BomItemInfo(
+    int ItemNumber,
+    int Level,
+    string PartName,
+    string FilePath,
+    int Quantity,
+    bool IsSubassembly,
+    string? DocumentNumber,
+    string? Title);
+
+public sealed record AssemblyBomResult(
+    string AssemblyName,
+    int UniquePartCount,
+    int TotalQuantity,
+    IReadOnlyList<BomItemInfo> Items);
+
+public sealed record DrawingViewInfo(
+    int Index,
+    string Name,
+    double ScaleFactor,
+    double OriginXMm,
+    double OriginYMm,
+    int LineCount,
+    int CircleCount,
+    int ArcCount);
+
+public enum DrawingDimensionMode
+{
+    LineLength,
+    CircleDiameter,
+    RetrieveModelDimensions
+}
+
+public sealed record PartsListResult(
+    int RowCount,
+    int ColumnCount,
+    IReadOnlyList<string> Headers,
+    IReadOnlyList<IReadOnlyList<string>> Rows);
+
+public sealed record DraftAnnotationsSummary(
+    int ViewCount,
+    int DimensionCount,
+    int BalloonCount,
+    int PartsListCount);
+
+public sealed record SheetMetalBendInfo(
+    int Index,
+    string FeatureName,
+    double BendRadiusMm,
+    double BendAngleDeg,
+    double IncludedAngleDeg,
+    string Direction);
+
+public sealed record SheetMetalBendTableResult(
+    double ThicknessMm,
+    double DefaultBendRadiusMm,
+    double ReliefWidthMm,
+    double ReliefLengthMm,
+    double KFactor,
+    int BendCount,
+    IReadOnlyList<SheetMetalBendInfo> Bends);
+
+public enum SheetMetalHemType
+{
+    Closed,
+    Open,
+    SFlange,
+    Curl,
+    OpenLoop,
+    ClosedLoop,
+    CenteredLoop
+}
+
+public sealed record SheetMetalHemRequest(
+    int EdgeIndex,
+    SheetMetalHemType HemType = SheetMetalHemType.Open,
+    double BendRadiusMm = 1.5,
+    double FlangeLengthMm = 10.0,
+    bool FlipBendSide = false);
+
+public sealed record SheetMetalJogRequest(
+    Point2D LineStartMm,
+    Point2D LineEndMm,
+    double OffsetMm,
+    PlaneReference Plane = default,
+    double? BendRadiusMm = null,
+    bool MoveLeft = false,
+    bool ReverseNormal = false);
+
+public sealed record ContourFlangeRequest(
+    IReadOnlyList<Point2D> PathPointsMm,
+    double WidthMm,
+    double BendRadiusMm = 1.5,
+    PlaneReference Plane = default,
+    bool FlipThicknessSide = false,
+    bool FlipProjectionSide = false);

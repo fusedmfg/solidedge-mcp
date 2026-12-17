@@ -49,4 +49,27 @@ public sealed class MultiBodyTools(ICadBackend cad)
         var res = await cad.BooleanBodiesAsync(targetBody, tools, op, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
+
+    [McpServerTool(Name = "cad_scale_body"), Description("Scale a solid design body uniformly or non-uniformly along X, Y, and Z axes.")]
+    public async Task<string> ScaleBodyAsync(
+        [Description("Target body name or 1-based index (e.g. '1').")] string bodyNameOrIndex,
+        [Description("X-axis scale factor (must be > 0).")] double scaleX,
+        [Description("Y-axis scale factor (must be > 0).")] double scaleY,
+        [Description("Z-axis scale factor (must be > 0).")] double scaleZ,
+        CancellationToken ct = default)
+    {
+        var res = await cad.ScaleBodyAsync(bodyNameOrIndex, scaleX, scaleY, scaleZ, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_split_body"), Description("Split a solid design body into multiple separate design bodies using a reference or datum plane.")]
+    public async Task<string> SplitBodyAsync(
+        [Description("Target body name or 1-based index (e.g. '1').")] string bodyNameOrIndex,
+        [Description("Splitting plane: TopXY, FrontXZ, RightYZ, or Datum:<name-or-index>.")] string splitPlane = "TopXY",
+        [Description("Optional offset from the splitting plane (mm).")] double planeOffsetMm = 0,
+        CancellationToken ct = default)
+    {
+        var res = await cad.SplitBodyAsync(bodyNameOrIndex, PlaneReference.Parse(splitPlane), planeOffsetMm, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
 }

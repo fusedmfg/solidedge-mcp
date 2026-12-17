@@ -19,7 +19,49 @@ internal static class SeConstants
     // SheetMetalGlobalConstants
     public const int SeSheetMetalGlobalMaterialThickness = 4;
     public const int SeSheetMetalGlobalBendRadius = 5;
+    public const int SeSheetMetalGlobalReliefWidth = 6;
+    public const int SeSheetMetalGlobalReliefLength = 7;
     public const int SeSheetMetalGlobalNeutralFactor = 8;
+
+    // BendDirectionConstants
+    public const int SeBendDirectionUnknown = 0;
+    public const int SeBendDirectionUp = 1;
+    public const int SeBendDirectionDown = 2;
+
+    // HemFeatureConstants
+    public const int SeHemTypeClosed = 1;
+    public const int SeHemTypeOpen = 2;
+    public const int SeHemTypeSFlange = 3;
+    public const int SeHemTypeCurl = 4;
+    public const int SeHemTypeOpenLoop = 5;
+    public const int SeHemTypeClosedLoop = 6;
+    public const int SeHemTypeCenteredLoop = 7;
+    public const int SeHemSideMaterialInside = 8;
+    public const int SeHemSideMaterialOutside = 9;
+
+    // JogFeatureConstants
+    public const int SeJogMoveLeft = 11;
+    public const int SeJogMoveRight = 12;
+    public const int SeJogMaterialInside = 13;
+    public const int SeJogNormal = 16;
+    public const int SeJogReverseNormal = 17;
+
+    // InterferenceStatusConstants
+    public const int SeInterferenceStatusNoInterference = 1;
+    public const int SeInterferenceStatusConfirmedInterference = 2;
+    public const int SeInterferenceStatusProbableInterference = 3;
+    public const int SeInterferenceStatusConfirmedAndProbable = 4;
+    public const int SeInterferenceStatusIncompleteAnalysis = 5;
+
+    // InterferenceComparisonConstants
+    public const int SeInterferenceComparisonSet1VsSet2 = 1;
+    public const int SeInterferenceComparisonSet1VsAllOther = 2;
+    public const int SeInterferenceComparisonSet1VsVisible = 3;
+    public const int SeInterferenceComparisonSet1VsItself = 4;
+
+    // SETargetDesignBodyOption / SETargetConstructionBodyOption
+    public const int IgCreateMultipleDesignBodiesOnNonManifold = 0;
+    public const int IgCreateMultipleConstructionBodiesOnNonManifold = 0;
 
     // PatternTypeConstants & PatternOffsetTypeConstants
     public const int SeSmartPattern = 0;
@@ -86,6 +128,7 @@ internal static class SeConstants
     public const int IgRegularThread = 164;
 
     // ProfileValidationType
+    public const int IgProfileOpen = 0;
     public const int IgProfileClosed = 1;
 
     // KeypointIndexConstants

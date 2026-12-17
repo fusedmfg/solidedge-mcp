@@ -4,8 +4,8 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4.svg)](https://dotnet.microsoft.com/)
-[![MCP Tools: 80](https://img.shields.io/badge/MCP%20Tools-80-0ea5e9.svg)](#complete-tool-catalog-80-mcp-tools)
-[![Live Solid Edge 2026 Verified](https://img.shields.io/badge/Solid%20Edge%202026-80%2F80%20Live%20Tests%20Passing-16a34a.svg)](#live-verified-engineering-benchmark)
+[![MCP Tools: 100](https://img.shields.io/badge/MCP%20Tools-100-0ea5e9.svg)](#complete-tool-catalog-100-mcp-tools)
+[![Live Solid Edge 2026 Verified](https://img.shields.io/badge/Solid%20Edge%202026-98%2F98%20Live%20Tests%20Passing-16a34a.svg)](#live-verified-engineering-benchmark)
 
 **SolidEdge-MCP** is an open-source [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that gives AI agents—**Claude, Gemini, Cursor, VS Code Copilot, Windsurf, and OpenAI Codex**—direct, reliable control over **Siemens Solid Edge 2026**.
 
@@ -47,7 +47,7 @@ Instead of generating fragile STL meshes or hallucinated macros, your AI assista
 
 ## Live-Verified Engineering Benchmark
 
-Every release is validated against an **80-test automated suite** including **18 real-world multi-domain CAD models** and dedicated **Tier 1 live COM integration tests** executed end-to-end inside live **Siemens Solid Edge 2026**, asserting real physical post-conditions (positive volume, exact Boolean volume conservation, 3D bounding boxes, bent flange heights, non-empty CAD exports, and rendered PNG sizes):
+Every release is validated against a **98-test automated suite** including **18 real-world multi-domain CAD models** and dedicated **Tier 1 & Tier 2 live COM integration tests** executed end-to-end inside live **Siemens Solid Edge 2026**, asserting real physical post-conditions (positive volume, exact Boolean/scale/split/thicken volume conservation, interference detection, 3D bounding boxes, bent flange/hem/jog/contour-flange bend tables, parts lists, non-empty CAD exports, and rendered PNG sizes):
 
 * **Power Transmission:** ISO spur gear (`24T m=2`), ANSI helical pinion (`18T DP=12, 15°`), matched 2:1 gear reduction plate
 * **Fasteners & Shafts:** ISO M12×1.75 hex bolt (3D thread), ANSI 1/4-20 UNC hex nut (3D internal thread), stepped drive shaft with M10×1.25 fine thread
@@ -79,7 +79,7 @@ solidedge-mcp configure claude   # or: cursor | vscode | windsurf | codex
 dotnet build SolidEdgeMcp.slnx --nologo -v q
 dotnet test SolidEdgeMcp.slnx --nologo -v q
 
-# Run full live Siemens Solid Edge 2026 verification suite (80/80 tests)
+# Run full live Siemens Solid Edge 2026 verification suite (98/98 tests)
 $env:SOLIDEDGE_LIVE_TESTS = "1"
 dotnet test SolidEdgeMcp.slnx --no-build --nologo -v q
 
@@ -91,23 +91,24 @@ For step-by-step setup with **Claude Desktop, Cursor, VS Code Copilot, Gemini CL
 
 ---
 
-## Complete Tool Catalog (80 MCP Tools)
+## Complete Tool Catalog (100 MCP Tools)
 
 <details>
-<summary><strong>Click to expand all 80 MCP tools across 12 domains</strong></summary>
+<summary><strong>Click to expand all 100 MCP tools across 13 domains</strong></summary>
 
 * **Session & Documents (7):** `cad_connect`, `cad_status`, `cad_new_part`, `cad_open_document`, `cad_save_document`, `cad_close_document`, `cad_list_documents`
 * **3D Parametric Modeling (10):** `cad_extrude_box`, `cad_extrude_cylinder`, `cad_extrude_polygon`, `cad_extrude_slot`, `cad_extrude_spline`, `cad_revolve_profile`, `cad_create_hole`, `cad_fillet_all_edges`, `cad_chamfer_all_edges`, `cad_list_features`
 * **Feature Lifecycle (4):** `cad_set_feature_suppressed`, `cad_rename_feature`, `cad_reorder_feature`, `cad_delete_feature`
-* **Multi-Body & Booleans (4):** `cad_list_bodies`, `cad_add_body`, `cad_activate_body`, `cad_boolean_bodies`
+* **Multi-Body, Booleans, Scaling & Splitting (6):** `cad_list_bodies`, `cad_add_body`, `cad_activate_body`, `cad_boolean_bodies`, `cad_scale_body`, `cad_split_body`
+* **Construction Surfaces & Thicken (3):** `cad_create_extruded_surface`, `cad_create_offset_surface`, `cad_thicken_surface`
 * **Topology Query, Selective Finishing & Patterns (7):** `cad_query_faces`, `cad_query_edges`, `cad_fillet_edges`, `cad_chamfer_edges`, `cad_circular_pattern`, `cad_linear_pattern`, `cad_mirror_features`
 * **Advanced Solid Features (6):** `cad_loft_profiles`, `cad_sweep_profile`, `cad_shell_body`, `cad_add_draft`, `cad_add_rib`, `cad_create_datum_plane`
 * **ISO & ANSI Engineering (5):** `cad_calculate_thread`, `cad_list_standard_threads`, `cad_create_thread`, `cad_calculate_gear`, `cad_create_gear`
-* **Assemblies, Sheet Metal & 2D Drawings (11):** `cad_new_assembly`, `cad_add_occurrence`, `cad_list_occurrences`, `cad_add_mate`, `cad_new_sheet_metal`, `cad_add_sheet_metal_tab`, `cad_add_sheet_metal_flange`, `cad_export_flat_pattern_dxf`, `cad_new_draft`, `cad_add_drawing_views`, `cad_export_drawing_pdf`
+* **Assemblies, Interference & BOM (9):** `cad_new_assembly`, `cad_add_occurrence`, `cad_list_occurrences`, `cad_add_mate`, `cad_check_interference`, `cad_get_occurrence_transform`, `cad_set_occurrence_transform`, `cad_update_occurrence`, `cad_extract_assembly_bom`
+* **Sheet Metal & Bend Tables (9):** `cad_new_sheet_metal`, `cad_add_sheet_metal_tab`, `cad_add_sheet_metal_flange`, `cad_export_flat_pattern_dxf`, `cad_get_sheet_metal_bend_table`, `cad_set_sheet_metal_globals`, `cad_add_sheet_metal_hem`, `cad_add_sheet_metal_jog`, `cad_add_contour_flange`
+* **2D Engineering Drawings, Dimensions & Parts Lists (8):** `cad_new_draft`, `cad_add_drawing_views`, `cad_export_drawing_pdf`, `cad_list_drawing_views`, `cad_add_drawing_dimension`, `cad_add_drawing_callout`, `cad_add_parts_list`, `cad_list_draft_annotations`
 * **Variables & Expressions (3):** `cad_list_variables`, `cad_set_variable`, `cad_add_variable`
-* **Materials, File Properties & Geometry Validation (8):** `cad_list_materials`, `cad_get_material`, `cad_set_material`, `cad_list_properties`, `cad_set_property`, `cad_delete_custom_property`, `cad_check_body_geometry`, `cad_heal_and_optimize_body`
-* **Coordinate Systems, 3D Sketches & PMI (7):** `cad_create_coordinate_system`, `cad_list_coordinate_systems`, `cad_create_3d_sketch_lines`, `cad_create_3d_sketch_spline`, `cad_get_pmi_summary`, `cad_set_pmi_visibility`, `cad_create_pmi_model_view`
-* **Inspection, Interchange & Diagnostics (8):** `cad_export_parasolid`, `cad_export_model`, `cad_import_model`, `cad_get_mass_properties`, `cad_get_bounding_box`, `cad_set_camera`, `cad_capture_viewport`, `cad_get_diagnostics`
+* **Materials, File Properties, Geometry Validation, CSYS, 3D Sketches, PMI & Interchange (23):** `cad_list_materials`, `cad_get_material`, `cad_set_material`, `cad_list_properties`, `cad_set_property`, `cad_delete_custom_property`, `cad_check_body_geometry`, `cad_heal_and_optimize_body`, `cad_create_coordinate_system`, `cad_list_coordinate_systems`, `cad_create_3d_sketch_lines`, `cad_create_3d_sketch_spline`, `cad_get_pmi_summary`, `cad_set_pmi_visibility`, `cad_create_pmi_model_view`, `cad_export_parasolid`, `cad_export_model`, `cad_import_model`, `cad_get_mass_properties`, `cad_get_bounding_box`, `cad_set_camera`, `cad_capture_viewport`, `cad_get_diagnostics`
 
 </details>
 
@@ -115,11 +116,11 @@ For step-by-step setup with **Claude Desktop, Cursor, VS Code Copilot, Gemini CL
 
 ## Roadmap (`0.1.0-preview.1`)
 
-SolidEdge-MCP is in active pre-release development. **Tier 1** (feature lifecycle, multi-body Booleans, material library & file properties, Parasolid `BodyCheck`/healing, coordinate systems, 3D sketches, and PMI) is now live-verified. Upcoming **Tier 2** milestones focus on:
-* Assembly interference/clearance checks, occurrence transforms, and BOM extraction
-* 2D Draft dimensions, callouts, and parts lists
-* Sheet metal bend tables, hem/jog/contour flanges, and relief inspection
-* Body splits, scaling, and construction surface operations
+SolidEdge-MCP is in active pre-release development. **Tier 1** (feature lifecycle, multi-body Booleans, material library & file properties, Parasolid `BodyCheck`/healing, coordinate systems, 3D sketches, PMI) and **Tier 2** (assembly interference, occurrence transforms, BOM extraction, 2D draft dimensions/callouts/parts lists, sheet metal bend tables/hem/jog/contour flange, body scaling/splitting, and construction surfaces/thicken) are now live-verified across **100 MCP tools** and **98/98 automated tests**. Upcoming **Tier 3** milestones focus on:
+* Assembly cylindrical/axial face mates, sub-assembly pattern/mirror, and exploded views
+* Advanced surfacing (revolved/lofted/swept/stitched surfaces & surface trims)
+* Sheet metal dimples, louvers, normal cutouts, and unbend/rebend
+* Draft section/detail views, hole tables, and multi-sheet management
 
 Contributions are welcome—see [CONTRIBUTING.md](CONTRIBUTING.md).
 

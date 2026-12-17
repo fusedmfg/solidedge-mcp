@@ -119,4 +119,32 @@ public interface ICadBackend : IAsyncDisposable
     Task<PmiSummaryResult> GetPmiSummaryAsync(CancellationToken ct = default);
     Task<OperationResult> SetPmiVisibilityAsync(bool? show = null, bool? showDimensions = null, bool? showAnnotations = null, CancellationToken ct = default);
     Task<OperationResult> CreatePmiModelViewAsync(string name, int renderMode = 1, CancellationToken ct = default);
+
+    // Tier 2: Assembly Interference, Occurrence Transforms & BOM
+    Task<InterferenceCheckResult> CheckInterferenceAsync(IReadOnlyList<string>? set1Occurrences = null, IReadOnlyList<string>? set2Occurrences = null, InterferenceComparisonMode comparisonMode = InterferenceComparisonMode.Set1VsAllOther, CancellationToken ct = default);
+    Task<OccurrenceTransformInfo> GetOccurrenceTransformAsync(string occurrenceName, CancellationToken ct = default);
+    Task<OccurrenceTransformInfo> SetOccurrenceTransformAsync(string occurrenceName, double xMm, double yMm, double zMm, double rotXDeg = 0, double rotYDeg = 0, double rotZDeg = 0, CancellationToken ct = default);
+    Task<OperationResult> UpdateOccurrenceAsync(string occurrenceName, bool? visible = null, bool? includeInBom = null, bool delete = false, CancellationToken ct = default);
+    Task<AssemblyBomResult> ExtractAssemblyBomAsync(bool recursive = true, bool includeExcluded = false, CancellationToken ct = default);
+
+    // Tier 2: 2D Draft Views, Dimensions, Callouts & Parts Lists
+    Task<IReadOnlyList<DrawingViewInfo>> ListDrawingViewsAsync(CancellationToken ct = default);
+    Task<OperationResult> AddDrawingDimensionAsync(int viewIndex, DrawingDimensionMode mode, int entityIndex = 1, CancellationToken ct = default);
+    Task<OperationResult> AddDrawingCalloutAsync(double xMm, double yMm, string text, string? lowerText = null, bool isCallout = true, CancellationToken ct = default);
+    Task<PartsListResult> AddPartsListAsync(int viewIndex = 1, bool autoBalloon = false, bool linkToActive = true, CancellationToken ct = default);
+    Task<DraftAnnotationsSummary> ListDraftAnnotationsAsync(CancellationToken ct = default);
+
+    // Tier 2: Sheet Metal Bend Tables, Globals, Hem, Jog & Contour Flange
+    Task<SheetMetalBendTableResult> GetSheetMetalBendTableAsync(CancellationToken ct = default);
+    Task<SheetMetalBendTableResult> SetSheetMetalGlobalsAsync(double? thicknessMm = null, double? bendRadiusMm = null, double? reliefWidthMm = null, double? reliefLengthMm = null, double? kFactor = null, CancellationToken ct = default);
+    Task<OperationResult> AddSheetMetalHemAsync(SheetMetalHemRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddSheetMetalJogAsync(SheetMetalJogRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddContourFlangeAsync(ContourFlangeRequest request, CancellationToken ct = default);
+
+    // Tier 2: Body Scaling, Splitting & Construction Surfaces
+    Task<OperationResult> ScaleBodyAsync(string bodyNameOrIndex, double scaleX, double scaleY, double scaleZ, CancellationToken ct = default);
+    Task<OperationResult> SplitBodyAsync(string bodyNameOrIndex, PlaneReference splitPlane, double planeOffsetMm = 0, CancellationToken ct = default);
+    Task<OperationResult> CreateExtrudedSurfaceAsync(IReadOnlyList<Point2D> pathPointsMm, double depthMm, PlaneReference plane = default, double planeOffsetMm = 0, ExtrudeDirection direction = ExtrudeDirection.Positive, bool closedProfile = false, bool wantEndCaps = false, CancellationToken ct = default);
+    Task<OperationResult> CreateOffsetSurfaceAsync(int faceIndex, double offsetMm, bool flipSide = false, CancellationToken ct = default);
+    Task<OperationResult> ThickenSurfaceAsync(int surfaceIndex, double thicknessMm, ExtrudeDirection direction = ExtrudeDirection.Positive, bool fromOffsetSurfaces = false, CancellationToken ct = default);
 }

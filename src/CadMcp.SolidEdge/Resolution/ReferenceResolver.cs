@@ -285,6 +285,9 @@ internal static class ReferenceResolver
 
     public static dynamic FindOccurrence(dynamic assy, string name)
     {
+        if (string.IsNullOrWhiteSpace(name))
+            throw new ArgumentException("Assembly occurrence name cannot be null or empty.", nameof(name));
+
         int count = (int)assy.Occurrences.Count;
         var entries = new List<(string Name, object Occ)>(count);
         for (int i = 1; i <= count; i++)

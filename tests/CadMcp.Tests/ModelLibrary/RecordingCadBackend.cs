@@ -606,6 +606,152 @@ public sealed class RecordingCadBackend : ICadBackend
         return Task.FromResult(new OperationResult(true, name, name));
     }
 
+    // === Tier 2 Implementations ===
+
+    public Task<InterferenceCheckResult> CheckInterferenceAsync(IReadOnlyList<string>? set1Occurrences = null, IReadOnlyList<string>? set2Occurrences = null, InterferenceComparisonMode comparisonMode = InterferenceComparisonMode.Set1VsAllOther, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"CheckInterference({comparisonMode})");
+        return Task.FromResult(new InterferenceCheckResult(InterferenceStatus.NoInterference, 0, set1Occurrences?.Count ?? 1, comparisonMode, "No interference"));
+    }
+
+    public Task<OccurrenceTransformInfo> GetOccurrenceTransformAsync(string occurrenceName, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        return Task.FromResult(new OccurrenceTransformInfo(occurrenceName, new Point3D(0, 0, 0), 0, 0, 0, true, true, false));
+    }
+
+    public Task<OccurrenceTransformInfo> SetOccurrenceTransformAsync(string occurrenceName, double xMm, double yMm, double zMm, double rotXDeg = 0, double rotYDeg = 0, double rotZDeg = 0, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"SetOccurrenceTransform({occurrenceName},{xMm},{yMm},{zMm})");
+        return Task.FromResult(new OccurrenceTransformInfo(occurrenceName, new Point3D(xMm, yMm, zMm), rotXDeg, rotYDeg, rotZDeg, true, true, false));
+    }
+
+    public Task<OperationResult> UpdateOccurrenceAsync(string occurrenceName, bool? visible = null, bool? includeInBom = null, bool delete = false, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"UpdateOccurrence({occurrenceName},del={delete})");
+        return Task.FromResult(new OperationResult(true, occurrenceName, occurrenceName));
+    }
+
+    public Task<AssemblyBomResult> ExtractAssemblyBomAsync(bool recursive = true, bool includeExcluded = false, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ExtractAssemblyBom(rec={recursive})");
+        return Task.FromResult(new AssemblyBomResult("MockAssembly", 0, 0, []));
+    }
+
+    public Task<IReadOnlyList<DrawingViewInfo>> ListDrawingViewsAsync(CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        return Task.FromResult<IReadOnlyList<DrawingViewInfo>>([new DrawingViewInfo(1, "View1", 1.0, 120, 120, 8, 2, 0)]);
+    }
+
+    public Task<OperationResult> AddDrawingDimensionAsync(int viewIndex, DrawingDimensionMode mode, int entityIndex = 1, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"AddDrawingDimension({viewIndex},{mode},{entityIndex})");
+        return Task.FromResult(new OperationResult(true, "Added dim", "Dim1"));
+    }
+
+    public Task<OperationResult> AddDrawingCalloutAsync(double xMm, double yMm, string text, string? lowerText = null, bool isCallout = true, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"AddDrawingCallout({text})");
+        return Task.FromResult(new OperationResult(true, text, text));
+    }
+
+    public Task<PartsListResult> AddPartsListAsync(int viewIndex = 1, bool autoBalloon = false, bool linkToActive = true, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"AddPartsList({viewIndex})");
+        return Task.FromResult(new PartsListResult(1, 2, ["Item", "Part"], [["1", "Part1"]]));
+    }
+
+    public Task<DraftAnnotationsSummary> ListDraftAnnotationsAsync(CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        return Task.FromResult(new DraftAnnotationsSummary(1, 1, 1, 1));
+    }
+
+    public Task<SheetMetalBendTableResult> GetSheetMetalBendTableAsync(CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        return Task.FromResult(new SheetMetalBendTableResult(1.5, 1.5, 1.5, 2.0, 0.33, 0, []));
+    }
+
+    public Task<SheetMetalBendTableResult> SetSheetMetalGlobalsAsync(double? thicknessMm = null, double? bendRadiusMm = null, double? reliefWidthMm = null, double? reliefLengthMm = null, double? kFactor = null, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"SetSheetMetalGlobals(T={thicknessMm},R={bendRadiusMm})");
+        return Task.FromResult(new SheetMetalBendTableResult(thicknessMm ?? 1.5, bendRadiusMm ?? 1.5, reliefWidthMm ?? 1.5, reliefLengthMm ?? 2.0, kFactor ?? 0.33, 0, []));
+    }
+
+    public Task<OperationResult> AddSheetMetalHemAsync(SheetMetalHemRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("Hem");
+        _callLog.Add($"AddSheetMetalHem({request.HemType},{request.FlangeLengthMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddSheetMetalJogAsync(SheetMetalJogRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("Jog");
+        _callLog.Add($"AddSheetMetalJog({request.OffsetMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddContourFlangeAsync(ContourFlangeRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("ContourFlange");
+        _callLog.Add($"AddContourFlange({request.PathPointsMm.Count},{request.WidthMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> ScaleBodyAsync(string bodyNameOrIndex, double scaleX, double scaleY, double scaleZ, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("ScaleBody");
+        _callLog.Add($"ScaleBody({bodyNameOrIndex},{scaleX},{scaleY},{scaleZ})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> SplitBodyAsync(string bodyNameOrIndex, PlaneReference splitPlane, double planeOffsetMm = 0, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("SplitBody");
+        _callLog.Add($"SplitBody({bodyNameOrIndex},{splitPlane},{planeOffsetMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> CreateExtrudedSurfaceAsync(IReadOnlyList<Point2D> pathPointsMm, double depthMm, PlaneReference plane = default, double planeOffsetMm = 0, ExtrudeDirection direction = ExtrudeDirection.Positive, bool closedProfile = false, bool wantEndCaps = false, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("ExtrudedSurface");
+        _callLog.Add($"CreateExtrudedSurface({pathPointsMm.Count},{depthMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> CreateOffsetSurfaceAsync(int faceIndex, double offsetMm, bool flipSide = false, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("OffsetSurface");
+        _callLog.Add($"CreateOffsetSurface({faceIndex},{offsetMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> ThickenSurfaceAsync(int surfaceIndex, double thicknessMm, ExtrudeDirection direction = ExtrudeDirection.Positive, bool fromOffsetSurfaces = false, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("Thicken");
+        _callLog.Add($"ThickenSurface({surfaceIndex},{thicknessMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     private void EnsureActiveDoc()
