@@ -134,22 +134,4 @@ internal static class TopologyQueryService
         -1811952078 => "ParamBSplineCurve",
         _ => $"Form_{form}"
     };
-
-    private static Point3D TryGetFaceNormal(dynamic face, Point3D centroidMm)
-    {
-        try
-        {
-            Array pts = new double[] { SeConstants.MmToM(centroidMm.X), SeConstants.MmToM(centroidMm.Y), SeConstants.MmToM(centroidMm.Z) };
-            Array normals = Array.CreateInstance(typeof(double), 3);
-            face.GetNormal(1, ref pts, ref normals);
-            return new Point3D(
-                Math.Round(Convert.ToDouble(normals.GetValue(0)), 4),
-                Math.Round(Convert.ToDouble(normals.GetValue(1)), 4),
-                Math.Round(Convert.ToDouble(normals.GetValue(2)), 4));
-        }
-        catch
-        {
-            return new Point3D(0, 0, 0);
-        }
-    }
 }

@@ -213,6 +213,9 @@ internal sealed class SketchProfileBuilder
                 SeConstants.MmToM(p2.X), SeConstants.MmToM(p2.Y)));
         }
 
+        if (lines.Count == 0)
+            throw new ArgumentException("Open polyline collapsed to zero non-degenerate segments.");
+
         dynamic rels = _profile.Relations2d;
         for (int i = 0; i < lines.Count - 1; i++)
         {

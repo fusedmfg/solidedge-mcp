@@ -55,10 +55,17 @@ public static class GearGenerator
             throw new ArgumentOutOfRangeException(nameof(request.PressureAngleDeg), "Pressure angle must be between 10° and 35°.");
         if (Math.Abs(request.HelixAngleDeg) > 45.0)
             throw new ArgumentOutOfRangeException(nameof(request.HelixAngleDeg), "Helix angle must be between -45° and 45°.");
+        if (request.BacklashMm < 0)
+            throw new ArgumentOutOfRangeException(nameof(request.BacklashMm), "Backlash must be non-negative.");
 
         bool isAnsi = request.Standard.Equals("ANSI", StringComparison.OrdinalIgnoreCase)
                    || request.Standard.Equals("AGMA", StringComparison.OrdinalIgnoreCase)
                    || request.Standard.Equals("DP", StringComparison.OrdinalIgnoreCase);
+        bool isIso = request.Standard.Equals("ISO", StringComparison.OrdinalIgnoreCase)
+                  || request.Standard.Equals("METRIC", StringComparison.OrdinalIgnoreCase)
+                  || request.Standard.Equals("DIN", StringComparison.OrdinalIgnoreCase);
+        if (!isAnsi && !isIso)
+            throw new ArgumentException($"Unsupported gear standard '{request.Standard}'. Expected 'ISO', 'Metric', 'DIN', 'ANSI', 'AGMA', or 'DP'.", nameof(request.Standard));
 
         var standard = isAnsi ? GearStandard.AnsiAgmaDiametralPitch : GearStandard.IsoMetricModule;
         double mn = isAnsi ? MmPerInch / request.ModuleOrDP : request.ModuleOrDP;
@@ -82,10 +89,14 @@ public static class GearGenerator
         double baseDia = pitchDia * Math.Cos(alphaTRad);
         double tipDia = pitchDia + 2.0 * addendum;
         double rootDia = pitchDia - 2.0 * dedendum;
+        if (rootDia <= 0)
+            throw new ArgumentException($"Invalid gear geometry: computed root diameter ({rootDia:F2} mm) is non-positive (check teeth/profile shift).");
         double circularPitch = Math.PI * mt;
 
         // Circular tooth thickness at pitch circle including profile shift & backlash
         double toothThickness = mt * (Math.PI / 2.0 + 2.0 * x * Math.Tan(alphaTRad)) - request.BacklashMm;
+        if (toothThickness <= 0)
+            throw new ArgumentException($"Invalid gear geometry: computed tooth thickness ({toothThickness:F3} mm) is non-positive (backlash too large).");
 
         // Helical lead L = pi * d / tan(beta)
         double? helicalLead = betaRad > 1e-6 ? Math.PI * pitchDia / Math.Tan(betaRad) : null;

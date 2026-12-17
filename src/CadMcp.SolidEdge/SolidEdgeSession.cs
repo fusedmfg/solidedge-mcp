@@ -54,31 +54,42 @@ public sealed class SolidEdgeSession : IAsyncDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        _queue.Add(() =>
+        try
         {
-            if (ct.IsCancellationRequested)
+            _queue.Add(() =>
             {
-                tcs.TrySetCanceled(ct);
-                return;
-            }
+                if (ct.IsCancellationRequested)
+                {
+                    tcs.TrySetCanceled(ct);
+                    return;
+                }
 
-            long startTs = Stopwatch.GetTimestamp();
-            try
-            {
-                T result = func();
-                double elapsedMs = Stopwatch.GetElapsedTime(startTs).TotalMilliseconds;
-                Diagnostics.Record(operation, elapsedMs, success: true);
-                SolidEdgeLog.StaOperationCompleted(_logger, operation, elapsedMs);
-                tcs.TrySetResult(result);
-            }
-            catch (Exception ex)
-            {
-                double elapsedMs = Stopwatch.GetElapsedTime(startTs).TotalMilliseconds;
-                Diagnostics.Record(operation, elapsedMs, success: false, $"{ex.GetType().Name}: {ex.Message}");
-                SolidEdgeLog.StaOperationFailed(_logger, operation, elapsedMs, ex.Message, ex);
-                tcs.TrySetException(ex);
-            }
-        }, ct);
+                long startTs = Stopwatch.GetTimestamp();
+                try
+                {
+                    T result = func();
+                    double elapsedMs = Stopwatch.GetElapsedTime(startTs).TotalMilliseconds;
+                    Diagnostics.Record(operation, elapsedMs, success: true);
+                    SolidEdgeLog.StaOperationCompleted(_logger, operation, elapsedMs);
+                    tcs.TrySetResult(result);
+                }
+                catch (Exception ex)
+                {
+                    double elapsedMs = Stopwatch.GetElapsedTime(startTs).TotalMilliseconds;
+                    Diagnostics.Record(operation, elapsedMs, success: false, $"{ex.GetType().Name}: {ex.Message}");
+                    SolidEdgeLog.StaOperationFailed(_logger, operation, elapsedMs, ex.Message, ex);
+                    tcs.TrySetException(ex);
+                }
+            }, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            return Task.FromCanceled<T>(ct);
+        }
+        catch (InvalidOperationException)
+        {
+            return Task.FromException<T>(new ObjectDisposedException(nameof(SolidEdgeSession)));
+        }
 
         return tcs.Task;
     }
@@ -214,11 +225,11 @@ public sealed class SolidEdgeSession : IAsyncDisposable
         if (_disposed) return ValueTask.CompletedTask;
         _disposed = true;
         _queue.CompleteAdding();
-        if (_staThread.IsAlive)
+        bool exited = !_staThread.IsAlive || _staThread.Join(TimeSpan.FromSeconds(2));
+        if (exited)
         {
-            _staThread.Join(TimeSpan.FromSeconds(2));
+            _queue.Dispose();
         }
-        _queue.Dispose();
         return ValueTask.CompletedTask;
     }
 }

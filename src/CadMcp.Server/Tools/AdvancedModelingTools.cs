@@ -75,7 +75,7 @@ public sealed class AdvancedModelingTools(ICadBackend cad)
             new Point2D(startXMm, startYMm), new Point2D(endXMm, endYMm),
             slotWidthMm, depthMm,
             PlaneReference.Parse(plane), planeOffsetMm,
-            Enum.Parse<ExtrudeDirection>(direction, true), isCutout);
+            EnumParser.ParseStrict<ExtrudeDirection>(direction, nameof(direction)), isCutout);
         var res = await cad.ExtrudeSlotAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
@@ -95,7 +95,7 @@ public sealed class AdvancedModelingTools(ICadBackend cad)
         var req = new ExtrudeSplineRequest(
             pts, depthMm, order,
             PlaneReference.Parse(plane), planeOffsetMm,
-            Enum.Parse<ExtrudeDirection>(direction, true), isCutout);
+            EnumParser.ParseStrict<ExtrudeDirection>(direction, nameof(direction)), isCutout);
         var res = await cad.ExtrudeSplineAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }

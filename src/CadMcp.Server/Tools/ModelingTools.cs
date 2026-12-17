@@ -10,6 +10,7 @@ namespace CadMcp.Server.Tools;
 public sealed class ModelingTools(ICadBackend cad)
 {
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions CaseInsensitiveJsonOpts = new() { PropertyNameCaseInsensitive = true };
 
     [McpServerTool(Name = "cad_extrude_box"), Description("Create an extruded rectangular box protrusion or cutout in millimeters.")]
     public async Task<string> ExtrudeBoxAsync(
@@ -28,7 +29,7 @@ public sealed class ModelingTools(ICadBackend cad)
             widthMm, depthMm, heightMm,
             PlaneReference.Parse(plane),
             centerXMm, centerYMm, planeOffsetMm,
-            Enum.Parse<ExtrudeDirection>(direction, ignoreCase: true),
+            EnumParser.ParseStrict<ExtrudeDirection>(direction, nameof(direction)),
             isCutout);
         var res = await cad.ExtrudeBoxAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
@@ -50,7 +51,7 @@ public sealed class ModelingTools(ICadBackend cad)
             diameterMm, heightMm,
             PlaneReference.Parse(plane),
             centerXMm, centerYMm, planeOffsetMm,
-            Enum.Parse<ExtrudeDirection>(direction, ignoreCase: true),
+            EnumParser.ParseStrict<ExtrudeDirection>(direction, nameof(direction)),
             isCutout);
         var res = await cad.ExtrudeCylinderAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
@@ -66,10 +67,10 @@ public sealed class ModelingTools(ICadBackend cad)
         [Description("Set true to cut material instead of adding.")] bool isCutout = false,
         CancellationToken ct = default)
     {
-        var pts = JsonSerializer.Deserialize<List<Point2D>>(pointsJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+        var pts = JsonSerializer.Deserialize<List<Point2D>>(pointsJson, CaseInsensitiveJsonOpts)
             ?? throw new ArgumentException("Invalid pointsJson array.");
         var sketch = new SketchPolygonRequest(PlaneReference.Parse(plane), planeOffsetMm, pts, Closed: true);
-        var res = await cad.ExtrudePolygonAsync(sketch, depthMm, Enum.Parse<ExtrudeDirection>(direction, ignoreCase: true), isCutout, ct);
+        var res = await cad.ExtrudePolygonAsync(sketch, depthMm, EnumParser.ParseStrict<ExtrudeDirection>(direction, nameof(direction)), isCutout, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 
@@ -85,7 +86,7 @@ public sealed class ModelingTools(ICadBackend cad)
         [Description("Set true for revolved cutout.")] bool isCutout = false,
         CancellationToken ct = default)
     {
-        var pts = JsonSerializer.Deserialize<List<Point2D>>(profilePointsJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+        var pts = JsonSerializer.Deserialize<List<Point2D>>(profilePointsJson, CaseInsensitiveJsonOpts)
             ?? throw new ArgumentException("Invalid profilePointsJson array.");
         var req = new RevolveProfileRequest(
             pts,
@@ -122,7 +123,7 @@ public sealed class ModelingTools(ICadBackend cad)
             planeOffsetMm, threadDesignation, physicalThread,
             counterboreDiameterMm, counterboreDepthMm,
             countersinkDiameterMm, countersinkAngleDeg,
-            Enum.Parse<ExtrudeDirection>(direction, ignoreCase: true));
+            EnumParser.ParseStrict<ExtrudeDirection>(direction, nameof(direction)));
         var res = await cad.CreateHoleAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }

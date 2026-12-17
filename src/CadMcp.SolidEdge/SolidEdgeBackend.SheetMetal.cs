@@ -52,7 +52,11 @@ public sealed partial class SolidEdgeBackend
         {
             dynamic doc = GetActiveDoc();
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
-            dynamic edge = model.Body.Edges(SeConstants.IgQueryAll).Item(request.EdgeIndex);
+            dynamic allEdges = model.Body.Edges(SeConstants.IgQueryAll);
+            int edgeCount = (int)allEdges.Count;
+            if (request.EdgeIndex < 1 || request.EdgeIndex > edgeCount)
+                throw new ArgumentOutOfRangeException(nameof(request), $"Edge index {request.EdgeIndex} is out of range (1..{edgeCount}).");
+            dynamic edge = allEdges.Item(request.EdgeIndex);
 
             double signedLenM = SeConstants.MmToM(request.FlipSide ? -request.LengthMm : request.LengthMm);
             object insideRadiusArg = request.InsideRadiusMm > 0 ? SeConstants.MmToM(request.InsideRadiusMm) : Type.Missing;

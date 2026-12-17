@@ -113,12 +113,17 @@ public static partial class ThreadCatalog
         if (isoMatch.Success)
         {
             double d = double.Parse(isoMatch.Groups["dia"].Value, CultureInfo.InvariantCulture);
+            if (d <= 0)
+                throw new ArgumentOutOfRangeException(nameof(designation), $"ISO thread diameter must be positive (got '{designation}').");
+
             double pitch;
             string series;
 
             if (isoMatch.Groups["pitch"].Success)
             {
                 pitch = double.Parse(isoMatch.Groups["pitch"].Value, CultureInfo.InvariantCulture);
+                if (pitch <= 0)
+                    throw new ArgumentOutOfRangeException(nameof(designation), $"ISO thread pitch must be positive (got '{designation}').");
                 series = IsoCoarsePitch.TryGetValue(d, out double cp) && Math.Abs(cp - pitch) < 1e-6
                     ? "ISO Coarse"
                     : "ISO Fine";
@@ -160,6 +165,7 @@ public static partial class ThreadCatalog
                 double w = double.Parse(ansiMatch.Groups["whole"].Value, CultureInfo.InvariantCulture);
                 double n = double.Parse(ansiMatch.Groups["num2"].Value, CultureInfo.InvariantCulture);
                 double dn = double.Parse(ansiMatch.Groups["den2"].Value, CultureInfo.InvariantCulture);
+                if (dn <= 0) throw new ArgumentOutOfRangeException(nameof(designation), $"Thread fraction denominator must be positive (got '{designation}').");
                 majorIn = w + (n / dn);
                 sizeLabel = $"{w}-{n}/{dn}";
             }
@@ -167,6 +173,7 @@ public static partial class ThreadCatalog
             {
                 double n = double.Parse(ansiMatch.Groups["num1"].Value, CultureInfo.InvariantCulture);
                 double dn = double.Parse(ansiMatch.Groups["den1"].Value, CultureInfo.InvariantCulture);
+                if (dn <= 0) throw new ArgumentOutOfRangeException(nameof(designation), $"Thread fraction denominator must be positive (got '{designation}').");
                 majorIn = n / dn;
                 sizeLabel = $"{n}/{dn}";
             }
@@ -176,7 +183,12 @@ public static partial class ThreadCatalog
                 sizeLabel = majorIn.ToString("G", CultureInfo.InvariantCulture);
             }
 
+            if (majorIn <= 0)
+                throw new ArgumentOutOfRangeException(nameof(designation), $"Thread major diameter must be positive (got '{designation}').");
+
             double tpi = double.Parse(ansiMatch.Groups["tpi"].Value, CultureInfo.InvariantCulture);
+            if (tpi <= 0)
+                throw new ArgumentOutOfRangeException(nameof(designation), $"Threads per inch (TPI) must be positive (got '{designation}').");
             string lookupKey = $"{sizeLabel}-{tpi.ToString("G", CultureInfo.InvariantCulture)}";
             string series = ansiMatch.Groups["series"].Success
                 ? ansiMatch.Groups["series"].Value.ToUpperInvariant()
@@ -304,6 +316,8 @@ public static partial class ThreadCatalog
         double pitchDia = majorDiaMm - 0.75 * h;                 // d2 = d - 3/4 H = d - 0.649519 P
         double internalMinorDia = majorDiaMm - 1.25 * h;         // D1 = d - 5/4 H = d - 1.082532 P
         double externalMinorDia = majorDiaMm - (17.0 / 12.0) * h; // d3 = d - 17/12 H = d - 1.226869 P
+        if (externalMinorDia <= 0 || internalMinorDia <= 0)
+            throw new ArgumentOutOfRangeException(nameof(pitchMm), $"Pitch ({pitchMm:F3} mm) is too coarse for major diameter ({majorDiaMm:F3} mm) in '{designation}'.");
 
         double depthExt = (majorDiaMm - externalMinorDia) / 2.0; // h3 = 0.613435 P
         double depthInt = (majorDiaMm - internalMinorDia) / 2.0; // H1 = 0.541266 P

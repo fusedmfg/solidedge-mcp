@@ -17,9 +17,12 @@ if (CliCommands.TryHandle(args) is int exitCode)
 var minLogLevel = Enum.TryParse<LogLevel>(Environment.GetEnvironmentVariable("SOLIDEDGE_MCP_LOG_LEVEL"), ignoreCase: true, out var parsed)
     ? parsed
     : LogLevel.Information;
-var fileLoggerProvider = new RollingFileLoggerProvider(
-    Environment.GetEnvironmentVariable("SOLIDEDGE_MCP_LOG_FILE"),
-    minLogLevel);
+string? logPathOverride = Environment.GetEnvironmentVariable("SOLIDEDGE_MCP_LOG_DIR")
+    ?? Environment.GetEnvironmentVariable("SOLIDEDGE_MCP_LOG_FILE");
+string? logDir = !string.IsNullOrWhiteSpace(logPathOverride) && Path.HasExtension(logPathOverride)
+    ? Path.GetDirectoryName(Path.GetFullPath(logPathOverride))
+    : logPathOverride;
+var fileLoggerProvider = new RollingFileLoggerProvider(logDir, minLogLevel);
 
 var builder = Host.CreateApplicationBuilder(args);
 

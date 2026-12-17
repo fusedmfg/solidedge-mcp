@@ -22,8 +22,14 @@ internal static class CliCommands
             "doctor" => RunDoctor(),
             "configure" => RunConfigure(args.Skip(1).ToArray()),
             "--help" or "-h" or "help" => PrintHelp(),
-            _ => null
+            _ => PrintUnknownCommand(args[0])
         };
+    }
+
+    private static int PrintUnknownCommand(string arg)
+    {
+        Console.Error.WriteLine($"Unknown argument '{arg}'. Run 'solidedge-mcp --help' for usage, or invoke with no arguments to start the MCP stdio server.");
+        return 1;
     }
 
     private static string GetVersion() =>
@@ -52,7 +58,7 @@ internal static class CliCommands
 
              Environment Variables:
                SOLIDEDGE_MCP_LOG_LEVEL             Trace | Debug | Information (default) | Warning | Error
-               SOLIDEDGE_MCP_LOG_FILE              Override rolling log directory path
+               SOLIDEDGE_MCP_LOG_DIR               Override rolling log directory path (SOLIDEDGE_MCP_LOG_FILE also accepted)
              """);
         return 0;
     }
@@ -109,8 +115,11 @@ internal static class CliCommands
         }
 
         // 6. Log directory writability
-        string logDir = Environment.GetEnvironmentVariable("SOLIDEDGE_MCP_LOG_FILE")
-            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SolidEdgeMcp", "logs");
+        string? logPathOverride = Environment.GetEnvironmentVariable("SOLIDEDGE_MCP_LOG_DIR")
+            ?? Environment.GetEnvironmentVariable("SOLIDEDGE_MCP_LOG_FILE");
+        string logDir = !string.IsNullOrWhiteSpace(logPathOverride)
+            ? (Path.HasExtension(logPathOverride) ? Path.GetDirectoryName(Path.GetFullPath(logPathOverride))! : logPathOverride)
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SolidEdgeMcp", "logs");
         try
         {
             Directory.CreateDirectory(logDir);

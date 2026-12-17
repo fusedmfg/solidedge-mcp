@@ -54,6 +54,9 @@ public sealed partial class SolidEdgeBackend
         CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
+            if (!sketch.Closed)
+                throw new ArgumentException("ExtrudePolygonAsync requires a closed polygon (Closed=true).", nameof(sketch));
+
             dynamic doc = GetActiveDoc();
             ReferenceResolver.EnsureOrderedMode(doc);
             dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, sketch.Plane, sketch.PlaneOffsetMm);
@@ -278,12 +281,15 @@ public sealed partial class SolidEdgeBackend
             if (edgeIndices.Count == 0) throw new ArgumentException("At least one edge index is required.");
             dynamic model = ReferenceResolver.GetPrimaryModel(GetActiveDoc(), requireBody: true);
             dynamic allEdges = model.Body.Edges(SeConstants.IgQueryAll);
+            int edgeCount = (int)allEdges.Count;
 
             var selected = new object[edgeIndices.Count];
             var radii = new double[edgeIndices.Count];
             double r = SeConstants.MmToM(radiusMm);
             for (int i = 0; i < edgeIndices.Count; i++)
             {
+                if (edgeIndices[i] < 1 || edgeIndices[i] > edgeCount)
+                    throw new ArgumentOutOfRangeException(nameof(edgeIndices), $"Edge index {edgeIndices[i]} is out of range (1..{edgeCount}).");
                 selected[i] = allEdges.Item(edgeIndices[i]);
                 radii[i] = r;
             }
@@ -299,10 +305,15 @@ public sealed partial class SolidEdgeBackend
             if (edgeIndices.Count == 0) throw new ArgumentException("At least one edge index is required.");
             dynamic model = ReferenceResolver.GetPrimaryModel(GetActiveDoc(), requireBody: true);
             dynamic allEdges = model.Body.Edges(SeConstants.IgQueryAll);
+            int edgeCount = (int)allEdges.Count;
 
             var selected = new object[edgeIndices.Count];
             for (int i = 0; i < edgeIndices.Count; i++)
+            {
+                if (edgeIndices[i] < 1 || edgeIndices[i] > edgeCount)
+                    throw new ArgumentOutOfRangeException(nameof(edgeIndices), $"Edge index {edgeIndices[i]} is out of range (1..{edgeCount}).");
                 selected[i] = allEdges.Item(edgeIndices[i]);
+            }
 
             dynamic chamfer = model.Chamfers.AddEqualSetback(selected.Length, selected, SeConstants.MmToM(setbackMm));
             ReferenceResolver.ValidateFeatureStatus(chamfer, "Chamfer");
@@ -562,9 +573,14 @@ public sealed partial class SolidEdgeBackend
             dynamic thinWall;
             if (openFaceIndices is { Count: > 0 })
             {
+                int faceCount = (int)allFaces.Count;
                 var openArr = new object[openFaceIndices.Count];
                 for (int i = 0; i < openFaceIndices.Count; i++)
+                {
+                    if (openFaceIndices[i] < 1 || openFaceIndices[i] > faceCount)
+                        throw new ArgumentOutOfRangeException(nameof(openFaceIndices), $"Face index {openFaceIndices[i]} is out of range (1..{faceCount}).");
                     openArr[i] = allFaces.Item(openFaceIndices[i]);
+                }
                 thinWall = model.Thinwalls.Add(side, SeConstants.MmToM(wallThicknessMm), openArr);
             }
             else
@@ -584,11 +600,14 @@ public sealed partial class SolidEdgeBackend
             dynamic allFaces = model.Body.Faces(SeConstants.IgQueryAll);
             dynamic plane = ReferenceResolver.ResolveRefPlane(doc, draftPlane, 0);
 
+            int faceCount = (int)allFaces.Count;
             var faceArr = new object[faceIndices.Count];
             var angleArr = new double[faceIndices.Count];
             double rad = SeConstants.DegToRad(angleDegrees);
             for (int i = 0; i < faceIndices.Count; i++)
             {
+                if (faceIndices[i] < 1 || faceIndices[i] > faceCount)
+                    throw new ArgumentOutOfRangeException(nameof(faceIndices), $"Face index {faceIndices[i]} is out of range (1..{faceCount}).");
                 faceArr[i] = allFaces.Item(faceIndices[i]);
                 angleArr[i] = rad;
             }

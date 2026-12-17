@@ -28,7 +28,7 @@ public sealed class InteropTools(ICadBackend cad)
         [Description("Format: ParasolidText, ParasolidBinary, Step, Stl, ThreeMf, Iges, Obj, or Dxf.")] string format = "ParasolidText",
         CancellationToken ct = default)
     {
-        var fmt = Enum.Parse<CadExportFormat>(format, ignoreCase: true);
+        var fmt = EnumParser.ParseStrict<CadExportFormat>(format, nameof(format));
         var res = await cad.ExportAsync(outputPath, fmt, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
@@ -63,7 +63,7 @@ public sealed class InteropTools(ICadBackend cad)
         [Description("Camera preset: Isometric, Front, Back, Top, Bottom, Left, Right.")] string preset = "Isometric",
         CancellationToken ct = default)
     {
-        var res = await cad.SetCameraViewAsync(Enum.Parse<CameraPreset>(preset, ignoreCase: true), ct);
+        var res = await cad.SetCameraViewAsync(EnumParser.ParseStrict<CameraPreset>(preset, nameof(preset)), ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 

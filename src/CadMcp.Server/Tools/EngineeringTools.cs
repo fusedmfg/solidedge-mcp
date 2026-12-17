@@ -50,7 +50,7 @@ public sealed class EngineeringTools(ICadBackend cad)
         var req = new ThreadFeatureRequest(
             designation, lengthMm, isInternal, physical3DThread, leftHand,
             centerXMm, centerYMm, startOffsetMm,
-            Enum.Parse<StandardPlane>(axisPlane, ignoreCase: true),
+            EnumParser.ParseStrict<StandardPlane>(axisPlane, nameof(axisPlane)),
             createBaseCylinderIfEmpty);
         var res = await cad.CreateThreadFeatureAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);

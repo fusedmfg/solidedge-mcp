@@ -98,6 +98,22 @@ public readonly record struct PlaneReference
 /// <summary>
 /// Material extrusion direction relative to the sketch plane.
 /// </summary>
+public static class EnumParser
+{
+    public static TEnum ParseStrict<TEnum>(string value, string paramName) where TEnum : struct, Enum
+    {
+        if (string.IsNullOrWhiteSpace(value)
+            || int.TryParse(value.Trim(), out _)
+            || !Enum.TryParse<TEnum>(value.Trim(), ignoreCase: true, out var parsed)
+            || !Enum.IsDefined(parsed))
+        {
+            string allowed = string.Join(", ", Enum.GetNames<TEnum>());
+            throw new ArgumentException($"Invalid {paramName} '{value}'. Expected one of: {allowed}.", paramName);
+        }
+        return parsed;
+    }
+}
+
 public enum ExtrudeDirection
 {
     Positive,
