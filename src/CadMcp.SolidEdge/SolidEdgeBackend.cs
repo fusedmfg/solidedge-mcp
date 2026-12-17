@@ -147,6 +147,7 @@ public sealed partial class SolidEdgeBackend : ICadBackend
             var profiles = ComInterop.ToDispatchArray((object)profile);
             dynamic model = ComInterop.InvokeByRef((object)doc.Models, "AddFiniteExtrudedProtrusion", [1], _logger,
                 1, profiles, planeSide, depthM)!;
+            ReferenceResolver.ValidateBaseModel(model, "BaseProtrusion");
             return ComInterop.TryGetName(model, "BaseProtrusion");
         }
         else

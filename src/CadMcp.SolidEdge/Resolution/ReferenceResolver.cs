@@ -126,7 +126,7 @@ internal static class ReferenceResolver
     /// Computes the orthogonal cross-section plane and offset/center coordinates perpendicular
     /// to the first segment of a 2D sweep path on <paramref name="pathPlane"/>.
     /// </summary>
-    public static (object RefPlane, double CenterYMm) ResolveSweepSectionPlane(
+    public static (object RefPlane, double CenterXMm, double CenterYMm) ResolveSweepSectionPlane(
         object docObj,
         StandardPlane pathPlane,
         Point2D startMm,
@@ -137,16 +137,20 @@ internal static class ReferenceResolver
         double dy = nextMm.Y - startMm.Y;
         bool alongX = Math.Abs(dx) >= Math.Abs(dy);
 
-        StandardPlane secPlane = pathPlane switch
+        (StandardPlane secPlane, double offsetMm, double cxMm, double cyMm) = pathPlane switch
         {
-            StandardPlane.TopXY => alongX ? StandardPlane.RightYZ : StandardPlane.FrontXZ,
-            StandardPlane.FrontXZ => alongX ? StandardPlane.RightYZ : StandardPlane.TopXY,
-            _ => alongX ? StandardPlane.FrontXZ : StandardPlane.TopXY
+            StandardPlane.TopXY => alongX
+                ? (StandardPlane.RightYZ, startMm.X, startMm.Y, 0.0)
+                : (StandardPlane.FrontXZ, startMm.Y, startMm.X, 0.0),
+            StandardPlane.FrontXZ => alongX
+                ? (StandardPlane.RightYZ, startMm.X, 0.0, startMm.Y)
+                : (StandardPlane.TopXY, startMm.Y, startMm.X, 0.0),
+            _ => alongX
+                ? (StandardPlane.FrontXZ, startMm.X, 0.0, startMm.Y)
+                : (StandardPlane.TopXY, startMm.Y, 0.0, startMm.X)
         };
 
-        double offsetMm = alongX ? startMm.X : startMm.Y;
-        double centerYMm = alongX ? startMm.Y : startMm.X;
-        return ((object)ResolveRefPlane(doc, secPlane, offsetMm), centerYMm);
+        return ((object)ResolveRefPlane(doc, secPlane, offsetMm), cxMm, cyMm);
     }
 
     /// <summary>
@@ -193,23 +197,68 @@ internal static class ReferenceResolver
     public static dynamic FindOccurrence(dynamic assy, string name)
     {
         int count = (int)assy.Occurrences.Count;
-        var available = new List<string>(count);
+        var entries = new List<(string Name, object Occ)>(count);
         for (int i = 1; i <= count; i++)
         {
             dynamic occ = assy.Occurrences.Item(i);
             string occName = ComInterop.TryGetName(occ, "");
-            available.Add(occName);
-            if (string.Equals(occName, name, StringComparison.OrdinalIgnoreCase) ||
-                occName.StartsWith(name + ".", StringComparison.OrdinalIgnoreCase) ||
-                occName.StartsWith(name + ":", StringComparison.OrdinalIgnoreCase) ||
-                occName.Contains(name, StringComparison.OrdinalIgnoreCase))
-            {
-                return occ;
-            }
+            entries.Add((occName, (object)occ));
         }
 
+        // 1. Exact match
+        foreach (var (occName, occ) in entries)
+            if (string.Equals(occName, name, StringComparison.OrdinalIgnoreCase))
+                return occ;
+
+        // 2. Prefix match (e.g. "Part1" matching "Part1.par:1")
+        var prefixMatches = entries.Where(e =>
+            e.Name.StartsWith(name + ".", StringComparison.OrdinalIgnoreCase) ||
+            e.Name.StartsWith(name + ":", StringComparison.OrdinalIgnoreCase)).ToList();
+        if (prefixMatches.Count == 1)
+            return prefixMatches[0].Occ;
+
+        // 3. Unambiguous substring match
+        var containsMatches = entries.Where(e =>
+            e.Name.Contains(name, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (containsMatches.Count == 1)
+            return containsMatches[0].Occ;
+
+        string available = string.Join(", ", entries.Select(e => e.Name));
+        if (prefixMatches.Count > 1 || containsMatches.Count > 1)
+            throw new InvalidOperationException(
+                $"Assembly occurrence name '{name}' is ambiguous. Matching/available occurrences: [{available}].");
+
         throw new KeyNotFoundException(
-            $"Assembly occurrence '{name}' not found. Available occurrences: [{string.Join(", ", available)}].");
+            $"Assembly occurrence '{name}' not found. Available occurrences: [{available}].");
+    }
+
+    public static void ValidateBaseModel(dynamic model, string contextLabel)
+    {
+        if (model is null)
+            throw new InvalidOperationException($"{contextLabel} returned a null Solid Edge model.");
+
+        object? body = null;
+        try { body = model.Body; } catch { }
+        if (body is null)
+            throw new InvalidOperationException($"{contextLabel} created a model with no valid solid body.");
+
+        try
+        {
+            if ((int)model.Features.Count > 0)
+                ValidateFeatureStatus(model.Features.Item(1), contextLabel);
+        }
+        catch (InvalidOperationException) { throw; }
+        catch { /* some imported body models do not expose Features */ }
+    }
+
+    public static long EnsureNonEmptyFile(string fullPath, string operationName)
+    {
+        if (!File.Exists(fullPath))
+            throw new IOException($"{operationName} did not produce output file '{fullPath}'.");
+        long bytes = new FileInfo(fullPath).Length;
+        if (bytes == 0)
+            throw new IOException($"{operationName} produced an empty (0-byte) file at '{fullPath}'.");
+        return bytes;
     }
 
     public static void ValidateFeatureStatus(dynamic feature, string contextLabel)

@@ -16,11 +16,25 @@ public sealed partial class SolidEdgeBackend
                 dynamic v = varList.Item(i);
                 string name = "", displayName = "", formula = "";
                 double rawVal = 0;
+                int unitsType = 0;
                 try { name = (string)v.Name; } catch { }
                 try { displayName = (string)v.DisplayName; } catch { displayName = name; }
                 try { formula = (string)v.Formula; } catch { }
                 try { rawVal = Convert.ToDouble(v.Value); } catch { }
-                results.Add(new CadVariableInfo(name, Math.Round(SeConstants.MToMm(rawVal), 4), formula, displayName, "mm/raw"));
+                try { unitsType = Convert.ToInt32(v.UnitsType); } catch { }
+
+                (double displayVal, string unitLabel) = unitsType switch
+                {
+                    SeConstants.IgUnitDistance => (Math.Round(SeConstants.MToMm(rawVal), 4), "mm"),
+                    SeConstants.IgUnitAngle => (Math.Round(rawVal * 180.0 / Math.PI, 4), "deg"),
+                    SeConstants.IgUnitMass => (Math.Round(rawVal, 6), "kg"),
+                    SeConstants.IgUnitArea => (Math.Round(rawVal * 1e6, 4), "mm²"),
+                    SeConstants.IgUnitVolume => (Math.Round(rawVal * 1e9, 4), "mm³"),
+                    SeConstants.IgUnitScalar => (Math.Round(rawVal, 6), "scalar"),
+                    _ => (Math.Round(rawVal, 6), "raw")
+                };
+
+                results.Add(new CadVariableInfo(name, displayVal, formula, displayName, unitLabel));
             }
             return results;
         }, ct);

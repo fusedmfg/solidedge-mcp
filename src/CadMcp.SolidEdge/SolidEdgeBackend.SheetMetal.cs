@@ -41,6 +41,7 @@ public sealed partial class SolidEdgeBackend
                 .CompleteClosed("SheetMetalBaseTab");
 
             dynamic model = doc.Models.AddBaseTab(built.Profile, SeConstants.IgRight);
+            ReferenceResolver.ValidateBaseModel(model, "BaseTab");
             built.Hide();
             ReferenceResolver.FitActiveView(doc);
             return new OperationResult(true, $"Created {widthMm:F2} × {depthMm:F2} × {thicknessMm:F2} mm sheet metal base tab.", ComInterop.TryGetName(model, "BaseTab"));
@@ -54,16 +55,18 @@ public sealed partial class SolidEdgeBackend
             dynamic edge = model.Body.Edges(SeConstants.IgQueryAll).Item(request.EdgeIndex);
 
             double signedLenM = SeConstants.MmToM(request.FlipSide ? -request.LengthMm : request.LengthMm);
-            dynamic flange = model.Flanges.AddSync(edge, signedLenM);
+            object insideRadiusArg = request.InsideRadiusMm > 0 ? SeConstants.MmToM(request.InsideRadiusMm) : Type.Missing;
+            dynamic? flange = ComInterop.Invoke((object)model.Flanges, "AddSync", _logger,
+                (object)edge,
+                signedLenM,
+                Type.Missing,
+                insideRadiusArg,
+                Type.Missing, Type.Missing, Type.Missing, Type.Missing, Type.Missing, Type.Missing, Type.Missing,
+                SeConstants.DegToRad(request.BendAngleDeg));
             if (flange is null)
                 throw new InvalidOperationException($"Solid Edge could not create a flange on edge #{request.EdgeIndex} (select a sheet-metal thickness-boundary bend edge).");
 
             ReferenceResolver.ValidateFeatureStatus(flange, "Flange");
-
-            if (Math.Abs(request.BendAngleDeg - 90.0) > 1e-4)
-                ComInterop.TrySetProperty((object)flange, "BendAngle", SeConstants.DegToRad(request.BendAngleDeg));
-            if (request.InsideRadiusMm > 0)
-                ComInterop.TrySetProperty((object)flange, "BendRadius", SeConstants.MmToM(request.InsideRadiusMm));
 
             ReferenceResolver.FitActiveView(doc);
             return new OperationResult(true, $"Added {request.LengthMm:F2} mm ({request.BendAngleDeg:F1}°) flange on edge #{request.EdgeIndex}.", ComInterop.TryGetName(flange, "Flange"));
@@ -79,7 +82,7 @@ public sealed partial class SolidEdgeBackend
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
 
             ComInterop.Invoke((object)doc.Models, "SaveAsFlatDXFEx", _logger, full, ComInterop.NullDispatch, ComInterop.NullDispatch, ComInterop.NullDispatch, true);
-            long bytes = File.Exists(full) ? new FileInfo(full).Length : 0;
+            long bytes = ReferenceResolver.EnsureNonEmptyFile(full, "ExportFlatPatternDxf");
             return new ExportResult(full, CadExportFormat.Dxf, bytes, "Exported sheet metal flat pattern DXF.");
         }, ct);
 }

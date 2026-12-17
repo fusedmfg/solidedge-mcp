@@ -245,26 +245,38 @@ public sealed class RecordingCadBackend : ICadBackend
     {
         EnsureActiveDoc();
         _callLog.Add($"QueryFaces(filter={geometryFilter})");
-        IReadOnlyList<FaceTopologyInfo> faces =
+        FaceTopologyInfo[] allFaces =
         [
-            new(1, "Planar/Line", 2500, new(-25, -25, 0), new(25, 25, 0), new(0, 0, 0)),
-            new(2, "Planar/Line", 1000, new(-25, -25, 0), new(25, -25, 20), new(0, -25, 10)),
-            new(6, "Planar/Line", 2500, new(-25, -25, 20), new(25, 25, 20), new(0, 0, 20))
+            new(1, "Planar", 2500, new(-25, -25, 0), new(25, 25, 0), new(0, 0, 0)),
+            new(2, "Planar", 1000, new(-25, -25, 0), new(25, -25, 20), new(0, -25, 10)),
+            new(6, "Planar", 2500, new(-25, -25, 20), new(25, 25, 20), new(0, 0, 20))
         ];
-        return Task.FromResult(faces);
+        IReadOnlyList<FaceTopologyInfo> filtered = string.IsNullOrWhiteSpace(geometryFilter)
+            ? allFaces
+            : allFaces.Where(f => f.GeometryForm.Contains(geometryFilter, StringComparison.OrdinalIgnoreCase)).ToList();
+        return Task.FromResult(filtered);
     }
 
     public Task<IReadOnlyList<EdgeTopologyInfo>> QueryEdgesAsync(string? geometryFilter = null, double? minLengthMm = null, double? maxLengthMm = null, CancellationToken ct = default)
     {
         EnsureActiveDoc();
         _callLog.Add($"QueryEdges(filter={geometryFilter})");
-        IReadOnlyList<EdgeTopologyInfo> edges =
+        EdgeTopologyInfo[] allEdges =
         [
-            new(1, "Planar/Line", 50.0, new(-25, -25, 20), new(25, -25, 20), new(0, -25, 20)),
-            new(2, "Planar/Line", 50.0, new(25, -25, 20), new(25, 25, 20), new(25, 0, 20)),
-            new(3, "Cylindrical/Circle", 31.4159, new(5, 0, 20), new(5, 0, 20), new(0, 0, 20))
+            new(1, "Line", 60.0, new(-30, -25, 20), new(30, -25, 20), new(0, -25, 20)),
+            new(2, "Line", 60.0, new(30, -25, 20), new(30, 35, 20), new(30, 5, 20)),
+            new(3, "Circle", 31.4159, new(5, 0, 20), new(5, 0, 20), new(0, 0, 20)),
+            new(5, "Line", 120.0, new(-60, -40, 0), new(60, -40, 0), new(0, -40, 0)),
+            new(11, "Line", 120.0, new(-60, 40, 0), new(60, 40, 0), new(0, 40, 0))
         ];
-        return Task.FromResult(edges);
+        IEnumerable<EdgeTopologyInfo> q = allEdges;
+        if (!string.IsNullOrWhiteSpace(geometryFilter))
+            q = q.Where(e => e.GeometryForm.Contains(geometryFilter, StringComparison.OrdinalIgnoreCase));
+        if (minLengthMm.HasValue)
+            q = q.Where(e => e.ApproxLengthMm >= minLengthMm.Value);
+        if (maxLengthMm.HasValue)
+            q = q.Where(e => e.ApproxLengthMm <= maxLengthMm.Value);
+        return Task.FromResult<IReadOnlyList<EdgeTopologyInfo>>(q.ToList());
     }
 
     public Task<OperationResult> FilletEdgesAsync(IReadOnlyList<int> edgeIndices, double radiusMm, CancellationToken ct = default)

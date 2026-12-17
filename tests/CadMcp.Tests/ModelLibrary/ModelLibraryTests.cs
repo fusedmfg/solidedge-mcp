@@ -59,6 +59,38 @@ public sealed class ModelLibraryTests
             try
             {
                 await recipe.ExecuteAsync(rig, outDir, CancellationToken.None);
+
+                // Semantic & physical post-condition oracle (never rely on "no exception thrown" alone)
+                if (recipe.Id == "18_gearbox_assembly_and_draft")
+                {
+                    string pdfPath = Path.Combine(outDir, "18_gearbox_drawing.pdf");
+                    Assert.True(File.Exists(pdfPath) && new FileInfo(pdfPath).Length > 1000,
+                        $"Expected non-empty drawing PDF at '{pdfPath}'.");
+                }
+                else
+                {
+                    var mass = await backend.GetMassPropertiesAsync();
+                    var bbox = await backend.GetBoundingBoxAsync();
+                    Assert.True(mass.VolumeCubicMm > 0, $"[{recipe.Id}] Expected VolumeCubicMm > 0, got {mass.VolumeCubicMm}.");
+                    Assert.True(bbox.SizeXMm > 0 && bbox.SizeYMm > 0 && bbox.SizeZMm > 0,
+                        $"[{recipe.Id}] Expected positive 3D bounding box, got {bbox.SizeXMm}x{bbox.SizeYMm}x{bbox.SizeZMm} mm.");
+
+                    if (recipe.Id == "01_iso_spur_gear")
+                    {
+                        string pngPath = Path.Combine(outDir, "01_iso_spur_gear.png");
+                        Assert.True(File.Exists(pngPath) && new FileInfo(pngPath).Length > 8000,
+                            $"[{recipe.Id}] Expected rendered PNG > 8000 bytes at '{pngPath}'.");
+                    }
+                    else if (recipe.Id == "17_sheet_metal_chassis")
+                    {
+                        Assert.True(bbox.SizeZMm >= 20.0,
+                            $"[{recipe.Id}] Expected bent sheet-metal flanges with SizeZMm >= 20 mm, got {bbox.SizeZMm:F2} mm.");
+                        string dxfPath = Path.Combine(outDir, "17_sheet_metal_chassis_flat.dxf");
+                        Assert.True(File.Exists(dxfPath) && new FileInfo(dxfPath).Length > 1000,
+                            $"[{recipe.Id}] Expected non-empty flat pattern DXF at '{dxfPath}'.");
+                    }
+                }
+
                 passed.Add(recipe.Id);
             }
             catch (Exception ex)

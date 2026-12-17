@@ -1,6 +1,7 @@
 using CadMcp.Core.Models;
 using CadMcp.SolidEdge.Interop;
 using CadMcp.SolidEdge.Resolution;
+using Microsoft.Extensions.Logging;
 
 namespace CadMcp.SolidEdge;
 
@@ -45,9 +46,11 @@ public sealed partial class SolidEdgeBackend
                 dynamic occ = assy.Occurrences.Item(i);
                 string name = ComInterop.TryGetName(occ, $"Occurrence_{i}");
                 string path = "";
-                try { path = (string)occ.OccurrenceFileName; } catch { }
+                try { path = (string)occ.OccurrenceFileName; }
+                catch (Exception ex) { _logger.LogWarning(ex, "Could not read OccurrenceFileName for occurrence '{Name}'.", name); }
                 double ox = 0, oy = 0, oz = 0;
-                try { occ.GetOrigin(ref ox, ref oy, ref oz); } catch { }
+                try { occ.GetOrigin(ref ox, ref oy, ref oz); }
+                catch (Exception ex) { _logger.LogWarning(ex, "Could not read origin for occurrence '{Name}'.", name); }
                 list.Add(new AssemblyOccurrenceInfo(i, name, path,
                     new Point3D(Math.Round(SeConstants.MToMm(ox), 4), Math.Round(SeConstants.MToMm(oy), 4), Math.Round(SeConstants.MToMm(oz), 4))));
             }
@@ -57,23 +60,43 @@ public sealed partial class SolidEdgeBackend
     public Task<OperationResult> AddAssemblyMateAsync(AssemblyMateRequest request, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
+            bool isAxial = request.MateType.Equals("Axial", StringComparison.OrdinalIgnoreCase);
+            bool isPlanar = request.MateType.Equals("Planar", StringComparison.OrdinalIgnoreCase);
+            if (!isAxial && !isPlanar)
+                throw new ArgumentException($"Unsupported assembly mate type '{request.MateType}'. Expected 'Planar' or 'Axial'.", nameof(request));
+
             dynamic assy = GetActiveDoc();
             dynamic occ1 = ReferenceResolver.FindOccurrence(assy, request.Occurrence1Name);
             dynamic occ2 = ReferenceResolver.FindOccurrence(assy, request.Occurrence2Name);
 
-            dynamic plane1 = assy.CreateReference(occ1, occ1.OccurrenceDocument.RefPlanes.Item(request.ReferencePlane1Index));
-            dynamic plane2 = assy.CreateReference(occ2, occ2.OccurrenceDocument.RefPlanes.Item(request.ReferencePlane2Index));
+            dynamic rp1Coll = occ1.OccurrenceDocument.RefPlanes;
+            dynamic rp2Coll = occ2.OccurrenceDocument.RefPlanes;
+            int rp1Count = (int)rp1Coll.Count;
+            int rp2Count = (int)rp2Coll.Count;
+            if (request.ReferencePlane1Index < 1 || request.ReferencePlane1Index > rp1Count)
+                throw new ArgumentOutOfRangeException(nameof(request), $"ReferencePlane1Index {request.ReferencePlane1Index} is out of range (1..{rp1Count}).");
+            if (request.ReferencePlane2Index < 1 || request.ReferencePlane2Index > rp2Count)
+                throw new ArgumentOutOfRangeException(nameof(request), $"ReferencePlane2Index {request.ReferencePlane2Index} is out of range (1..{rp2Count}).");
 
-            if (request.MateType.Equals("Axial", StringComparison.OrdinalIgnoreCase))
+            dynamic plane1 = assy.CreateReference(occ1, rp1Coll.Item(request.ReferencePlane1Index));
+            dynamic plane2 = assy.CreateReference(occ2, rp2Coll.Item(request.ReferencePlane2Index));
+
+            if (isAxial)
             {
-                dynamic rel = assy.Relations3d.AddAxial(plane1, plane2, !request.FlipAlignment);
+                dynamic? rel = assy.Relations3d.AddAxial(plane1, plane2, !request.FlipAlignment);
+                if (rel is null)
+                    throw new InvalidOperationException($"Solid Edge failed to create Axial mate between '{request.Occurrence1Name}' and '{request.Occurrence2Name}'.");
+                ReferenceResolver.ValidateFeatureStatus(rel, "AxialMate");
                 return new OperationResult(true, $"Added Axial mate between '{request.Occurrence1Name}' and '{request.Occurrence2Name}'.", ComInterop.TryGetName(rel, "AxialMate"));
             }
             else
             {
                 Array pt1 = new double[] { 0, 0, 0 };
                 Array pt2 = new double[] { 0, 0, 0 };
-                dynamic rel = assy.Relations3d.AddPlanar(plane1, plane2, !request.FlipAlignment, ref pt1, ref pt2);
+                dynamic? rel = assy.Relations3d.AddPlanar(plane1, plane2, !request.FlipAlignment, ref pt1, ref pt2);
+                if (rel is null)
+                    throw new InvalidOperationException($"Solid Edge failed to create Planar mate between '{request.Occurrence1Name}' and '{request.Occurrence2Name}'.");
+                ReferenceResolver.ValidateFeatureStatus(rel, "PlanarMate");
                 return new OperationResult(true, $"Added Planar mate between '{request.Occurrence1Name}' and '{request.Occurrence2Name}'.", ComInterop.TryGetName(rel, "PlanarMate"));
             }
         }, ct);

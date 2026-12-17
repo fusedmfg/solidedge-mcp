@@ -40,6 +40,10 @@ internal static class SeConstants
     public const int IgFeatureFailed = 1216476311;
     public const int IgFeatureWarned = 1216476312;
 
+    // PhysicalPropertiesStatusConstants
+    public const int SePhysicalPropertiesStatusNone = 0;
+    public const int SePhysicalPropertiesStatusModel = 1;
+
     // GNTTypePropertyConstants
     public const int IgPlanarFace = -1909484335;
 
@@ -49,12 +53,13 @@ internal static class SeConstants
     public const int SeWebExtendFinite = 4;
     public const int SeWebProfileExtend = 5;
 
-    // Draft ViewOrientationConstants & PartDrawingViewTypeConstants
+    // Draft ViewOrientationConstants, PartDrawingViewTypeConstants & AssemblyDrawingViewTypeConstants
     public const int IgTopView = 1;
     public const int IgRightView = 2;
     public const int IgFrontView = 4;
     public const int IgTopFrontRightView = 9;
     public const int SePartDesignedView = 0;
+    public const int SeAssemblyDesignedView = 0;
 
     // Profile-based cross-section constant for Loft / Sweep
     public const int IgProfileBasedCrossSection = 48;
@@ -92,6 +97,9 @@ internal static class SeConstants
     public const int IgUnitDistance = 1;
     public const int IgUnitAngle = 2;
     public const int IgUnitMass = 3;
+    public const int IgUnitArea = 13;
+    public const int IgUnitVolume = 56;
+    public const int IgUnitScalar = 58;
 
     // SeImageQualityType
     public const int SeImageQualityHigh = 3;

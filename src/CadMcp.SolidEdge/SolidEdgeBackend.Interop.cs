@@ -11,6 +11,9 @@ public sealed partial class SolidEdgeBackend
     public Task<MassPropertiesResult> GetMassPropertiesAsync(double densityGramsPerCm3 = 7.85, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
+            if (densityGramsPerCm3 <= 0)
+                throw new ArgumentOutOfRangeException(nameof(densityGramsPerCm3), "Density must be positive.");
+
             dynamic model = ReferenceResolver.GetPrimaryModel(GetActiveDoc(), requireBody: true);
             double densityKgM3 = densityGramsPerCm3 * 1000.0;
             double volume = 0, area = 0, mass = 0, relAcc = 0;
@@ -27,6 +30,9 @@ public sealed partial class SolidEdgeBackend
                 ref volume, ref area, ref mass,
                 ref cog, ref cov, ref gmoi, ref pmoi, ref paxes, ref rg,
                 ref relAcc, ref status);
+
+            if (status == SeConstants.SePhysicalPropertiesStatusNone)
+                throw new InvalidOperationException("Solid Edge ComputePhysicalProperties returned sePhysicalPropertiesStatus_None (physical properties could not be computed).");
 
             return new MassPropertiesResult(
                 VolumeCubicMm: Math.Round(volume * 1e9, 4),
@@ -121,7 +127,7 @@ public sealed partial class SolidEdgeBackend
                 Directory.CreateDirectory(Path.GetDirectoryName(full)!);
 
                 ComInterop.Invoke((object)view, "SaveAsImage", _logger, full, width, height, Type.Missing, 1.0, 24, SeConstants.SeImageQualityHigh, false);
-                long size = File.Exists(full) ? new FileInfo(full).Length : 0;
+                long size = ReferenceResolver.EnsureNonEmptyFile(full, "CaptureViewport");
                 return new ScreenshotResult(full, width, height, size);
             }
             finally
@@ -158,7 +164,8 @@ public sealed partial class SolidEdgeBackend
                 CadExportFormat.Iges => ".igs",
                 CadExportFormat.Obj => ".obj",
                 CadExportFormat.Dxf => ".dxf",
-                _ => ".x_t"
+                CadExportFormat.Pdf => ".pdf",
+                _ => throw new ArgumentOutOfRangeException(nameof(format), $"Unsupported export format: {format}.")
             };
 
             string full = Path.GetFullPath(outputPath);
@@ -168,7 +175,7 @@ public sealed partial class SolidEdgeBackend
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
             doc.SaveAs(full);
 
-            long bytes = File.Exists(full) ? new FileInfo(full).Length : 0;
+            long bytes = ReferenceResolver.EnsureNonEmptyFile(full, $"Export({format})");
             string notes = format is CadExportFormat.ParasolidText or CadExportFormat.ParasolidBinary
                 ? "Native Parasolid transmit file — lossless B-rep interchange for any Parasolid-based CAD system."
                 : $"Exported {format} file from Solid Edge.";
@@ -185,6 +192,7 @@ public sealed partial class SolidEdgeBackend
 
             dynamic doc = GetActiveDoc();
             dynamic model = doc.Models.AddBodyFeature(full);
+            ReferenceResolver.ValidateBaseModel(model, "ImportedBody");
             ReferenceResolver.FitActiveView(doc);
             return new OperationResult(true, $"Imported geometry from '{full}' into active part.", ComInterop.TryGetName(model, "ImportedBody"));
         }, ct);

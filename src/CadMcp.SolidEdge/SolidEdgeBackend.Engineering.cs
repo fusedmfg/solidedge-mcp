@@ -52,11 +52,12 @@ public sealed partial class SolidEdgeBackend
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             if (!request.Physical3DThread)
             {
-                return new OperationResult(
-                    true,
-                    $"Prepared blank for cosmetic {spec.Designation} thread (Major Ø{spec.MajorDiameterMm:F3} mm, Pitch {spec.PitchMm:F4} mm, Tap Drill Ø{spec.RecommendedTapDrillMm:F2} mm).",
-                    Details: spec);
+                throw new NotSupportedException(
+                    "Cosmetic-only thread features (Physical3DThread=false) are not yet implemented. Set Physical3DThread=true for true 3D helical threads, or use cad_create_hole with threadDesignation for tapped holes.");
             }
+
+            if (request.AxisPlane == StandardPlane.RightYZ)
+                throw new NotSupportedException("Physical 3D helical threads currently support TopXY (Z-axis) and FrontXZ (Y-axis) planes; RightYZ is not yet supported.");
 
             StandardPlane cutPlane = request.AxisPlane == StandardPlane.TopXY ? StandardPlane.FrontXZ : StandardPlane.TopXY;
             dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, cutPlane, request.CenterYMm);
@@ -127,7 +128,10 @@ public sealed partial class SolidEdgeBackend
                     .AddClosedPolygon(perimeter)
                     .CompleteClosed("HelicalGearProfile");
 
-                StandardPlane axisPlane = request.Plane.Kind == PlaneReferenceKind.Standard && request.Plane.Standard == StandardPlane.TopXY
+                if (request.Plane.Kind != PlaneReferenceKind.Standard || request.Plane.Standard == StandardPlane.RightYZ)
+                    throw new NotSupportedException($"Helical gears currently support TopXY and FrontXZ standard planes (got '{request.Plane}').");
+
+                StandardPlane axisPlane = request.Plane.Standard == StandardPlane.TopXY
                     ? StandardPlane.FrontXZ
                     : StandardPlane.TopXY;
                 dynamic axisRefPlane = ReferenceResolver.ResolveRefPlane(doc, axisPlane, 0);

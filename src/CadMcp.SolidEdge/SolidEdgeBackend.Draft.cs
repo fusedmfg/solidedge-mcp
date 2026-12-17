@@ -1,4 +1,5 @@
 using CadMcp.Core.Models;
+using CadMcp.SolidEdge.Resolution;
 
 namespace CadMcp.SolidEdge;
 
@@ -17,6 +18,9 @@ public sealed partial class SolidEdgeBackend
     public Task<OperationResult> AddDrawingViewsAsync(DrawingViewsRequest request, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
+            if (request.Scale <= 0)
+                throw new ArgumentOutOfRangeException(nameof(request), "Drawing view scale must be positive.");
+
             string fullModel = Path.GetFullPath(request.ModelFilePath);
             if (!File.Exists(fullModel))
                 throw new FileNotFoundException($"3D model file not found for drawing views: {fullModel}", fullModel);
@@ -24,15 +28,24 @@ public sealed partial class SolidEdgeBackend
             dynamic draft = GetActiveDoc();
             dynamic sheet = draft.ActiveSheet;
             dynamic link = draft.ModelLinks.Add(fullModel);
+            bool isAssembly = Path.GetExtension(fullModel).Equals(".asm", StringComparison.OrdinalIgnoreCase);
 
-            sheet.DrawingViews.AddPartView(link, SeConstants.IgFrontView, request.Scale, 0.12, 0.12, SeConstants.SePartDesignedView);
-            sheet.DrawingViews.AddPartView(link, SeConstants.IgTopView, request.Scale, 0.12, 0.22, SeConstants.SePartDesignedView);
-            sheet.DrawingViews.AddPartView(link, SeConstants.IgRightView, request.Scale, 0.26, 0.12, SeConstants.SePartDesignedView);
+            void PlaceView(int orientation, double x, double y)
+            {
+                if (isAssembly)
+                    sheet.DrawingViews.AddAssemblyView(link, orientation, request.Scale, x, y, SeConstants.SeAssemblyDesignedView);
+                else
+                    sheet.DrawingViews.AddPartView(link, orientation, request.Scale, x, y, SeConstants.SePartDesignedView);
+            }
+
+            PlaceView(SeConstants.IgFrontView, 0.12, 0.12);
+            PlaceView(SeConstants.IgTopView, 0.12, 0.22);
+            PlaceView(SeConstants.IgRightView, 0.26, 0.12);
 
             int viewCount = 3;
             if (request.IncludeIsometric)
             {
-                sheet.DrawingViews.AddPartView(link, SeConstants.IgTopFrontRightView, request.Scale, 0.26, 0.22, SeConstants.SePartDesignedView);
+                PlaceView(SeConstants.IgTopFrontRightView, 0.26, 0.22);
                 viewCount = 4;
             }
             return new OperationResult(true, $"Placed {viewCount} drawing views for '{Path.GetFileName(fullModel)}' at scale {request.Scale}:1.");
@@ -48,7 +61,7 @@ public sealed partial class SolidEdgeBackend
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
 
             draft.SaveAs(full);
-            long bytes = File.Exists(full) ? new FileInfo(full).Length : 0;
+            long bytes = ReferenceResolver.EnsureNonEmptyFile(full, "ExportDrawingPdf");
             return new ExportResult(full, CadExportFormat.Pdf, bytes, "Exported 2D engineering drawing to PDF.");
         }, ct);
 }

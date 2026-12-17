@@ -158,7 +158,7 @@ public static class ModelRecipes
                 await rig.Modeling.CreateHoleAsync(35.0, -12.0, throughAll: true, threadDesignation: "M6", ct: ct);
                 await rig.Modeling.CreateHoleAsync(35.0, -28.0, throughAll: true, threadDesignation: "M6", ct: ct);
                 string bracketEdges = await rig.Advanced.QueryEdgesAsync("Line", minLengthMm: 50.0, ct: ct);
-                var outerEdges = ExtractIndices(bracketEdges, maxCount: 2, fallback: [1, 2]);
+                var outerEdges = ExtractIndices(bracketEdges, maxCount: 2);
                 await rig.Advanced.ChamferEdgesAsync(JsonSerializer.Serialize(outerEdges), 1.0, ct);
                 await rig.Interop.ExportParasolidAsync(Path.Combine(outDir, "08_gusseted_l_bracket.x_t"), false, ct);
             }),
@@ -253,7 +253,7 @@ public static class ModelRecipes
                 };
                 await rig.Advanced.LoftProfilesAsync(JsonSerializer.Serialize(sections), "TopXY", ct: ct);
                 string facesJson = await rig.Advanced.QueryFacesAsync("Planar", ct);
-                var openCaps = ExtractIndices(facesJson, maxCount: 2, fallback: [1, 2]);
+                var openCaps = ExtractIndices(facesJson, maxCount: 2);
                 await rig.Advanced.ShellBodyAsync(2.0, JsonSerializer.Serialize(openCaps), ct: ct);
                 await rig.Interop.ExportParasolidAsync(Path.Combine(outDir, "13_lofted_transition_duct.x_t"), false, ct);
             }),
@@ -266,7 +266,7 @@ public static class ModelRecipes
                 var path = new List<Point2D> { new(0, 0), new(40, 0), new(65, 25), new(65, 60) };
                 await rig.Advanced.SweepProfileAsync(JsonSerializer.Serialize(path), 10.0, "FrontXZ", ct: ct);
                 string edgesJson = await rig.Advanced.QueryEdgesAsync("Circle", ct: ct);
-                var endEdges = ExtractIndices(edgesJson, maxCount: 1, fallback: [1]);
+                var endEdges = ExtractIndices(edgesJson, maxCount: 1);
                 await rig.Advanced.ChamferEdgesAsync(JsonSerializer.Serialize(endEdges), 0.5, ct);
                 await rig.Interop.ExportParasolidAsync(Path.Combine(outDir, "14_swept_hydraulic_tube.x_t"), false, ct);
             }),
@@ -278,16 +278,16 @@ public static class ModelRecipes
                 await rig.Session.NewPartAsync(ct: ct);
                 await rig.Modeling.ExtrudeBoxAsync(90.0, 60.0, 30.0, ct: ct);
                 string facesJson = await rig.Advanced.QueryFacesAsync("Planar", ct);
-                var sideFaces = ExtractFacesByNormalZ(facesJson, minAbsZ: 0.0, maxAbsZ: 0.2, maxCount: 1, fallback: [2]);
+                var sideFaces = ExtractFacesByNormalZ(facesJson, minAbsZ: 0.0, maxAbsZ: 0.2, maxCount: 1);
                 await rig.Advanced.AddDraftAsync(JsonSerializer.Serialize(sideFaces), 2.0, "TopXY", ct);
                 string postDraftFaces = await rig.Advanced.QueryFacesAsync("Planar", ct);
-                var topFaces = ExtractFacesByNormalZ(postDraftFaces, minAbsZ: 0.9, maxAbsZ: 1.1, maxCount: 1, fallback: [6], preferMaxZ: true);
+                var topFaces = ExtractFacesByNormalZ(postDraftFaces, minAbsZ: 0.9, maxAbsZ: 1.1, maxCount: 1, preferMaxZ: true);
                 await rig.Advanced.ShellBodyAsync(2.5, JsonSerializer.Serialize(topFaces), ct: ct);
                 var ribPath = new List<Point2D> { new(-35, 3), new(35, 3) };
                 await rig.Advanced.AddRibAsync(JsonSerializer.Serialize(ribPath), 2.0, "FrontXZ", 0, 12.0, ct);
                 await rig.Advanced.ExtrudeSlotAsync(-30, -20, -18, -20, 4.5, 5.0, ct: ct);
                 string edgesJson = await rig.Advanced.QueryEdgesAsync("Line", minLengthMm: 20.0, ct: ct);
-                var longEdges = ExtractIndices(edgesJson, maxCount: 2, fallback: [1, 2]);
+                var longEdges = ExtractIndices(edgesJson, maxCount: 2);
                 await rig.Advanced.FilletEdgesAsync(JsonSerializer.Serialize(longEdges), 0.5, ct);
                 await rig.Interop.ExportParasolidAsync(Path.Combine(outDir, "15_molded_housing_draft_ribs.x_t"), false, ct);
             }),
@@ -304,7 +304,7 @@ public static class ModelRecipes
                 };
                 await rig.Advanced.ExtrudeSplineAsync(JsonSerializer.Serialize(splinePts), 12.0, 3, ct: ct);
                 string holeJson = await rig.Modeling.CreateHoleAsync(12.0, 0, diameterMm: 5.0, throughAll: true, ct: ct);
-                string holeName = ExtractFeatureName(holeJson, "Hole_2");
+                string holeName = ExtractFeatureName(holeJson);
                 string holeArrJson = JsonSerializer.Serialize(new[] { holeName });
                 await rig.Advanced.CircularPatternAsync(holeArrJson, 5, 360.0, 0, 0, "TopXY", ct);
                 await rig.Advanced.MirrorFeaturesAsync(holeArrJson, "RightYZ", 0, ct);
@@ -320,10 +320,10 @@ public static class ModelRecipes
                 await rig.MultiDoc.NewSheetMetalAsync(1.5, 1.5, 0.33, ct);
                 await rig.MultiDoc.AddSheetMetalTabAsync(120.0, 80.0, 1.5, "TopXY", ct);
                 string smEdgesJson = await rig.Advanced.QueryEdgesAsync("Line", minLengthMm: 110.0, ct: ct);
-                int firstEdge = ExtractEdgeByMidpointY(smEdgesJson, negativeY: true, fallback: 5);
+                int firstEdge = ExtractEdgeByMidpointY(smEdgesJson, negativeY: true);
                 await rig.MultiDoc.AddSheetMetalFlangeAsync(firstEdge, 25.0, 90.0, 1.5, false, ct);
                 string smEdgesAfter = await rig.Advanced.QueryEdgesAsync("Line", minLengthMm: 110.0, ct: ct);
-                int secondEdge = ExtractEdgeByMidpointY(smEdgesAfter, negativeY: false, fallback: 11);
+                int secondEdge = ExtractEdgeByMidpointY(smEdgesAfter, negativeY: false);
                 await rig.MultiDoc.AddSheetMetalFlangeAsync(secondEdge, 25.0, 90.0, 1.5, false, ct);
                 await rig.MultiDoc.ExportFlatPatternDxfAsync(Path.Combine(outDir, "17_sheet_metal_chassis_flat.dxf"), ct);
             }),
@@ -345,93 +345,78 @@ public static class ModelRecipes
             })
     ];
 
-    private static List<int> ExtractIndices(string json, int maxCount, int[] fallback)
+    private static List<int> ExtractIndices(string json, int maxCount)
     {
-        try
+        using var doc = JsonDocument.Parse(json);
+        if (doc.RootElement.ValueKind != JsonValueKind.Array || doc.RootElement.GetArrayLength() == 0)
+            throw new InvalidOperationException($"Topology query returned empty or non-array result: {json}");
+
+        var list = new List<int>();
+        foreach (var el in doc.RootElement.EnumerateArray())
         {
-            using var doc = JsonDocument.Parse(json);
-            if (doc.RootElement.ValueKind == JsonValueKind.Array && doc.RootElement.GetArrayLength() > 0)
-            {
-                var list = new List<int>();
-                foreach (var el in doc.RootElement.EnumerateArray())
-                {
-                    if (el.TryGetProperty("Index", out var idx))
-                        list.Add(idx.GetInt32());
-                    if (list.Count >= maxCount) break;
-                }
-                if (list.Count > 0) return list;
-            }
+            if (el.TryGetProperty("Index", out var idx))
+                list.Add(idx.GetInt32());
+            if (list.Count >= maxCount) break;
         }
-        catch { }
-        return [.. fallback];
+        if (list.Count == 0)
+            throw new InvalidOperationException($"No 'Index' properties found in topology query result: {json}");
+        return list;
     }
 
-    private static List<int> ExtractFacesByNormalZ(string json, double minAbsZ, double maxAbsZ, int maxCount, int[] fallback, bool preferMaxZ = false)
+    private static List<int> ExtractFacesByNormalZ(string json, double minAbsZ, double maxAbsZ, int maxCount, bool preferMaxZ = false)
     {
-        try
+        using var doc = JsonDocument.Parse(json);
+        if (doc.RootElement.ValueKind != JsonValueKind.Array)
+            throw new InvalidOperationException($"Face topology query did not return an array: {json}");
+
+        var candidates = new List<(int idx, double cz)>();
+        foreach (var el in doc.RootElement.EnumerateArray())
         {
-            using var doc = JsonDocument.Parse(json);
-            if (doc.RootElement.ValueKind == JsonValueKind.Array)
-            {
-                var candidates = new List<(int idx, double cz)>();
-                foreach (var el in doc.RootElement.EnumerateArray())
-                {
-                    if (!el.TryGetProperty("Index", out var idxProp)) continue;
-                    double minZ = el.TryGetProperty("MinMm", out var minP) && minP.TryGetProperty("Z", out var mz) ? mz.GetDouble() : 0.0;
-                    double maxZ = el.TryGetProperty("MaxMm", out var maxP) && maxP.TryGetProperty("Z", out var xz) ? xz.GetDouble() : 0.0;
-                    double cz = el.TryGetProperty("CenterMm", out var cen) && cen.TryGetProperty("Z", out var czp) ? czp.GetDouble() : (minZ + maxZ) / 2.0;
-                    // Horizontal planar face has dz ~ 0 (|nz| ~ 1.0); vertical/drafted side face has dz > 1 mm (|nz| ~ 0.0)
-                    double nz = Math.Abs(maxZ - minZ) < 0.5 ? 1.0 : 0.0;
-                    if (nz >= minAbsZ && nz <= maxAbsZ)
-                        candidates.Add((idxProp.GetInt32(), cz));
-                }
-                if (candidates.Count > 0)
-                {
-                    if (preferMaxZ) candidates.Sort((a, b) => b.cz.CompareTo(a.cz));
-                    return candidates.Take(maxCount).Select(c => c.idx).ToList();
-                }
-            }
+            if (!el.TryGetProperty("Index", out var idxProp)) continue;
+            double minZ = el.TryGetProperty("MinMm", out var minP) && minP.TryGetProperty("Z", out var mz) ? mz.GetDouble() : 0.0;
+            double maxZ = el.TryGetProperty("MaxMm", out var maxP) && maxP.TryGetProperty("Z", out var xz) ? xz.GetDouble() : 0.0;
+            double cz = el.TryGetProperty("CenterMm", out var cen) && cen.TryGetProperty("Z", out var czp) ? czp.GetDouble() : (minZ + maxZ) / 2.0;
+            // Horizontal planar face has dz ~ 0 (|nz| ~ 1.0); vertical/drafted side face has dz > 1 mm (|nz| ~ 0.0)
+            double nz = Math.Abs(maxZ - minZ) < 0.5 ? 1.0 : 0.0;
+            if (nz >= minAbsZ && nz <= maxAbsZ)
+                candidates.Add((idxProp.GetInt32(), cz));
         }
-        catch { }
-        return [.. fallback];
+
+        if (candidates.Count == 0)
+            throw new InvalidOperationException($"No planar faces matched |nz| in [{minAbsZ}, {maxAbsZ}]: {json}");
+
+        if (preferMaxZ) candidates.Sort((a, b) => b.cz.CompareTo(a.cz));
+        return candidates.Take(maxCount).Select(c => c.idx).ToList();
     }
 
-    private static int ExtractEdgeByMidpointY(string json, bool negativeY, int fallback)
+    private static int ExtractEdgeByMidpointY(string json, bool negativeY)
     {
-        try
+        using var doc = JsonDocument.Parse(json);
+        if (doc.RootElement.ValueKind != JsonValueKind.Array)
+            throw new InvalidOperationException($"Edge topology query did not return an array: {json}");
+
+        foreach (var el in doc.RootElement.EnumerateArray())
         {
-            using var doc = JsonDocument.Parse(json);
-            if (doc.RootElement.ValueKind == JsonValueKind.Array)
+            if (el.TryGetProperty("Index", out var idx) &&
+                el.TryGetProperty("MidpointMm", out var mid) &&
+                mid.TryGetProperty("Y", out var yp) &&
+                mid.TryGetProperty("Z", out var zp))
             {
-                foreach (var el in doc.RootElement.EnumerateArray())
-                {
-                    if (el.TryGetProperty("Index", out var idx) &&
-                        el.TryGetProperty("MidpointMm", out var mid) &&
-                        mid.TryGetProperty("Y", out var yp) &&
-                        mid.TryGetProperty("Z", out var zp))
-                    {
-                        double y = yp.GetDouble();
-                        double z = zp.GetDouble();
-                        if (Math.Abs(z) < 0.5 && (negativeY ? y < -10.0 : y > 10.0))
-                            return idx.GetInt32();
-                    }
-                }
+                double y = yp.GetDouble();
+                double z = zp.GetDouble();
+                if (Math.Abs(z) < 0.5 && (negativeY ? y < -10.0 : y > 10.0))
+                    return idx.GetInt32();
             }
         }
-        catch { }
-        return fallback;
+        throw new InvalidOperationException($"No edge matched midpoint Y {(negativeY ? "< -10" : "> 10")} at Z~0: {json}");
     }
 
-    private static string ExtractFeatureName(string opResultJson, string fallback)
+    private static string ExtractFeatureName(string opResultJson)
     {
-        try
-        {
-            using var doc = JsonDocument.Parse(opResultJson);
-            if (doc.RootElement.TryGetProperty("FeatureName", out var fn) && !string.IsNullOrWhiteSpace(fn.GetString()))
-                return fn.GetString()!;
-        }
-        catch { }
-        return fallback;
+        using var doc = JsonDocument.Parse(opResultJson);
+        if (doc.RootElement.TryGetProperty("FeatureName", out var fn) && !string.IsNullOrWhiteSpace(fn.GetString()))
+            return fn.GetString()!;
+        throw new InvalidOperationException($"OperationResult did not include a valid FeatureName: {opResultJson}");
     }
 
     private static List<Point2D> RegularPolygon(int sides, double radiusMm)

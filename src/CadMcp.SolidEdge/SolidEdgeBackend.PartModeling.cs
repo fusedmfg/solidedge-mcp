@@ -93,6 +93,7 @@ public sealed partial class SolidEdgeBackend
                 var profiles = ComInterop.ToDispatchArray((object)built.Profile);
                 dynamic model = ComInterop.InvokeByRef((object)doc.Models, "AddFiniteRevolvedProtrusion", [1], _logger,
                     1, profiles, (object)built.RefAxis!, SeConstants.IgRight, angleRad)!;
+                ReferenceResolver.ValidateBaseModel(model, "RevolvedProtrusion");
                 featName = ComInterop.TryGetName(model, "RevolvedProtrusion1");
             }
             else
@@ -127,15 +128,16 @@ public sealed partial class SolidEdgeBackend
             object csDia = Type.Missing, csAngle = Type.Missing;
             object threadDesc = Type.Missing, threadMinor = Type.Missing;
 
+            string? seThreadKey = null;
             if (!string.IsNullOrWhiteSpace(request.ThreadDesignation))
             {
                 var spec = ThreadCatalog.Resolve(request.ThreadDesignation);
                 holeType = SeConstants.IgTappedHole;
                 diaMm = spec.MajorDiameterMm;
                 threadMinor = SeConstants.MmToM(spec.RecommendedTapDrillMm);
-                // Pass caller's designation (e.g. "M5") so Solid Edge's hole table recognizes standard ISO/ANSI keys
-                // (canonical "M5x0.8" is rejected by Solid Edge's default ISO Metric HoleSize table).
-                threadDesc = request.ThreadDesignation.Trim();
+                // Prefer canonical Solid Edge hole-table key (e.g. "M6" for "M6x1.0") so blind tapped holes < M9 resolve.
+                seThreadKey = spec.SolidEdgeThreadSize;
+                threadDesc = seThreadKey;
             }
             else if (request.CounterboreDiameterMm is > 0 && request.CounterboreDepthMm is > 0)
             {
@@ -158,14 +160,19 @@ public sealed partial class SolidEdgeBackend
                 Type.Missing, Type.Missing, Type.Missing, Type.Missing, Type.Missing, Type.Missing,
                 threadDesc, true)!;
 
-            if (holeType == SeConstants.IgTappedHole && !string.IsNullOrWhiteSpace(request.ThreadDesignation))
+            if (holeType == SeConstants.IgTappedHole && !string.IsNullOrWhiteSpace(seThreadKey))
             {
                 // Populate Solid Edge's internal thread table entry when recognized by the active template's
                 // hole table (e.g. "M5" in ISO Metric). If unrecognized (e.g. ANSI thread in a Metric template),
                 // Solid Edge zeroes HoleDiameter and corrupts the HoleData record, so recreate cleanly without it.
-                ComInterop.TrySetProperty((object)holeData, "ThreadDataByDescription", request.ThreadDesignation.Trim());
+                ComInterop.TrySetProperty((object)holeData, "ThreadDataByDescription", seThreadKey);
                 bool matched = false;
                 try { matched = Convert.ToDouble(holeData.HoleDiameter) > 0; } catch { }
+                if (!matched && !string.Equals(seThreadKey, request.ThreadDesignation!.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    ComInterop.TrySetProperty((object)holeData, "ThreadDataByDescription", request.ThreadDesignation.Trim());
+                    try { matched = Convert.ToDouble(holeData.HoleDiameter) > 0; } catch { }
+                }
                 if (!matched)
                 {
                     holeData = ComInterop.Invoke((object)doc.HoleDataCollection, "Add", _logger,
@@ -436,6 +443,9 @@ public sealed partial class SolidEdgeBackend
             string featName;
             if ((int)doc.Models.Count == 0)
             {
+                if (request.IsCutout)
+                    throw new InvalidOperationException("Cannot create a lofted cutout on an empty part.");
+
                 dynamic model = ComInterop.Invoke((object)doc.Models, "AddLoftedProtrusion", _logger,
                     sections.Length, sections, sectionTypes, origins, segMaps,
                     SeConstants.IgRight,
@@ -443,24 +453,27 @@ public sealed partial class SolidEdgeBackend
                     SeConstants.IgNone, 0.0, ComInterop.NullDispatch,
                     SeConstants.IgNone, 0.0,
                     SeConstants.IgNone, 0.0)!;
+                ReferenceResolver.ValidateBaseModel(model, "LoftedProtrusion");
                 featName = ComInterop.TryGetName(model, "LoftedProtrusion");
             }
             else
             {
                 dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: false);
-                dynamic feat = ComInterop.Invoke((object)model.LoftedProtrusions, "Add", _logger,
+                object targetColl = request.IsCutout ? (object)model.LoftedCutouts : (object)model.LoftedProtrusions;
+                int materialSide = request.IsCutout ? SeConstants.IgLeft : SeConstants.IgRight;
+                dynamic feat = ComInterop.Invoke(targetColl, "Add", _logger,
                     sections.Length, sections, sectionTypes, origins, segMaps,
-                    SeConstants.IgRight,
+                    materialSide,
                     SeConstants.IgNone, 0.0, ComInterop.NullDispatch,
                     SeConstants.IgNone, 0.0, ComInterop.NullDispatch,
                     SeConstants.IgNone, 0.0,
                     SeConstants.IgNone, 0.0)!;
-                ReferenceResolver.ValidateFeatureStatus(feat, "LoftedProtrusion");
-                featName = ComInterop.TryGetName(feat, "LoftedProtrusion");
+                ReferenceResolver.ValidateFeatureStatus(feat, request.IsCutout ? "LoftedCutout" : "LoftedProtrusion");
+                featName = ComInterop.TryGetName(feat, request.IsCutout ? "LoftedCutout" : "LoftedProtrusion");
             }
 
             ReferenceResolver.FitActiveView(doc);
-            return new OperationResult(true, $"Created {request.Sections.Count}-section loft.", featName);
+            return new OperationResult(true, $"Created {request.Sections.Count}-section lofted {(request.IsCutout ? "cutout" : "protrusion")}.", featName);
         }, ct);
 
     public Task<OperationResult> SweepProfileAsync(SweepProfileRequest request, CancellationToken ct = default) =>
@@ -480,13 +493,13 @@ public sealed partial class SolidEdgeBackend
 
             BuiltProfile pathBuilt;
             object secRefPlane;
-            double secCenterYMm;
+            double secCenterXMm = 0, secCenterYMm = 0;
             if (axisAlignedOnStandard)
             {
                 pathBuilt = SketchProfileBuilder.Begin(doc, pathRefPlane, _logger)
                     .AddOpenPolyline(request.PathPointsMm)
                     .CompleteOpen("SweepPath");
-                (secRefPlane, secCenterYMm) = ReferenceResolver.ResolveSweepSectionPlane(
+                (secRefPlane, secCenterXMm, secCenterYMm) = ReferenceResolver.ResolveSweepSectionPlane(
                     (object)doc, request.PathPlane.Standard, p0, p1);
             }
             else
@@ -494,13 +507,14 @@ public sealed partial class SolidEdgeBackend
                 pathBuilt = SketchProfileBuilder.BeginInSketch(doc, pathRefPlane, _logger)
                     .AddOpenPolyline(request.PathPointsMm)
                     .CompleteOpen("SweepPath");
+                if (pathBuilt.FirstCurve is null)
+                    throw new ArgumentException("Sweep path collapsed to zero non-degenerate segments.");
                 secRefPlane = ReferenceResolver.ResolveNormalToCurvePlane(
-                    (object)doc, pathBuilt.FirstCurve!, (object)pathRefPlane);
-                secCenterYMm = 0;
+                    (object)doc, pathBuilt.FirstCurve, (object)pathRefPlane);
             }
 
             var secBuilt = SketchProfileBuilder.Begin((object)doc, secRefPlane, _logger)
-                .AddCircle(0, secCenterYMm, request.SectionDiameterMm)
+                .AddCircle(secCenterXMm, secCenterYMm, request.SectionDiameterMm)
                 .CompleteClosed("SweepSection");
 
             object[] traceCurves = [pathBuilt.Profile];
@@ -518,6 +532,7 @@ public sealed partial class SolidEdgeBackend
                 dynamic model = ComInterop.Invoke((object)doc.Models, "AddSweptProtrusion", _logger,
                     1, traceCurves, traceTypes, 1, crossSections, crossTypes, origins, segMaps,
                     SeConstants.IgRight, SeConstants.IgNone, 0.0, ComInterop.NullDispatch, SeConstants.IgNone, 0.0, ComInterop.NullDispatch)!;
+                ReferenceResolver.ValidateBaseModel(model, "SweptProtrusion");
                 featName = ComInterop.TryGetName(model, "SweptProtrusion");
             }
             else
@@ -616,15 +631,34 @@ public sealed partial class SolidEdgeBackend
 
             if (angleDegrees.HasValue && Math.Abs(angleDegrees.Value) > 1e-6)
             {
-                int pivotIdx = basePlane.Kind == PlaneReferenceKind.Standard && basePlane.Standard == StandardPlane.TopXY
-                    ? (int)StandardPlane.FrontXZ
-                    : (int)StandardPlane.TopXY;
-                dynamic pivotPlane = doc.RefPlanes.Item(pivotIdx);
-                created = doc.RefPlanes.AddAngularByAngle(
-                    parent, SeConstants.DegToRad(angleDegrees.Value),
-                    SeConstants.IgNormalSide, pivotPlane, SeConstants.IgPivotStart, false);
-                if (!string.IsNullOrWhiteSpace(name))
-                    ComInterop.TrySetProperty((object)created, "Name", name.Trim());
+                dynamic angleParent = Math.Abs(offsetMm) > 1e-6
+                    ? ReferenceResolver.ResolveRefPlane(doc, basePlane, offsetMm)
+                    : parent;
+
+                int[] candidatePivots = basePlane.Kind == PlaneReferenceKind.Standard && basePlane.Standard == StandardPlane.TopXY
+                    ? [(int)StandardPlane.FrontXZ, (int)StandardPlane.RightYZ]
+                    : [(int)StandardPlane.TopXY, (int)StandardPlane.FrontXZ, (int)StandardPlane.RightYZ];
+
+                created = null!;
+                Exception? lastEx = null;
+                foreach (int pivotIdx in candidatePivots)
+                {
+                    try
+                    {
+                        dynamic pivotPlane = doc.RefPlanes.Item(pivotIdx);
+                        created = doc.RefPlanes.AddAngularByAngle(
+                            angleParent, SeConstants.DegToRad(angleDegrees.Value),
+                            SeConstants.IgNormalSide, pivotPlane, SeConstants.IgPivotStart, false);
+                        lastEx = null;
+                        break;
+                    }
+                    catch (Exception ex) { lastEx = ex; }
+                }
+                if (lastEx is not null || created is null)
+                    throw new InvalidOperationException($"Failed to create angled datum plane ({angleDegrees.Value:F2}°) from {basePlane}.", lastEx);
+
+                if (!string.IsNullOrWhiteSpace(name) && !ComInterop.TrySetProperty((object)created, "Name", name.Trim()))
+                    throw new InvalidOperationException($"Created angled datum plane, but Solid Edge rejected assigning name '{name.Trim()}'.");
                 string datumName = ComInterop.TryGetName(created, $"RefPlane_{(int)doc.RefPlanes.Count}");
                 return new OperationResult(true, $"Created datum plane '{datumName}' angled {angleDegrees.Value:F2}° from {basePlane}.", datumName);
             }
@@ -632,8 +666,8 @@ public sealed partial class SolidEdgeBackend
             int side = offsetMm >= 0 ? SeConstants.IgNormalSide : SeConstants.IgReverseNormalSide;
             created = ComInterop.Invoke((object)doc.RefPlanes, "AddParallelByDistance", _logger,
                 (object)parent, SeConstants.MmToM(Math.Abs(offsetMm)), side, Type.Missing, Type.Missing, false)!;
-            if (!string.IsNullOrWhiteSpace(name))
-                ComInterop.TrySetProperty((object)created, "Name", name.Trim());
+            if (!string.IsNullOrWhiteSpace(name) && !ComInterop.TrySetProperty((object)created, "Name", name.Trim()))
+                throw new InvalidOperationException($"Created datum plane, but Solid Edge rejected assigning name '{name.Trim()}'.");
             string createdName = ComInterop.TryGetName(created, $"RefPlane_{(int)doc.RefPlanes.Count}");
             return new OperationResult(true, $"Created datum plane '{createdName}' offset {offsetMm:F2} mm from {basePlane}.", createdName);
         }, ct);
