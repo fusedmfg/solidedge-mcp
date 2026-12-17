@@ -23,7 +23,7 @@ public sealed partial class SolidEdgeBackend
             return DescribeDocument(doc);
         }, ct);
 
-    public Task<OperationResult> AddSheetMetalTabAsync(double widthMm, double depthMm, double thicknessMm = 1.5, StandardPlane plane = StandardPlane.TopXY, CancellationToken ct = default) =>
+    public Task<OperationResult> AddSheetMetalTabAsync(double widthMm, double depthMm, double thicknessMm = 1.5, PlaneReference plane = default, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
             dynamic doc = GetActiveDoc();

@@ -27,6 +27,11 @@ internal static class SeConstants
     public const int IgReverseNormalSide = 1;
     public const int IgNormalSide = 2;
     public const int IgPivotStart = 3;
+    public const int IgCurveStart = 14;
+    public const int IgCurveEnd = 15;
+
+    // GNTTypePropertyConstants
+    public const int IgPlanarFace = -1909484335;
 
     // WebNetworkFeatureConstants
     public const int SeWebNormal = 1;

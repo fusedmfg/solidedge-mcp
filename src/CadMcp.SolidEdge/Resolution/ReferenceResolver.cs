@@ -1,5 +1,6 @@
 using CadMcp.Core.Models;
 using CadMcp.SolidEdge.Interop;
+using CadMcp.SolidEdge.Topology;
 
 namespace CadMcp.SolidEdge.Resolution;
 
@@ -33,14 +34,92 @@ internal static class ReferenceResolver
         try { doc.ModelingMode = SeConstants.SeModelingModeOrdered; } catch { /* ignore on non-part docs */ }
     }
 
-    public static dynamic ResolveRefPlane(dynamic doc, StandardPlane plane, double offsetMm)
+    public static dynamic ResolveRefPlane(dynamic doc, PlaneReference planeRef, double offsetMm = 0)
     {
-        dynamic basePlane = doc.RefPlanes.Item((int)plane);
+        return planeRef.Kind switch
+        {
+            PlaneReferenceKind.Standard => ResolveStandardOrOffset(doc, doc.RefPlanes.Item((int)planeRef.Standard), offsetMm),
+            PlaneReferenceKind.Datum => ResolveStandardOrOffset(doc, ResolveDatumPlane(doc, planeRef.DatumName!), offsetMm),
+            PlaneReferenceKind.Face => ResolvePlanarFacePlane(doc, planeRef.FaceIndex!.Value, offsetMm),
+            _ => throw new ArgumentOutOfRangeException(nameof(planeRef), $"Unsupported plane reference kind: {planeRef.Kind}.")
+        };
+    }
+
+    private static dynamic ResolveStandardOrOffset(dynamic doc, dynamic basePlane, double offsetMm)
+    {
         if (Math.Abs(offsetMm) < 1e-6)
             return basePlane;
 
-        int side = offsetMm >= 0 ? SeConstants.IgRight : SeConstants.IgLeft;
+        int side = offsetMm >= 0 ? SeConstants.IgNormalSide : SeConstants.IgReverseNormalSide;
         return doc.RefPlanes.AddParallelByDistance(basePlane, SeConstants.MmToM(Math.Abs(offsetMm)), side);
+    }
+
+    private static dynamic ResolveDatumPlane(dynamic doc, string nameOrIndex)
+    {
+        dynamic refPlanes = doc.RefPlanes;
+        int count = (int)refPlanes.Count;
+
+        if (int.TryParse(nameOrIndex, out int idx))
+        {
+            if (idx < 1 || idx > count)
+                throw new ArgumentOutOfRangeException(nameof(nameOrIndex), $"Datum plane index {idx} is out of range (1..{count}).");
+            return refPlanes.Item(idx);
+        }
+
+        var available = new List<string>(count);
+        for (int i = 1; i <= count; i++)
+        {
+            dynamic rp = refPlanes.Item(i);
+            string n = ComInterop.TryGetName(rp, "");
+            if (!string.IsNullOrEmpty(n))
+            {
+                available.Add($"{i}:{n}");
+                if (string.Equals(n, nameOrIndex, StringComparison.OrdinalIgnoreCase))
+                    return rp;
+            }
+            else
+            {
+                available.Add($"{i}:<unnamed>");
+            }
+        }
+
+        throw new KeyNotFoundException(
+            $"Datum plane '{nameOrIndex}' not found. Available RefPlanes: [{string.Join(", ", available)}].");
+    }
+
+    private static dynamic ResolvePlanarFacePlane(dynamic doc, int faceIndex, double offsetMm)
+    {
+        dynamic model = GetPrimaryModel(doc, requireBody: true);
+        dynamic faces = model.Body.Faces(SeConstants.IgQueryAll);
+        int count = (int)faces.Count;
+        if (faceIndex < 1 || faceIndex > count)
+            throw new ArgumentOutOfRangeException(nameof(faceIndex), $"Face index {faceIndex} is out of range (body has {count} faces).");
+
+        dynamic face = faces.Item(faceIndex);
+        string formName = TopologyQueryService.DescribeTopologyGeometry(face);
+        if (!string.Equals(formName, "Planar", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                $"Face:{faceIndex} has geometry form '{formName}' and cannot be used as a sketch plane (must be Planar).");
+        }
+
+        int side = offsetMm >= 0 ? SeConstants.IgNormalSide : SeConstants.IgReverseNormalSide;
+        return doc.RefPlanes.AddParallelByDistance(face, SeConstants.MmToM(Math.Abs(offsetMm)), side);
+    }
+
+    /// <summary>
+    /// Creates a local reference plane normal to <paramref name="curveObj"/> at its start point,
+    /// oriented relative to <paramref name="orientationPlaneObj"/>.
+    /// </summary>
+    public static object ResolveNormalToCurvePlane(object docObj, object curveObj, object orientationPlaneObj)
+    {
+        dynamic doc = docObj;
+        return (object)doc.RefPlanes.AddNormalToCurve(
+            curveObj,
+            SeConstants.IgCurveStart,
+            orientationPlaneObj,
+            SeConstants.IgPivotStart,
+            true);
     }
 
     /// <summary>

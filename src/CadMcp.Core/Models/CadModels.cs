@@ -10,6 +10,91 @@ public enum StandardPlane
     FrontXZ = 3
 }
 
+public enum PlaneReferenceKind
+{
+    Standard = 0,
+    Datum = 1,
+    Face = 2
+}
+
+/// <summary>
+/// Generalized reference plane target supporting standard orthogonal planes ("TopXY", "FrontXZ", "RightYZ"),
+/// named or 1-based indexed datum planes ("Datum:&lt;name-or-index&gt;"), and planar B-rep faces ("Face:&lt;1-based-index&gt;").
+/// Default value represents <see cref="StandardPlane.TopXY"/>.
+/// </summary>
+public readonly record struct PlaneReference
+{
+    private readonly StandardPlane _standard;
+
+    public PlaneReferenceKind Kind { get; init; }
+    public StandardPlane Standard => Kind == PlaneReferenceKind.Standard ? (_standard == 0 ? StandardPlane.TopXY : _standard) : default;
+    public string? DatumName { get; init; }
+    public int? FaceIndex { get; init; }
+
+    private PlaneReference(PlaneReferenceKind kind, StandardPlane standard, string? datumName, int? faceIndex)
+    {
+        Kind = kind;
+        _standard = standard;
+        DatumName = datumName;
+        FaceIndex = faceIndex;
+    }
+
+    public static PlaneReference TopXY => FromStandard(StandardPlane.TopXY);
+    public static PlaneReference RightYZ => FromStandard(StandardPlane.RightYZ);
+    public static PlaneReference FrontXZ => FromStandard(StandardPlane.FrontXZ);
+
+    public static PlaneReference FromStandard(StandardPlane plane) =>
+        new(PlaneReferenceKind.Standard, plane, null, null);
+
+    public static PlaneReference FromDatum(string nameOrIndex)
+    {
+        if (string.IsNullOrWhiteSpace(nameOrIndex))
+            throw new ArgumentException("Datum plane name or 1-based index cannot be empty.", nameof(nameOrIndex));
+        return new(PlaneReferenceKind.Datum, default, nameOrIndex.Trim(), null);
+    }
+
+    public static PlaneReference FromFace(int faceIndex)
+    {
+        if (faceIndex < 1)
+            throw new ArgumentOutOfRangeException(nameof(faceIndex), "Face index must be a positive 1-based integer.");
+        return new(PlaneReferenceKind.Face, default, null, faceIndex);
+    }
+
+    public static implicit operator PlaneReference(StandardPlane plane) => FromStandard(plane);
+
+    public static PlaneReference Parse(string spec)
+    {
+        if (string.IsNullOrWhiteSpace(spec))
+            throw new ArgumentException("Plane reference cannot be empty. Expected 'TopXY', 'FrontXZ', 'RightYZ', 'Datum:<name-or-index>', or 'Face:<1-based-index>'.", nameof(spec));
+
+        string trimmed = spec.Trim();
+        if (trimmed.StartsWith("Datum:", StringComparison.OrdinalIgnoreCase))
+            return FromDatum(trimmed["Datum:".Length..]);
+
+        if (trimmed.StartsWith("Face:", StringComparison.OrdinalIgnoreCase))
+        {
+            string idxText = trimmed["Face:".Length..].Trim();
+            if (!int.TryParse(idxText, out int idx) || idx < 1)
+                throw new ArgumentException($"Invalid face reference '{spec}'. Expected 'Face:<positive-1-based-index>'.", nameof(spec));
+            return FromFace(idx);
+        }
+
+        if (Enum.TryParse<StandardPlane>(trimmed, ignoreCase: true, out var std) && Enum.IsDefined(std))
+            return FromStandard(std);
+
+        throw new ArgumentException(
+            $"Invalid plane reference '{spec}'. Expected 'TopXY', 'FrontXZ', 'RightYZ', 'Datum:<name-or-index>', or 'Face:<1-based-index>'.",
+            nameof(spec));
+    }
+
+    public override string ToString() => Kind switch
+    {
+        PlaneReferenceKind.Datum => $"Datum:{DatumName}",
+        PlaneReferenceKind.Face => $"Face:{FaceIndex}",
+        _ => Standard.ToString()
+    };
+}
+
 /// <summary>
 /// Material extrusion direction relative to the sketch plane.
 /// </summary>
@@ -123,7 +208,7 @@ public sealed record ScreenshotResult(
     long FileSizeBytes);
 
 public sealed record SketchPolygonRequest(
-    StandardPlane Plane,
+    PlaneReference Plane,
     double PlaneOffsetMm,
     IReadOnlyList<Point2D> PointsMm,
     bool Closed = true);
@@ -132,7 +217,7 @@ public sealed record ExtrudeBoxRequest(
     double WidthMm,
     double DepthMm,
     double HeightMm,
-    StandardPlane Plane = StandardPlane.TopXY,
+    PlaneReference Plane = default,
     double CenterXMm = 0,
     double CenterYMm = 0,
     double PlaneOffsetMm = 0,
@@ -142,7 +227,7 @@ public sealed record ExtrudeBoxRequest(
 public sealed record ExtrudeCylinderRequest(
     double DiameterMm,
     double HeightMm,
-    StandardPlane Plane = StandardPlane.TopXY,
+    PlaneReference Plane = default,
     double CenterXMm = 0,
     double CenterYMm = 0,
     double PlaneOffsetMm = 0,
@@ -154,7 +239,7 @@ public sealed record ExtrudeSlotRequest(
     Point2D EndCenterMm,
     double SlotWidthMm,
     double DepthMm,
-    StandardPlane Plane = StandardPlane.TopXY,
+    PlaneReference Plane = default,
     double PlaneOffsetMm = 0,
     ExtrudeDirection Direction = ExtrudeDirection.Positive,
     bool IsCutout = true);
@@ -163,7 +248,7 @@ public sealed record ExtrudeSplineRequest(
     IReadOnlyList<Point2D> FitPointsMm,
     double DepthMm,
     int Order = 3,
-    StandardPlane Plane = StandardPlane.TopXY,
+    PlaneReference Plane = default,
     double PlaneOffsetMm = 0,
     ExtrudeDirection Direction = ExtrudeDirection.Positive,
     bool IsCutout = false);
@@ -173,8 +258,11 @@ public sealed record RevolveProfileRequest(
     Point2D AxisStartMm,
     Point2D AxisEndMm,
     double AngleDegrees = 360.0,
-    StandardPlane Plane = StandardPlane.FrontXZ,
-    bool IsCutout = false);
+    PlaneReference? Plane = null,
+    bool IsCutout = false)
+{
+    public PlaneReference EffectivePlane => Plane ?? PlaneReference.FrontXZ;
+}
 
 public sealed record HoleRequest(
     double CenterXMm,
@@ -182,7 +270,7 @@ public sealed record HoleRequest(
     double DiameterMm,
     double DepthMm,
     bool ThroughAll = false,
-    StandardPlane Plane = StandardPlane.TopXY,
+    PlaneReference Plane = default,
     double PlaneOffsetMm = 0,
     string? ThreadDesignation = null,
     bool PhysicalThread = false,
@@ -196,7 +284,7 @@ public sealed record CircularPatternRequest(
     int Count,
     double TotalAngleDeg = 360.0,
     Point2D? AxisCenterMm = null,
-    StandardPlane Plane = StandardPlane.TopXY);
+    PlaneReference Plane = default);
 
 public sealed record LinearPatternRequest(
     IReadOnlyList<string> FeatureNames,
@@ -204,11 +292,11 @@ public sealed record LinearPatternRequest(
     double SpacingXMm,
     int CountY = 1,
     double SpacingYMm = 0,
-    StandardPlane Plane = StandardPlane.TopXY);
+    PlaneReference Plane = default);
 
 public sealed record MirrorFeaturesRequest(
     IReadOnlyList<string> FeatureNames,
-    StandardPlane MirrorPlane,
+    PlaneReference MirrorPlane,
     double PlaneOffsetMm = 0);
 
 public sealed record LoftSection(
@@ -222,12 +310,12 @@ public sealed record LoftSection(
     IReadOnlyList<Point2D>? PolygonPointsMm = null);
 
 public sealed record LoftRequest(
-    StandardPlane BasePlane,
+    PlaneReference BasePlane,
     IReadOnlyList<LoftSection> Sections,
     bool IsCutout = false);
 
 public sealed record SweepProfileRequest(
-    StandardPlane PathPlane,
+    PlaneReference PathPlane,
     IReadOnlyList<Point2D> PathPointsMm,
     double SectionDiameterMm,
     bool IsCutout = false);
@@ -235,9 +323,12 @@ public sealed record SweepProfileRequest(
 public sealed record RibRequest(
     IReadOnlyList<Point2D> PathPointsMm,
     double ThicknessMm,
-    StandardPlane Plane = StandardPlane.FrontXZ,
+    PlaneReference? Plane = null,
     double PlaneOffsetMm = 0,
-    double? FiniteDepthMm = null);
+    double? FiniteDepthMm = null)
+{
+    public PlaneReference EffectivePlane => Plane ?? PlaneReference.FrontXZ;
+}
 
 public sealed record ThreadFeatureRequest(
     string Designation,
@@ -263,7 +354,7 @@ public sealed record GearFeatureRequest(
     double BacklashMm = 0.0,
     double? BoreDiameterMm = null,
     bool IncludeKeyway = false,
-    StandardPlane Plane = StandardPlane.TopXY,
+    PlaneReference Plane = default,
     double PlaneOffsetMm = 0.0);
 
 public sealed record AssemblyOccurrenceInfo(

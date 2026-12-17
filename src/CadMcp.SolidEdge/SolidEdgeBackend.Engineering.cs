@@ -126,7 +126,9 @@ public sealed partial class SolidEdgeBackend
                     .AddClosedPolygon(perimeter)
                     .CompleteClosed("HelicalGearProfile");
 
-                StandardPlane axisPlane = request.Plane == StandardPlane.TopXY ? StandardPlane.FrontXZ : StandardPlane.TopXY;
+                StandardPlane axisPlane = request.Plane.Kind == PlaneReferenceKind.Standard && request.Plane.Standard == StandardPlane.TopXY
+                    ? StandardPlane.FrontXZ
+                    : StandardPlane.TopXY;
                 dynamic axisRefPlane = ReferenceResolver.ResolveRefPlane(doc, axisPlane, 0);
                 var axisBuilt = SketchProfileBuilder.Begin((object)doc, (object)axisRefPlane, _logger)
                     .AddAxisOfRevolution(new(0, request.PlaneOffsetMm), new(0, request.PlaneOffsetMm + spec.FaceWidthMm))

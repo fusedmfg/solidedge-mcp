@@ -51,9 +51,9 @@ public interface ICadBackend : IAsyncDisposable
     Task<OperationResult> LoftProfilesAsync(LoftRequest request, CancellationToken ct = default);
     Task<OperationResult> SweepProfileAsync(SweepProfileRequest request, CancellationToken ct = default);
     Task<OperationResult> ShellBodyAsync(double wallThicknessMm, IReadOnlyList<int>? openFaceIndices = null, bool outward = false, CancellationToken ct = default);
-    Task<OperationResult> AddDraftAsync(StandardPlane draftPlane, IReadOnlyList<int> faceIndices, double angleDegrees, CancellationToken ct = default);
+    Task<OperationResult> AddDraftAsync(PlaneReference draftPlane, IReadOnlyList<int> faceIndices, double angleDegrees, CancellationToken ct = default);
     Task<OperationResult> AddRibAsync(RibRequest request, CancellationToken ct = default);
-    Task<OperationResult> CreateDatumPlaneAsync(StandardPlane basePlane, double offsetMm = 0, double? angleDegrees = null, CancellationToken ct = default);
+    Task<OperationResult> CreateDatumPlaneAsync(PlaneReference basePlane, double offsetMm = 0, double? angleDegrees = null, string? name = null, CancellationToken ct = default);
 
     // Industry-Spec Engineering Features (ISO / ANSI Threads & Involute Gears)
     Task<OperationResult> CreateThreadFeatureAsync(ThreadFeatureRequest request, CancellationToken ct = default);
@@ -67,7 +67,7 @@ public interface ICadBackend : IAsyncDisposable
 
     // Sheet Metal (P2)
     Task<DocumentInfo> CreateNewSheetMetalAsync(double thicknessMm = 1.5, double bendRadiusMm = 1.5, double kFactor = 0.33, CancellationToken ct = default);
-    Task<OperationResult> AddSheetMetalTabAsync(double widthMm, double depthMm, double thicknessMm = 1.5, StandardPlane plane = StandardPlane.TopXY, CancellationToken ct = default);
+    Task<OperationResult> AddSheetMetalTabAsync(double widthMm, double depthMm, double thicknessMm = 1.5, PlaneReference plane = default, CancellationToken ct = default);
     Task<OperationResult> AddSheetMetalFlangeAsync(SheetMetalFlangeRequest request, CancellationToken ct = default);
     Task<ExportResult> ExportFlatPatternDxfAsync(string outputPath, CancellationToken ct = default);
 

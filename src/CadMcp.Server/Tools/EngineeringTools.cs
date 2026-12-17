@@ -99,7 +99,7 @@ public sealed class EngineeringTools(ICadBackend cad)
         [Description("Circular backlash allowance in mm (default 0.0).")] double backlashMm = 0.0,
         [Description("Optional center bore diameter in mm.")] double? boreDiameterMm = null,
         [Description("Cut a standard DIN 6885 keyway in the bore.")] bool includeKeyway = false,
-        [Description("Sketch plane: TopXY, FrontXZ, or RightYZ.")] string plane = "TopXY",
+        [Description("Sketch plane: TopXY, FrontXZ, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string plane = "TopXY",
         [Description("Plane offset from origin (mm).")] double planeOffsetMm = 0.0,
         CancellationToken ct = default)
     {
@@ -107,7 +107,7 @@ public sealed class EngineeringTools(ICadBackend cad)
             standard, teeth, moduleOrDP, faceWidthMm,
             pressureAngleDeg, helixAngleDeg, leftHandHelix,
             profileShift, backlashMm, boreDiameterMm, includeKeyway,
-            Enum.Parse<StandardPlane>(plane, ignoreCase: true),
+            PlaneReference.Parse(plane),
             planeOffsetMm);
         var res = await cad.CreateGearFeatureAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);

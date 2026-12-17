@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using CadMcp.Core.Models;
 using CadMcp.SolidEdge.Interop;
 using CadMcp.SolidEdge.Resolution;
@@ -79,17 +80,69 @@ public sealed partial class SolidEdgeBackend
         _session.RunOnStaAsync(() =>
         {
             dynamic app = _session.GetApplicationOnSta();
-            dynamic view = app.ActiveWindow.View;
-            view.Fit();
-            view.Update();
+            bool wasVisible = true;
+            bool wasIconic = false;
+            bool wasScreenUpdating = true;
+            nint hwnd = 0;
 
-            string full = Path.GetFullPath(outputPath);
-            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            try { wasVisible = (bool)app.Visible; } catch { }
+            try { wasScreenUpdating = (bool)app.ScreenUpdating; } catch { }
+            try { hwnd = (nint)(long)app.hWnd; } catch { }
+            if (OperatingSystem.IsWindows() && hwnd != 0)
+                wasIconic = IsIconic(hwnd);
 
-            ComInterop.Invoke((object)view, "SaveAsImage", _logger, full, width, height, Type.Missing, 1.0, 24, SeConstants.SeImageQualityHigh, false);
-            long size = File.Exists(full) ? new FileInfo(full).Length : 0;
-            return new ScreenshotResult(full, width, height, size);
+            bool windowStateChanged = !wasVisible || wasIconic;
+            try
+            {
+                if (!wasVisible)
+                    app.Visible = true;
+                if (OperatingSystem.IsWindows() && hwnd != 0 && windowStateChanged)
+                    ShowWindow(hwnd, SwShowNoActivate);
+
+                try { app.ScreenUpdating = true; } catch { }
+
+                dynamic win = app.ActiveWindow;
+                try { win.Activate(); } catch { }
+
+                dynamic view = win.View;
+                view.Fit();
+                view.Update();
+                try { app.DoIdle(); } catch { }
+
+                // Give Solid Edge's OpenGL swapchain one frame to paint after un-hiding or restoring.
+                if (windowStateChanged)
+                {
+                    Thread.Sleep(150);
+                    view.Update();
+                    try { app.DoIdle(); } catch { }
+                }
+
+                string full = Path.GetFullPath(outputPath);
+                Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+
+                ComInterop.Invoke((object)view, "SaveAsImage", _logger, full, width, height, Type.Missing, 1.0, 24, SeConstants.SeImageQualityHigh, false);
+                long size = File.Exists(full) ? new FileInfo(full).Length : 0;
+                return new ScreenshotResult(full, width, height, size);
+            }
+            finally
+            {
+                if (!wasScreenUpdating)
+                    try { app.ScreenUpdating = false; } catch { }
+                if (wasIconic && OperatingSystem.IsWindows() && hwnd != 0)
+                    ShowWindow(hwnd, SwShowMinNoActive);
+                if (!wasVisible)
+                    try { app.Visible = false; } catch { }
+            }
         }, ct);
+
+    private const int SwShowNoActivate = 4;
+    private const int SwShowMinNoActive = 7;
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(nint hWnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(nint hWnd);
 
     public Task<ExportResult> ExportAsync(string outputPath, CadExportFormat format, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>

@@ -3,6 +3,7 @@ using Xunit;
 
 namespace CadMcp.Tests.ModelLibrary;
 
+[Collection("SolidEdgeLive")]
 public sealed class ModelLibraryTests
 {
     public static IEnumerable<object[]> AllRecipeIds() =>

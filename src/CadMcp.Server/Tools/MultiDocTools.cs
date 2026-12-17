@@ -74,10 +74,10 @@ public sealed class MultiDocTools(ICadBackend cad)
         [Description("Tab width (mm).")] double widthMm,
         [Description("Tab depth (mm).")] double depthMm,
         [Description("Material thickness (mm).")] double thicknessMm = 1.5,
-        [Description("Reference plane: TopXY, FrontXZ, or RightYZ.")] string plane = "TopXY",
+        [Description("Reference plane: TopXY, FrontXZ, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string plane = "TopXY",
         CancellationToken ct = default)
     {
-        var res = await cad.AddSheetMetalTabAsync(widthMm, depthMm, thicknessMm, Enum.Parse<StandardPlane>(plane, true), ct);
+        var res = await cad.AddSheetMetalTabAsync(widthMm, depthMm, thicknessMm, PlaneReference.Parse(plane), ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 

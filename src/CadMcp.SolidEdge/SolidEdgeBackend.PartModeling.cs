@@ -77,7 +77,7 @@ public sealed partial class SolidEdgeBackend
         {
             dynamic doc = GetActiveDoc();
             ReferenceResolver.EnsureOrderedMode(doc);
-            dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, request.Plane, 0);
+            dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, request.EffectivePlane, 0);
 
             var built = SketchProfileBuilder.Begin(doc, refPlane, _logger)
                 .AddClosedPolygon(request.ProfilePointsMm)
@@ -434,12 +434,32 @@ public sealed partial class SolidEdgeBackend
             ReferenceResolver.EnsureOrderedMode(doc);
 
             dynamic pathRefPlane = ReferenceResolver.ResolveRefPlane(doc, request.PathPlane, 0);
-            var pathBuilt = SketchProfileBuilder.Begin(doc, pathRefPlane, _logger)
-                .AddOpenPolyline(request.PathPointsMm)
-                .CompleteOpen("SweepPath");
+            var p0 = request.PathPointsMm[0];
+            var p1 = request.PathPointsMm[1];
+            bool axisAlignedOnStandard = request.PathPlane.Kind == PlaneReferenceKind.Standard
+                && (Math.Abs(p1.X - p0.X) < 1e-4 || Math.Abs(p1.Y - p0.Y) < 1e-4);
 
-            var (secRefPlane, secCenterYMm) = ReferenceResolver.ResolveSweepSectionPlane(
-                (object)doc, request.PathPlane, request.PathPointsMm[0], request.PathPointsMm[1]);
+            BuiltProfile pathBuilt;
+            object secRefPlane;
+            double secCenterYMm;
+            if (axisAlignedOnStandard)
+            {
+                pathBuilt = SketchProfileBuilder.Begin(doc, pathRefPlane, _logger)
+                    .AddOpenPolyline(request.PathPointsMm)
+                    .CompleteOpen("SweepPath");
+                (secRefPlane, secCenterYMm) = ReferenceResolver.ResolveSweepSectionPlane(
+                    (object)doc, request.PathPlane.Standard, p0, p1);
+            }
+            else
+            {
+                pathBuilt = SketchProfileBuilder.BeginInSketch(doc, pathRefPlane, _logger)
+                    .AddOpenPolyline(request.PathPointsMm)
+                    .CompleteOpen("SweepPath");
+                secRefPlane = ReferenceResolver.ResolveNormalToCurvePlane(
+                    (object)doc, pathBuilt.FirstCurve!, (object)pathRefPlane);
+                secCenterYMm = 0;
+            }
+
             var secBuilt = SketchProfileBuilder.Begin((object)doc, secRefPlane, _logger)
                 .AddCircle(0, secCenterYMm, request.SectionDiameterMm)
                 .CompleteClosed("SweepSection");
@@ -499,7 +519,7 @@ public sealed partial class SolidEdgeBackend
             return new OperationResult(true, $"Shelled body to {wallThicknessMm:F2} mm wall thickness ({openFaceIndices?.Count ?? 0} open face(s)).", ComInterop.TryGetName(thinWall, "ThinWall"));
         }, ct);
 
-    public Task<OperationResult> AddDraftAsync(StandardPlane draftPlane, IReadOnlyList<int> faceIndices, double angleDegrees, CancellationToken ct = default) =>
+    public Task<OperationResult> AddDraftAsync(PlaneReference draftPlane, IReadOnlyList<int> faceIndices, double angleDegrees, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
             if (faceIndices.Count == 0) throw new ArgumentException("At least one face index is required for draft.");
@@ -526,7 +546,7 @@ public sealed partial class SolidEdgeBackend
         {
             dynamic doc = GetActiveDoc();
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
-            dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, request.Plane, request.PlaneOffsetMm);
+            dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, request.EffectivePlane, request.PlaneOffsetMm);
 
             var built = SketchProfileBuilder.Begin(doc, refPlane, _logger)
                 .AddOpenPolyline(request.PathPointsMm)
@@ -544,24 +564,34 @@ public sealed partial class SolidEdgeBackend
             return new OperationResult(true, $"Added {request.ThicknessMm:F2} mm structural rib.", ComInterop.TryGetName(web, "Rib"));
         }, ct);
 
-    public Task<OperationResult> CreateDatumPlaneAsync(StandardPlane basePlane, double offsetMm = 0, double? angleDegrees = null, CancellationToken ct = default) =>
+    public Task<OperationResult> CreateDatumPlaneAsync(PlaneReference basePlane, double offsetMm = 0, double? angleDegrees = null, string? name = null, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
             dynamic doc = GetActiveDoc();
-            dynamic parent = doc.RefPlanes.Item((int)basePlane);
+            dynamic parent = ReferenceResolver.ResolveRefPlane(doc, basePlane, 0);
             dynamic created;
 
             if (angleDegrees.HasValue && Math.Abs(angleDegrees.Value) > 1e-6)
             {
-                dynamic pivotPlane = doc.RefPlanes.Item(basePlane == StandardPlane.TopXY ? (int)StandardPlane.FrontXZ : (int)StandardPlane.TopXY);
+                int pivotIdx = basePlane.Kind == PlaneReferenceKind.Standard && basePlane.Standard == StandardPlane.TopXY
+                    ? (int)StandardPlane.FrontXZ
+                    : (int)StandardPlane.TopXY;
+                dynamic pivotPlane = doc.RefPlanes.Item(pivotIdx);
                 created = doc.RefPlanes.AddAngularByAngle(
                     parent, SeConstants.DegToRad(angleDegrees.Value),
                     SeConstants.IgNormalSide, pivotPlane, SeConstants.IgPivotStart, false);
-                return new OperationResult(true, $"Created datum plane angled {angleDegrees.Value:F2}° from {basePlane}.", ComInterop.TryGetName(created, "DatumPlane"));
+                if (!string.IsNullOrWhiteSpace(name))
+                    ComInterop.TrySetProperty((object)created, "Name", name.Trim());
+                string datumName = ComInterop.TryGetName(created, $"RefPlane_{(int)doc.RefPlanes.Count}");
+                return new OperationResult(true, $"Created datum plane '{datumName}' angled {angleDegrees.Value:F2}° from {basePlane}.", datumName);
             }
 
             int side = offsetMm >= 0 ? SeConstants.IgNormalSide : SeConstants.IgReverseNormalSide;
-            created = doc.RefPlanes.AddParallelByDistance(parent, SeConstants.MmToM(Math.Abs(offsetMm)), side);
-            return new OperationResult(true, $"Created datum plane offset {offsetMm:F2} mm from {basePlane}.", ComInterop.TryGetName(created, "DatumPlane"));
+            created = ComInterop.Invoke((object)doc.RefPlanes, "AddParallelByDistance", _logger,
+                (object)parent, SeConstants.MmToM(Math.Abs(offsetMm)), side, Type.Missing, Type.Missing, false)!;
+            if (!string.IsNullOrWhiteSpace(name))
+                ComInterop.TrySetProperty((object)created, "Name", name.Trim());
+            string createdName = ComInterop.TryGetName(created, $"RefPlane_{(int)doc.RefPlanes.Count}");
+            return new OperationResult(true, $"Created datum plane '{createdName}' offset {offsetMm:F2} mm from {basePlane}.", createdName);
         }, ct);
 }

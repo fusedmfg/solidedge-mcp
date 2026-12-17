@@ -305,7 +305,7 @@ public static class ModelRecipes
                 string holeArrJson = JsonSerializer.Serialize(new[] { holeName });
                 await rig.Advanced.CircularPatternAsync(holeArrJson, 6, 360.0, 0, 0, "TopXY", ct);
                 await rig.Advanced.MirrorFeaturesAsync(holeArrJson, "RightYZ", 0, ct);
-                await rig.Advanced.CreateDatumPlaneAsync("TopXY", 0, 30.0, ct);
+                await rig.Advanced.CreateDatumPlaneAsync("TopXY", 0, 30.0, ct: ct);
                 await rig.Interop.ExportParasolidAsync(Path.Combine(outDir, "16_spline_cam_pattern_mirror.x_t"), false, ct);
             }),
 

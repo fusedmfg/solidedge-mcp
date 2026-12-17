@@ -333,7 +333,7 @@ public sealed class RecordingCadBackend : ICadBackend
         return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
     }
 
-    public Task<OperationResult> AddDraftAsync(StandardPlane draftPlane, IReadOnlyList<int> faceIndices, double angleDegrees, CancellationToken ct = default)
+    public Task<OperationResult> AddDraftAsync(PlaneReference draftPlane, IReadOnlyList<int> faceIndices, double angleDegrees, CancellationToken ct = default)
     {
         EnsureActiveDoc();
         var feat = AddFeature("Draft");
@@ -349,7 +349,7 @@ public sealed class RecordingCadBackend : ICadBackend
         return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
     }
 
-    public Task<OperationResult> CreateDatumPlaneAsync(StandardPlane basePlane, double offsetMm = 0, double? angleDegrees = null, CancellationToken ct = default)
+    public Task<OperationResult> CreateDatumPlaneAsync(PlaneReference basePlane, double offsetMm = 0, double? angleDegrees = null, string? name = null, CancellationToken ct = default)
     {
         EnsureActiveDoc();
         var feat = AddFeature("DatumPlane");
@@ -394,7 +394,7 @@ public sealed class RecordingCadBackend : ICadBackend
         return Task.FromResult(new DocumentInfo(_activeDoc, null, "SheetMetal", 0, 0));
     }
 
-    public Task<OperationResult> AddSheetMetalTabAsync(double widthMm, double depthMm, double thicknessMm = 1.5, StandardPlane plane = StandardPlane.TopXY, CancellationToken ct = default)
+    public Task<OperationResult> AddSheetMetalTabAsync(double widthMm, double depthMm, double thicknessMm = 1.5, PlaneReference plane = default, CancellationToken ct = default)
     {
         EnsureActiveDoc();
         var feat = AddFeature("BaseTab");

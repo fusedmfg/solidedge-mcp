@@ -8,7 +8,7 @@ namespace CadMcp.SolidEdge.Sketching;
 /// Result of a validated Solid Edge 2D profile, carrying the COM profile object,
 /// an exact on-curve origin point (in meters) for Loft/Sweep alignment, and optional revolution axis.
 /// </summary>
-internal sealed record BuiltProfile(dynamic Profile, double[] OriginOnCurveM, dynamic? RefAxis = null)
+internal sealed record BuiltProfile(dynamic Profile, double[] OriginOnCurveM, dynamic? RefAxis = null, object? FirstCurve = null)
 {
     public void Hide()
     {
@@ -28,6 +28,7 @@ internal sealed class SketchProfileBuilder
     private readonly ILogger? _logger;
     private double[] _originM = [0.0, 0.0];
     private dynamic? _refAxis;
+    private object? _firstCurve;
     private int _segmentCount;
 
     private SketchProfileBuilder(dynamic profile, ILogger? logger)
@@ -40,6 +41,17 @@ internal sealed class SketchProfileBuilder
     {
         dynamic doc = docObj;
         dynamic profile = doc.ProfileSets.Add().Profiles.Add(refPlaneObj);
+        return new SketchProfileBuilder(profile, logger);
+    }
+
+    /// <summary>
+    /// Creates a profile inside a persistent <c>doc.Sketches</c> feature (required when downstream
+    /// reference planes such as <c>RefPlanes.AddNormalToCurve</c> parent to a curve in this profile).
+    /// </summary>
+    public static SketchProfileBuilder BeginInSketch(object docObj, object refPlaneObj, ILogger? logger = null)
+    {
+        dynamic doc = docObj;
+        dynamic profile = doc.Sketches.Add().Profiles.Add(refPlaneObj);
         return new SketchProfileBuilder(profile, logger);
     }
 
@@ -197,6 +209,8 @@ internal sealed class SketchProfileBuilder
         }
 
         _originM = [SeConstants.MmToM(pts[0].X), SeConstants.MmToM(pts[0].Y)];
+        if (lines.Count > 0)
+            _firstCurve ??= lines[0];
         _segmentCount += lines.Count;
         return this;
     }
@@ -252,7 +266,7 @@ internal sealed class SketchProfileBuilder
         if (status != 0)
             throw new InvalidOperationException($"{contextLabel} profile validation failed (code {status}).");
 
-        return new BuiltProfile(_profile, _originM, _refAxis);
+        return new BuiltProfile(_profile, _originM, _refAxis, _firstCurve);
     }
 
     public BuiltProfile CompleteOpen(string contextLabel = "OpenProfile")
@@ -260,8 +274,8 @@ internal sealed class SketchProfileBuilder
         int status = (int)_profile.End(0);
         if (_logger is not null)
             SolidEdgeLog.ProfileValidated(_logger, contextLabel, status, _segmentCount);
-        return new BuiltProfile(_profile, _originM, _refAxis);
+        return new BuiltProfile(_profile, _originM, _refAxis, _firstCurve);
     }
 
-    public BuiltProfile CompleteWithoutEnd() => new(_profile, _originM, _refAxis);
+    public BuiltProfile CompleteWithoutEnd() => new(_profile, _originM, _refAxis, _firstCurve);
 }

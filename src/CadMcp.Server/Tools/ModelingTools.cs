@@ -16,7 +16,7 @@ public sealed class ModelingTools(ICadBackend cad)
         [Description("Box width along sketch X (mm).")] double widthMm,
         [Description("Box depth along sketch Y (mm).")] double depthMm,
         [Description("Extrusion height (mm).")] double heightMm,
-        [Description("Reference plane: TopXY, FrontXZ, or RightYZ.")] string plane = "TopXY",
+        [Description("Reference plane: TopXY, FrontXZ, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string plane = "TopXY",
         [Description("Center X coordinate on sketch plane (mm).")] double centerXMm = 0,
         [Description("Center Y coordinate on sketch plane (mm).")] double centerYMm = 0,
         [Description("Offset of sketch plane from origin (mm).")] double planeOffsetMm = 0,
@@ -26,7 +26,7 @@ public sealed class ModelingTools(ICadBackend cad)
     {
         var req = new ExtrudeBoxRequest(
             widthMm, depthMm, heightMm,
-            Enum.Parse<StandardPlane>(plane, ignoreCase: true),
+            PlaneReference.Parse(plane),
             centerXMm, centerYMm, planeOffsetMm,
             Enum.Parse<ExtrudeDirection>(direction, ignoreCase: true),
             isCutout);
@@ -38,7 +38,7 @@ public sealed class ModelingTools(ICadBackend cad)
     public async Task<string> ExtrudeCylinderAsync(
         [Description("Cylinder diameter (mm).")] double diameterMm,
         [Description("Cylinder height/length (mm).")] double heightMm,
-        [Description("Reference plane: TopXY, FrontXZ, or RightYZ.")] string plane = "TopXY",
+        [Description("Reference plane: TopXY, FrontXZ, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string plane = "TopXY",
         [Description("Center X coordinate on sketch plane (mm).")] double centerXMm = 0,
         [Description("Center Y coordinate on sketch plane (mm).")] double centerYMm = 0,
         [Description("Offset of sketch plane from origin (mm).")] double planeOffsetMm = 0,
@@ -48,7 +48,7 @@ public sealed class ModelingTools(ICadBackend cad)
     {
         var req = new ExtrudeCylinderRequest(
             diameterMm, heightMm,
-            Enum.Parse<StandardPlane>(plane, ignoreCase: true),
+            PlaneReference.Parse(plane),
             centerXMm, centerYMm, planeOffsetMm,
             Enum.Parse<ExtrudeDirection>(direction, ignoreCase: true),
             isCutout);
@@ -60,7 +60,7 @@ public sealed class ModelingTools(ICadBackend cad)
     public async Task<string> ExtrudePolygonAsync(
         [Description("JSON array of 2D points in mm, e.g. [{\"x\":0,\"y\":0},{\"x\":20,\"y\":0},{\"x\":10,\"y\":15}].")] string pointsJson,
         [Description("Extrusion depth (mm).")] double depthMm,
-        [Description("Reference plane: TopXY, FrontXZ, or RightYZ.")] string plane = "TopXY",
+        [Description("Reference plane: TopXY, FrontXZ, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string plane = "TopXY",
         [Description("Offset of sketch plane from origin (mm).")] double planeOffsetMm = 0,
         [Description("Direction: Positive, Negative, or Symmetric.")] string direction = "Positive",
         [Description("Set true to cut material instead of adding.")] bool isCutout = false,
@@ -68,7 +68,7 @@ public sealed class ModelingTools(ICadBackend cad)
     {
         var pts = JsonSerializer.Deserialize<List<Point2D>>(pointsJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
             ?? throw new ArgumentException("Invalid pointsJson array.");
-        var sketch = new SketchPolygonRequest(Enum.Parse<StandardPlane>(plane, ignoreCase: true), planeOffsetMm, pts, Closed: true);
+        var sketch = new SketchPolygonRequest(PlaneReference.Parse(plane), planeOffsetMm, pts, Closed: true);
         var res = await cad.ExtrudePolygonAsync(sketch, depthMm, Enum.Parse<ExtrudeDirection>(direction, ignoreCase: true), isCutout, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
@@ -81,7 +81,7 @@ public sealed class ModelingTools(ICadBackend cad)
         [Description("Axis end X (mm).")] double axisEndXMm,
         [Description("Axis end Y (mm).")] double axisEndYMm,
         [Description("Revolution angle in degrees (default 360).")] double angleDegrees = 360.0,
-        [Description("Reference plane: FrontXZ, TopXY, or RightYZ.")] string plane = "FrontXZ",
+        [Description("Reference plane: FrontXZ, TopXY, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string plane = "FrontXZ",
         [Description("Set true for revolved cutout.")] bool isCutout = false,
         CancellationToken ct = default)
     {
@@ -92,7 +92,7 @@ public sealed class ModelingTools(ICadBackend cad)
             new Point2D(axisStartXMm, axisStartYMm),
             new Point2D(axisEndXMm, axisEndYMm),
             angleDegrees,
-            Enum.Parse<StandardPlane>(plane, ignoreCase: true),
+            PlaneReference.Parse(plane),
             isCutout);
         var res = await cad.RevolveProfileAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
@@ -105,7 +105,7 @@ public sealed class ModelingTools(ICadBackend cad)
         [Description("Hole diameter (mm). Ignored if threadDesignation is specified.")] double diameterMm = 6.0,
         [Description("Hole depth (mm) when throughAll=false.")] double depthMm = 15.0,
         [Description("Set true for through-all hole.")] bool throughAll = false,
-        [Description("Reference plane: TopXY, FrontXZ, or RightYZ.")] string plane = "TopXY",
+        [Description("Reference plane: TopXY, FrontXZ, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string plane = "TopXY",
         [Description("Sketch plane offset (mm).")] double planeOffsetMm = 0,
         [Description("Optional ISO/ANSI thread designation (e.g. 'M8', 'M6x1.0', '1/4-20 UNC') to make a tapped hole.")] string? threadDesignation = null,
         [Description("Set true to model physical 3D threads inside a tapped hole.")] bool physicalThread = false,
@@ -117,7 +117,7 @@ public sealed class ModelingTools(ICadBackend cad)
     {
         var req = new HoleRequest(
             centerXMm, centerYMm, diameterMm, depthMm, throughAll,
-            Enum.Parse<StandardPlane>(plane, ignoreCase: true),
+            PlaneReference.Parse(plane),
             planeOffsetMm, threadDesignation, physicalThread,
             counterboreDiameterMm, counterboreDepthMm,
             countersinkDiameterMm, countersinkAngleDeg);

@@ -19,7 +19,7 @@ internal static class TopologyQueryService
         for (int i = 1; i <= count; i++)
         {
             dynamic face = faces.Item(i);
-            string form = DescribeGeometryForm(Convert.ToInt32(face.GeometryForm));
+            string form = DescribeTopologyGeometry(face);
             if (!string.IsNullOrWhiteSpace(geometryFilter) &&
                 !form.Contains(geometryFilter, StringComparison.OrdinalIgnoreCase))
                 continue;
@@ -59,7 +59,7 @@ internal static class TopologyQueryService
         for (int i = 1; i <= count; i++)
         {
             dynamic edge = edges.Item(i);
-            string form = DescribeGeometryForm(Convert.ToInt32(edge.GeometryForm));
+            string form = DescribeTopologyGeometry(edge);
             if (!string.IsNullOrWhiteSpace(geometryFilter) &&
                 !form.Contains(geometryFilter, StringComparison.OrdinalIgnoreCase))
                 continue;
@@ -103,17 +103,32 @@ internal static class TopologyQueryService
         Math.Round(SeConstants.MToMm(Convert.ToDouble(pt.GetValue(1))), 4),
         Math.Round(SeConstants.MToMm(Convert.ToDouble(pt.GetValue(2))), 4));
 
+    public static int GetGeometryType(dynamic faceOrEdge)
+    {
+        try
+        {
+            return Convert.ToInt32(faceOrEdge.Geometry.Type);
+        }
+        catch
+        {
+            return Convert.ToInt32(faceOrEdge.GeometryForm);
+        }
+    }
+
+    public static string DescribeTopologyGeometry(dynamic faceOrEdge) =>
+        DescribeGeometryForm(GetGeometryType(faceOrEdge));
+
     public static string DescribeGeometryForm(int form) => form switch
     {
-        -1909484335 => "Planar",
-        -114972029 => "Cylindrical",
+        SeConstants.IgPlanarFace or 9 => "Planar",
+        -114972029 or 10 => "Cylindrical",
         -114972031 => "Conical",
         -114972027 => "Spherical",
         -114972025 => "Toroidal",
         1465959633 => "BSplineSurface",
-        167551109 => "Line",
-        167551105 => "Circle",
-        167551107 => "Ellipse",
+        167551109 or 1 => "Line",
+        167551105 or 2 => "Circle",
+        167551107 or 3 => "Ellipse",
         167551103 => "BSplineCurve",
         434530178 => "Polyline",
         -1811952078 => "ParamBSplineCurve",
