@@ -141,24 +141,26 @@ internal sealed class SketchProfileBuilder
         var p2b = new Point2D(endMm.X - nx * r, endMm.Y - ny * r);
         var p1b = new Point2D(startMm.X - nx * r, startMm.Y - ny * r);
 
-        object l1 = _profile.Lines2d.AddBy2Points(SeConstants.MmToM(p1a.X), SeConstants.MmToM(p1a.Y), SeConstants.MmToM(p2a.X), SeConstants.MmToM(p2a.Y));
+        // Build strictly counter-clockwise (CCW) so Solid Edge ProfileSide=igLeft is ALWAYS interior:
+        // p1b -> p2b (bottom line) -> CCW arc at endMm (p2b -> p2a) -> p2a -> p1a (top line) -> CCW arc at startMm (p1a -> p1b)
+        object l1 = _profile.Lines2d.AddBy2Points(SeConstants.MmToM(p1b.X), SeConstants.MmToM(p1b.Y), SeConstants.MmToM(p2b.X), SeConstants.MmToM(p2b.Y));
         object a1 = _profile.Arcs2d.AddByCenterStartEnd(
             SeConstants.MmToM(endMm.X), SeConstants.MmToM(endMm.Y),
             SeConstants.MmToM(p2b.X), SeConstants.MmToM(p2b.Y),
             SeConstants.MmToM(p2a.X), SeConstants.MmToM(p2a.Y));
-        object l2 = _profile.Lines2d.AddBy2Points(SeConstants.MmToM(p2b.X), SeConstants.MmToM(p2b.Y), SeConstants.MmToM(p1b.X), SeConstants.MmToM(p1b.Y));
+        object l2 = _profile.Lines2d.AddBy2Points(SeConstants.MmToM(p2a.X), SeConstants.MmToM(p2a.Y), SeConstants.MmToM(p1a.X), SeConstants.MmToM(p1a.Y));
         object a2 = _profile.Arcs2d.AddByCenterStartEnd(
             SeConstants.MmToM(startMm.X), SeConstants.MmToM(startMm.Y),
             SeConstants.MmToM(p1a.X), SeConstants.MmToM(p1a.Y),
             SeConstants.MmToM(p1b.X), SeConstants.MmToM(p1b.Y));
 
         dynamic rels = _profile.Relations2d;
-        rels.AddKeypoint(l1, SeConstants.IgLineEnd, a1, SeConstants.IgArcEnd, true);
-        rels.AddKeypoint(a1, SeConstants.IgArcStart, l2, SeConstants.IgLineStart, true);
-        rels.AddKeypoint(l2, SeConstants.IgLineEnd, a2, SeConstants.IgArcEnd, true);
-        rels.AddKeypoint(a2, SeConstants.IgArcStart, l1, SeConstants.IgLineStart, true);
+        rels.AddKeypoint(l1, SeConstants.IgLineEnd, a1, SeConstants.IgArcStart, true);
+        rels.AddKeypoint(a1, SeConstants.IgArcEnd, l2, SeConstants.IgLineStart, true);
+        rels.AddKeypoint(l2, SeConstants.IgLineEnd, a2, SeConstants.IgArcStart, true);
+        rels.AddKeypoint(a2, SeConstants.IgArcEnd, l1, SeConstants.IgLineStart, true);
 
-        _originM = [SeConstants.MmToM(p1a.X), SeConstants.MmToM(p1a.Y)];
+        _originM = [SeConstants.MmToM(p1b.X), SeConstants.MmToM(p1b.Y)];
         _segmentCount += 4;
         return this;
     }

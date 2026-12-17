@@ -374,8 +374,11 @@ public static class ModelRecipes
                 foreach (var el in doc.RootElement.EnumerateArray())
                 {
                     if (!el.TryGetProperty("Index", out var idxProp)) continue;
-                    double nz = el.TryGetProperty("Normal", out var norm) && norm.TryGetProperty("Z", out var z) ? Math.Abs(z.GetDouble()) : 0.0;
-                    double cz = el.TryGetProperty("CentroidMm", out var cen) && cen.TryGetProperty("Z", out var czp) ? czp.GetDouble() : 0.0;
+                    double minZ = el.TryGetProperty("MinMm", out var minP) && minP.TryGetProperty("Z", out var mz) ? mz.GetDouble() : 0.0;
+                    double maxZ = el.TryGetProperty("MaxMm", out var maxP) && maxP.TryGetProperty("Z", out var xz) ? xz.GetDouble() : 0.0;
+                    double cz = el.TryGetProperty("CenterMm", out var cen) && cen.TryGetProperty("Z", out var czp) ? czp.GetDouble() : (minZ + maxZ) / 2.0;
+                    // Horizontal planar face has dz ~ 0 (|nz| ~ 1.0); vertical/drafted side face has dz > 1 mm (|nz| ~ 0.0)
+                    double nz = Math.Abs(maxZ - minZ) < 0.5 ? 1.0 : 0.0;
                     if (nz >= minAbsZ && nz <= maxAbsZ)
                         candidates.Add((idxProp.GetInt32(), cz));
                 }

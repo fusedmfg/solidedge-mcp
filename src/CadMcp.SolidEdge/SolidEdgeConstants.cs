@@ -30,6 +30,11 @@ internal static class SeConstants
     public const int IgCurveStart = 14;
     public const int IgCurveEnd = 15;
 
+    // FeatureStatusConstants
+    public const int IgFeatureOK = 1216476310;
+    public const int IgFeatureFailed = 1216476311;
+    public const int IgFeatureWarned = 1216476312;
+
     // GNTTypePropertyConstants
     public const int IgPlanarFace = -1909484335;
 

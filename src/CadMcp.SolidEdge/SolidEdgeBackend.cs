@@ -156,6 +156,7 @@ public sealed partial class SolidEdgeBackend : ICadBackend
             dynamic feat = isCutout
                 ? model.ExtrudedCutouts.AddFinite(profile, SeConstants.IgLeft, planeSide, depthM)
                 : model.ExtrudedProtrusions.AddFinite(profile, SeConstants.IgRight, planeSide, depthM);
+            ReferenceResolver.ValidateFeatureStatus(feat, isCutout ? "ExtrudedCutout" : "ExtrudedProtrusion");
             return ComInterop.TryGetName(feat, isCutout ? "ExtrudedCutout" : "ExtrudedProtrusion");
         }
     }

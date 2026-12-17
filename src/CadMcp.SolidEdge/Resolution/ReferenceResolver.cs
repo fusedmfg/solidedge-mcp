@@ -212,6 +212,26 @@ internal static class ReferenceResolver
             $"Assembly occurrence '{name}' not found. Available occurrences: [{string.Join(", ", available)}].");
     }
 
+    public static void ValidateFeatureStatus(dynamic feature, string contextLabel)
+    {
+        int status;
+        try
+        {
+            status = Convert.ToInt32(feature.Status(null));
+        }
+        catch
+        {
+            return; // Some base model objects do not expose Status()
+        }
+
+        if (status == SeConstants.IgFeatureFailed)
+        {
+            string name = ComInterop.TryGetName(feature, contextLabel);
+            throw new InvalidOperationException(
+                $"{contextLabel} ('{name}') failed to compute geometry in Solid Edge (igFeatureFailed — check for zero-thickness tangency, self-intersection, or non-intersecting cutout).");
+        }
+    }
+
     public static void FitActiveView(dynamic doc)
     {
         try

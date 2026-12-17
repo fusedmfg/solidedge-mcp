@@ -1,0 +1,26 @@
+---
+description: Solid Edge 2026 COM automation invariants, live-test serialization, and hygiene rules for solidedge-mcp.
+---
+
+# Solid Edge MCP Project Invariants
+
+## 1. Reflection & Live Spike Before New COM APIs
+Before implementing any new Solid Edge COM surface, inspect the installed interop assemblies under `C:\Program Files\Siemens\Solid Edge 2026\Program\interop.SolidEdge*.dll` and run a minimal live `pwsh` probe to confirm exact enum values, `[opt]` defaults, and ownership semantics before editing `src/`.
+
+## 2. Verified Solid Edge 2026 COM Traps (Do Not Repeat)
+- **`SAFEARRAY(VT_DISPATCH)` methods** (`AddFiniteExtrudedProtrusion`, `AddFiniteRevolvedProtrusion`, `Helix*.AddFinite`, `Patterns.Add`, `WebNetworks.Add`): always use `ComInterop.ToDispatchArray` + `ComInterop.InvokeByRef`, never raw `object[]`.
+- **Optional COM arguments**: never pass `Type.Missing` in C# `dynamic` calls; omit trailing `[opt]` args or use `ComInterop.Invoke`.
+- **Topology geometry types**: read `face.Geometry.Type` / `edge.Geometry.Type` for `GNTTypePropertyConstants` (not `GeometryForm`, which returns small ints like `9` for Planar).
+- **Sketching on planar faces**: `Profiles.Add(face)` throws `InvalidCastException`; use `doc.RefPlanes.AddParallelByDistance(face, offsetM, side)` (distance `0.0` works for coincident faces).
+- **Named global datum planes**: pass `Local = false` (6th arg) to `RefPlanes.AddParallelByDistance`; omitting `Local` creates an unnamed read-only local plane.
+- **`AddNormalToCurve` sweeps**: create the sweep path inside `doc.Sketches.Add().Profiles.Add(...)` (not `doc.ProfileSets.Add()`) and pass `igCurveStart = 14`, `igPivotStart = 3`.
+- **Viewport PNG capture**: `View.SaveAsImage` writes a blank ~4.3 KB PNG when Solid Edge is hidden or minimized; ensure visibility via `SW_SHOWNOACTIVATE` + `ScreenUpdating = true` + `ActiveWindow.Activate()` + `Fit()`/`Update()`/`DoIdle()` and restore prior window state in `finally`.
+
+## 3. Live Test & Verification Hygiene
+- Every live Solid Edge test class MUST be decorated with `[Collection("SolidEdgeLive")]` so xUnit never runs concurrent tests against the singleton Solid Edge COM process.
+- Assert physical post-conditions (`Body != null`, `VolumeCubicMm > 0`, bounding-box deltas, PNG `FileSizeBytes > 8000`) — never rely solely on "no exception thrown".
+- Do not mask failed topology/feature queries with silent hardcoded fallback indices in live tests.
+
+## 4. Architecture & Hygiene
+- Keep `stdout` strictly pure JSON-RPC; route all logging to `stderr` + `RollingFileLoggerProvider`.
+- Never commit or reference `docs/private/` in tracked files.

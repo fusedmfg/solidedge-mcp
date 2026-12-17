@@ -146,5 +146,25 @@ public sealed class PlaneReferenceTests
         {
             try { await rig.Session.CloseDocumentAsync(saveChanges: false); } catch { }
         }
+
+        // 3. Regression: Obround slot cutout removes ONLY interior (~1,303 mm³), NOT the entire plate!
+        try
+        {
+            await rig.Session.NewPartAsync();
+            await rig.Modeling.ExtrudeBoxAsync(100, 60, 10, plane: "TopXY");
+            await rig.Advanced.ExtrudeSlotAsync(-5, 0, 5, 0, slotWidthMm: 8, depthMm: 12, plane: "TopXY", planeOffsetMm: 10, direction: "Negative", isCutout: true);
+
+            var mass = await backend.GetMassPropertiesAsync();
+            // Plate = 60,000 mm³; slot = (10*8 + pi*4^2)*10 = 1,302.65 mm³ => expected ~58,697 mm³
+            Assert.InRange(mass.VolumeCubicMm, 58000, 59200);
+
+            // Regression: non-intersecting cutout must throw igFeatureFailed rather than silently returning Success=true
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                rig.Modeling.ExtrudeCylinderAsync(diameterMm: 10, heightMm: 5, plane: "TopXY", centerXMm: 200, centerYMm: 200, planeOffsetMm: 50, isCutout: true));
+        }
+        finally
+        {
+            try { await rig.Session.CloseDocumentAsync(saveChanges: false); } catch { }
+        }
     }
 }
