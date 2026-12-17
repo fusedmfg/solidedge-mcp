@@ -1,5 +1,10 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using CadMcp.SolidEdge.Diagnostics;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CadMcp.SolidEdge;
 
@@ -12,11 +17,16 @@ public sealed class SolidEdgeSession : IAsyncDisposable
 {
     private readonly BlockingCollection<Action> _queue = new();
     private readonly Thread _staThread;
+    private readonly ILogger<SolidEdgeSession> _logger;
     private dynamic? _application;
     private bool _disposed;
 
-    public SolidEdgeSession()
+    public DiagnosticRingBuffer Diagnostics { get; }
+
+    public SolidEdgeSession(ILogger<SolidEdgeSession>? logger = null, DiagnosticRingBuffer? diagnostics = null)
     {
+        _logger = logger ?? NullLogger<SolidEdgeSession>.Instance;
+        Diagnostics = diagnostics ?? new DiagnosticRingBuffer();
         _staThread = new Thread(StaLoop)
         {
             Name = "SolidEdge-COM-STA",
@@ -37,7 +47,7 @@ public sealed class SolidEdgeSession : IAsyncDisposable
         }
     }
 
-    public Task<T> RunOnStaAsync<T>(Func<T> func, CancellationToken ct = default)
+    public Task<T> RunOnStaAsync<T>(Func<T> func, CancellationToken ct = default, [CallerMemberName] string operation = "")
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -50,12 +60,20 @@ public sealed class SolidEdgeSession : IAsyncDisposable
                 return;
             }
 
+            long startTs = Stopwatch.GetTimestamp();
             try
             {
-                tcs.TrySetResult(func());
+                T result = func();
+                double elapsedMs = Stopwatch.GetElapsedTime(startTs).TotalMilliseconds;
+                Diagnostics.Record(operation, elapsedMs, success: true);
+                SolidEdgeLog.StaOperationCompleted(_logger, operation, elapsedMs);
+                tcs.TrySetResult(result);
             }
             catch (Exception ex)
             {
+                double elapsedMs = Stopwatch.GetElapsedTime(startTs).TotalMilliseconds;
+                Diagnostics.Record(operation, elapsedMs, success: false, $"{ex.GetType().Name}: {ex.Message}");
+                SolidEdgeLog.StaOperationFailed(_logger, operation, elapsedMs, ex.Message, ex);
                 tcs.TrySetException(ex);
             }
         }, ct);
@@ -63,12 +81,12 @@ public sealed class SolidEdgeSession : IAsyncDisposable
         return tcs.Task;
     }
 
-    public Task RunOnStaAsync(Action action, CancellationToken ct = default) =>
+    public Task RunOnStaAsync(Action action, CancellationToken ct = default, [CallerMemberName] string operation = "") =>
         RunOnStaAsync<object?>(() =>
         {
             action();
             return null;
-        }, ct);
+        }, ct, operation);
 
     /// <summary>
     /// Attaches to an active Solid Edge 2026 instance, or launches one if requested.

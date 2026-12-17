@@ -1,0 +1,138 @@
+using CadMcp.Core.Models;
+using CadMcp.SolidEdge.Interop;
+using CadMcp.SolidEdge.Resolution;
+using CadMcp.SolidEdge.Topology;
+
+namespace CadMcp.SolidEdge;
+
+public sealed partial class SolidEdgeBackend
+{
+    public Task<MassPropertiesResult> GetMassPropertiesAsync(double densityGramsPerCm3 = 7.85, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            dynamic model = ReferenceResolver.GetPrimaryModel(GetActiveDoc(), requireBody: true);
+            double densityKgM3 = densityGramsPerCm3 * 1000.0;
+            double volume = 0, area = 0, mass = 0, relAcc = 0;
+            int status = 0;
+            Array cog = Array.CreateInstance(typeof(double), 3);
+            Array cov = Array.CreateInstance(typeof(double), 3);
+            Array gmoi = Array.CreateInstance(typeof(double), 6);
+            Array pmoi = Array.CreateInstance(typeof(double), 3);
+            Array paxes = Array.CreateInstance(typeof(double), 9);
+            Array rg = Array.CreateInstance(typeof(double), 3);
+
+            model.ComputePhysicalProperties(
+                densityKgM3, 0.01,
+                ref volume, ref area, ref mass,
+                ref cog, ref cov, ref gmoi, ref pmoi, ref paxes, ref rg,
+                ref relAcc, ref status);
+
+            return new MassPropertiesResult(
+                VolumeCubicMm: Math.Round(volume * 1e9, 4),
+                SurfaceAreaSquareMm: Math.Round(area * 1e6, 4),
+                MassGrams: Math.Round(mass * 1000.0, 4),
+                DensityGramsPerCm3: densityGramsPerCm3,
+                CenterOfGravityMm: TopologyQueryService.ToPoint3DMm(cog));
+        }, ct);
+
+    public Task<BoundingBoxResult> GetBoundingBoxAsync(CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            dynamic body = ReferenceResolver.GetPrimaryModel(GetActiveDoc(), requireBody: true).Body;
+            Array minPt = Array.CreateInstance(typeof(double), 3);
+            Array maxPt = Array.CreateInstance(typeof(double), 3);
+            body.GetExactRange(ref minPt, ref maxPt);
+
+            var min = TopologyQueryService.ToPoint3DMm(minPt);
+            var max = TopologyQueryService.ToPoint3DMm(maxPt);
+
+            return new BoundingBoxResult(
+                MinMm: min,
+                MaxMm: max,
+                SizeXMm: Math.Round(max.X - min.X, 4),
+                SizeYMm: Math.Round(max.Y - min.Y, 4),
+                SizeZMm: Math.Round(max.Z - min.Z, 4));
+        }, ct);
+
+    public Task<OperationResult> SetCameraViewAsync(CameraPreset preset, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            dynamic app = _session.GetApplicationOnSta();
+            dynamic view = app.ActiveWindow.View;
+            (double ex, double ey, double ez, double ux, double uy, double uz) = preset switch
+            {
+                CameraPreset.Front => (0, -1, 0, 0, 0, 1),
+                CameraPreset.Back => (0, 1, 0, 0, 0, 1),
+                CameraPreset.Top => (0, 0, 1, 0, 1, 0),
+                CameraPreset.Bottom => (0, 0, -1, 0, -1, 0),
+                CameraPreset.Left => (-1, 0, 0, 0, 0, 1),
+                CameraPreset.Right => (1, 0, 0, 0, 0, 1),
+                _ => (1, -1, 1, -0.408248, 0.408248, 0.816497)
+            };
+            view.SetCamera(ex, ey, ez, 0, 0, 0, ux, uy, uz, false, 1.0);
+            view.Fit();
+            view.Update();
+            return new OperationResult(true, $"Camera aligned to {preset} view.");
+        }, ct);
+
+    public Task<ScreenshotResult> CaptureViewportAsync(string outputPath, int width = 1280, int height = 720, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            dynamic app = _session.GetApplicationOnSta();
+            dynamic view = app.ActiveWindow.View;
+            view.Fit();
+            view.Update();
+
+            string full = Path.GetFullPath(outputPath);
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+
+            ComInterop.Invoke((object)view, "SaveAsImage", _logger, full, width, height, Type.Missing, 1.0, 24, SeConstants.SeImageQualityHigh, false);
+            long size = File.Exists(full) ? new FileInfo(full).Length : 0;
+            return new ScreenshotResult(full, width, height, size);
+        }, ct);
+
+    public Task<ExportResult> ExportAsync(string outputPath, CadExportFormat format, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            dynamic doc = GetActiveDoc();
+            string ext = format switch
+            {
+                CadExportFormat.ParasolidText => ".x_t",
+                CadExportFormat.ParasolidBinary => ".x_b",
+                CadExportFormat.Step => ".stp",
+                CadExportFormat.Stl => ".stl",
+                CadExportFormat.ThreeMf => ".3mf",
+                CadExportFormat.Iges => ".igs",
+                CadExportFormat.Obj => ".obj",
+                CadExportFormat.Dxf => ".dxf",
+                _ => ".x_t"
+            };
+
+            string full = Path.GetFullPath(outputPath);
+            if (!full.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
+                full = Path.ChangeExtension(full, ext);
+
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            doc.SaveAs(full);
+
+            long bytes = File.Exists(full) ? new FileInfo(full).Length : 0;
+            string notes = format is CadExportFormat.ParasolidText or CadExportFormat.ParasolidBinary
+                ? "Native Parasolid transmit file — lossless B-rep interchange for any Parasolid-based CAD system."
+                : $"Exported {format} file from Solid Edge.";
+
+            return new ExportResult(full, format, bytes, notes);
+        }, ct);
+
+    public Task<OperationResult> ImportParasolidOrStepAsync(string filePath, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            string full = Path.GetFullPath(filePath);
+            if (!File.Exists(full))
+                throw new FileNotFoundException($"Import file not found: {full}", full);
+
+            dynamic doc = GetActiveDoc();
+            dynamic model = doc.Models.AddBodyFeature(full);
+            ReferenceResolver.FitActiveView(doc);
+            return new OperationResult(true, $"Imported geometry from '{full}' into active part.", ComInterop.TryGetName(model, "ImportedBody"));
+        }, ct);
+}

@@ -1,0 +1,44 @@
+# Distribution, Installation & Upgrade Strategy
+
+`solidedge-mcp` is currently in pre-release (`0.1.0-preview.1`). This document defines the packaging and upgrade paths planned for end-user distribution once we cut `v1.0.0`.
+
+## 1. Distribution Channels
+
+### Channel A: .NET Global Tool (Developers & Power Users)
+`CadMcp.Server.csproj` is already configured with `PackAsTool=true`, `PackageId=FusedMfg.SolidEdgeMcp`, and `ToolCommandName=solidedge-mcp`.
+
+- **Install:** `dotnet tool install --global FusedMfg.SolidEdgeMcp`
+- **Upgrade:** `dotnet tool update --global FusedMfg.SolidEdgeMcp`
+- **Uninstall:** `dotnet tool uninstall --global FusedMfg.SolidEdgeMcp`
+- **Build locally:** `dotnet pack src/CadMcp.Server/CadMcp.Server.csproj -c Release -o artifacts/nupkg`
+
+### Channel B: Self-Contained Windows Single-File Binary + WinGet (Zero-Runtime End Users)
+For Solid Edge engineers who do not have the .NET SDK installed:
+
+- **Publish command:**
+  ```powershell
+  dotnet publish src/CadMcp.Server/CadMcp.Server.csproj `
+    -c Release -r win-x64 --self-contained true `
+    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+    -o artifacts/publish/win-x64
+  ```
+- **Install / Upgrade via WinGet (planned at v1.0.0):**
+  - `winget install FusedMfg.SolidEdgeMcp`
+  - `winget upgrade FusedMfg.SolidEdgeMcp`
+- **Optional Auto-Updater:** [Velopack](https://velopack.io/) can wrap the `win-x64` publish output into a signed Windows installer with delta updates from GitHub Releases if silent background updates are desired.
+
+## 2. Built-in End-User CLI Commands
+
+The `solidedge-mcp` executable runs as a pure stdio MCP server with no arguments, and provides built-in diagnostics/setup commands when invoked directly:
+
+- `solidedge-mcp --version` — prints SemVer and .NET runtime info.
+- `solidedge-mcp doctor` — verifies Windows OS, Solid Edge COM ProgID registration, running Solid Edge process, Parasolid kernel version, and writable log directory.
+- `solidedge-mcp configure <claude|cursor|vscode|windsurf|codex>` — emits the exact MCP client configuration snippet pointing to the installed executable.
+
+## 3. Logging & Diagnostics
+
+- **Stdio Safety:** `stdout` carries pure JSON-RPC frames only. All logs route to `stderr` and a rolling daily file under `%LOCALAPPDATA%\SolidEdgeMcp\logs\solidedge-mcp-YYYYMMDD.log`.
+- **Controls:**
+  - `SOLIDEDGE_MCP_LOG_LEVEL` (`Trace`, `Debug`, `Information` default, `Warning`, `Error`)
+  - `SOLIDEDGE_MCP_LOG_FILE` (override log directory)
+- **In-Session Debugging:** AI clients can call the `cad_get_diagnostics` MCP tool at any time to inspect the last 200 STA/COM operation timings, errors, and the active log path.
