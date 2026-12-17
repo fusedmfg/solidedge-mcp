@@ -1,0 +1,29 @@
+# .NET build artifacts
+bin/
+obj/
+artifacts/
+TestResults/
+*.user
+*.suo
+*.cache
+*.log
+.vs/
+.vscode/*.log
+
+# Private / internal specifications kept out of public GitHub repo
+docs/private/
+
+# Generated CAD test outputs
+output/
+*.par
+*.asm
+*.psm
+*.dft
+*.x_t
+*.x_b
+*.stp
+*.step
+*.stl
+*.3mf
+*.png
+!docs/**/*.png

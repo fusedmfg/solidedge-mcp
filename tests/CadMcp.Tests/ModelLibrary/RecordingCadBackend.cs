@@ -1,0 +1,457 @@
+using CadMcp.Core.Abstractions;
+using CadMcp.Core.Engineering;
+using CadMcp.Core.Models;
+
+namespace CadMcp.Tests.ModelLibrary;
+
+/// <summary>
+/// Cross-platform in-memory ICadBackend that validates inputs, runs real ISO/ANSI engineering math,
+/// tracks state (documents, features, variables), and records every call so the entire multi-domain
+/// model library can execute in CI without Windows/Solid Edge installed.
+/// </summary>
+public sealed class RecordingCadBackend : ICadBackend
+{
+    private readonly List<string> _callLog = [];
+    private readonly List<FeatureInfo> _features = [];
+    private readonly Dictionary<string, CadVariableInfo> _variables = new(StringComparer.OrdinalIgnoreCase);
+    private string? _activeDoc;
+    private int _docCounter;
+
+    public IReadOnlyList<string> CallLog => _callLog;
+    public IReadOnlyList<FeatureInfo> Features => _features;
+
+    public Task<CadSessionStatus> ConnectAsync(bool launchIfNotRunning = true, bool visible = true, CancellationToken ct = default)
+    {
+        _callLog.Add($"Connect(launch={launchIfNotRunning},visible={visible})");
+        return Task.FromResult(new CadSessionStatus(true, "RecordingMockBackend", "1.0.0", "Parasolid-Mock", "38.00.150", _activeDoc, null, _activeDoc is null ? 0 : 1));
+    }
+
+    public Task<CadSessionStatus> GetStatusAsync(CancellationToken ct = default) =>
+        Task.FromResult(new CadSessionStatus(true, "RecordingMockBackend", "1.0.0", "Parasolid-Mock", "38.00.150", _activeDoc, null, _activeDoc is null ? 0 : 1));
+
+    public Task<DocumentInfo> CreateNewPartAsync(string? templatePath = null, CancellationToken ct = default)
+    {
+        _docCounter++;
+        _activeDoc = $"Part{_docCounter}.par";
+        _features.Clear();
+        _variables.Clear();
+        _callLog.Add($"CreateNewPart({_activeDoc})");
+        return Task.FromResult(new DocumentInfo(_activeDoc, null, "Part", 0, 0));
+    }
+
+    public Task<DocumentInfo> OpenDocumentAsync(string filePath, CancellationToken ct = default)
+    {
+        _activeDoc = Path.GetFileName(filePath);
+        _callLog.Add($"OpenDocument({filePath})");
+        return Task.FromResult(new DocumentInfo(_activeDoc, filePath, "Part", _features.Count, _variables.Count));
+    }
+
+    public Task<OperationResult> SaveDocumentAsync(string? filePath = null, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"SaveDocument({filePath ?? _activeDoc})");
+        return Task.FromResult(new OperationResult(true, $"Saved {filePath ?? _activeDoc}"));
+    }
+
+    public Task<OperationResult> CloseDocumentAsync(bool saveChanges = false, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"CloseDocument(save={saveChanges})");
+        _activeDoc = null;
+        return Task.FromResult(new OperationResult(true, "Closed"));
+    }
+
+    public Task<IReadOnlyList<DocumentInfo>> ListOpenDocumentsAsync(CancellationToken ct = default)
+    {
+        IReadOnlyList<DocumentInfo> list = _activeDoc is null
+            ? []
+            : [new DocumentInfo(_activeDoc, null, "Part", _features.Count, _variables.Count)];
+        return Task.FromResult(list);
+    }
+
+    public Task<IReadOnlyList<CadVariableInfo>> ListVariablesAsync(CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<CadVariableInfo>>(_variables.Values.ToList());
+
+    public Task<OperationResult> SetVariableAsync(string name, string formulaOrValue, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _variables[name] = new CadVariableInfo(name, 0, formulaOrValue, name, "mm");
+        _callLog.Add($"SetVariable({name}={formulaOrValue})");
+        return Task.FromResult(new OperationResult(true, $"Set {name}"));
+    }
+
+    public Task<OperationResult> AddVariableAsync(string name, string formulaOrValue, string units = "mm", CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _variables[name] = new CadVariableInfo(name, 0, formulaOrValue, name, units);
+        _callLog.Add($"AddVariable({name}={formulaOrValue} {units})");
+        return Task.FromResult(new OperationResult(true, $"Added {name}"));
+    }
+
+    public Task<OperationResult> ExtrudeBoxAsync(ExtrudeBoxRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        if (request.WidthMm <= 0 || request.DepthMm <= 0 || request.HeightMm <= 0)
+            throw new ArgumentOutOfRangeException(nameof(request), "Box dimensions must be positive.");
+        var feat = AddFeature(request.IsCutout ? "BoxCutout" : "BoxProtrusion");
+        _callLog.Add($"ExtrudeBox({request.WidthMm}x{request.DepthMm}x{request.HeightMm},cut={request.IsCutout})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> ExtrudeCylinderAsync(ExtrudeCylinderRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        if (request.DiameterMm <= 0 || request.HeightMm <= 0)
+            throw new ArgumentOutOfRangeException(nameof(request), "Cylinder dimensions must be positive.");
+        var feat = AddFeature(request.IsCutout ? "CylinderCutout" : "CylinderProtrusion");
+        _callLog.Add($"ExtrudeCylinder(D={request.DiameterMm},H={request.HeightMm},cut={request.IsCutout})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> ExtrudePolygonAsync(SketchPolygonRequest sketch, double depthMm, ExtrudeDirection direction = ExtrudeDirection.Positive, bool isCutout = false, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        if (sketch.PointsMm.Count < 3 || depthMm <= 0)
+            throw new ArgumentException("Polygon requires >= 3 points and positive depth.");
+        var feat = AddFeature(isCutout ? "PolygonCutout" : "PolygonProtrusion");
+        _callLog.Add($"ExtrudePolygon(pts={sketch.PointsMm.Count},depth={depthMm},cut={isCutout})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> RevolveProfileAsync(RevolveProfileRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        if (request.ProfilePointsMm.Count < 3 || request.AngleDegrees <= 0)
+            throw new ArgumentException("Invalid revolve profile.");
+        var feat = AddFeature(request.IsCutout ? "RevolveCutout" : "RevolveProtrusion");
+        _callLog.Add($"RevolveProfile(pts={request.ProfilePointsMm.Count},angle={request.AngleDegrees})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> CreateHoleAsync(HoleRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        if (!string.IsNullOrWhiteSpace(request.ThreadDesignation))
+            _ = ThreadCatalog.Resolve(request.ThreadDesignation);
+        var feat = AddFeature("Hole");
+        _callLog.Add($"CreateHole({request.CenterXMm},{request.CenterYMm},D={request.DiameterMm},thread={request.ThreadDesignation})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddFilletAllEdgesAsync(double radiusMm, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        if (radiusMm <= 0) throw new ArgumentOutOfRangeException(nameof(radiusMm));
+        var feat = AddFeature("Round");
+        _callLog.Add($"AddFilletAllEdges(R={radiusMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddChamferAllEdgesAsync(double setbackMm, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        if (setbackMm <= 0) throw new ArgumentOutOfRangeException(nameof(setbackMm));
+        var feat = AddFeature("Chamfer");
+        _callLog.Add($"AddChamferAllEdges(C={setbackMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> CreateThreadFeatureAsync(ThreadFeatureRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var spec = ThreadCatalog.Resolve(request.Designation);
+        var profile = ThreadCatalog.GenerateHelicalCutProfileMm(spec, request.IsInternal, request.StartOffsetMm);
+        if (profile.Count != 4) throw new InvalidOperationException("Unexpected thread profile point count.");
+        var feat = AddFeature($"Thread_{spec.Designation}");
+        _callLog.Add($"CreateThread({spec.Designation},L={request.LengthMm},int={request.IsInternal},3d={request.Physical3DThread})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name, spec));
+    }
+
+    public Task<OperationResult> CreateGearFeatureAsync(GearFeatureRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var spec = GearGenerator.Calculate(request);
+        var profile = GearGenerator.GenerateInvoluteProfileMm(spec);
+        if (profile.Count < spec.Teeth * 10) throw new InvalidOperationException("Insufficient involute points.");
+        var feat = AddFeature($"Gear_Z{spec.Teeth}_M{spec.NormalModuleMm}");
+        _callLog.Add($"CreateGear({spec.Standard},Z={spec.Teeth},m={spec.NormalModuleMm},helix={spec.HelixAngleDeg},bore={spec.BoreDiameterMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name, spec));
+    }
+
+    public Task<IReadOnlyList<FeatureInfo>> ListFeaturesAsync(CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<FeatureInfo>>(_features.ToList());
+
+    public Task<MassPropertiesResult> GetMassPropertiesAsync(double densityGramsPerCm3 = 7.85, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"GetMassProperties(rho={densityGramsPerCm3})");
+        return Task.FromResult(new MassPropertiesResult(10000.0, 3500.0, 10.0 * densityGramsPerCm3, densityGramsPerCm3, new Point3D(0, 0, 5)));
+    }
+
+    public Task<BoundingBoxResult> GetBoundingBoxAsync(CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add("GetBoundingBox()");
+        return Task.FromResult(new BoundingBoxResult(new Point3D(-25, -25, 0), new Point3D(25, 25, 20), 50, 50, 20));
+    }
+
+    public Task<OperationResult> SetCameraViewAsync(CameraPreset preset, CancellationToken ct = default)
+    {
+        _callLog.Add($"SetCamera({preset})");
+        return Task.FromResult(new OperationResult(true, $"Camera={preset}"));
+    }
+
+    public Task<ScreenshotResult> CaptureViewportAsync(string outputPath, int width = 1280, int height = 720, CancellationToken ct = default)
+    {
+        _callLog.Add($"CaptureViewport({Path.GetFileName(outputPath)},{width}x{height})");
+        return Task.FromResult(new ScreenshotResult(outputPath, width, height, 1024));
+    }
+
+    public Task<ExportResult> ExportAsync(string outputPath, CadExportFormat format, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"Export({Path.GetFileName(outputPath)},{format})");
+        return Task.FromResult(new ExportResult(outputPath, format, 4096, "Mock export"));
+    }
+
+    public Task<OperationResult> ImportParasolidOrStepAsync(string filePath, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("ImportedBody");
+        _callLog.Add($"Import({Path.GetFileName(filePath)})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    // === P0 / P1 / P2 Implementations ===
+
+    public Task<OperationResult> ExtrudeSlotAsync(ExtrudeSlotRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("Slot");
+        _callLog.Add($"ExtrudeSlot(W={request.SlotWidthMm},D={request.DepthMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> ExtrudeSplineAsync(ExtrudeSplineRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        if (request.FitPointsMm.Count < 4) throw new ArgumentException("Spline requires >= 4 points.");
+        var feat = AddFeature("SplineExtrude");
+        _callLog.Add($"ExtrudeSpline(pts={request.FitPointsMm.Count},D={request.DepthMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<IReadOnlyList<FaceTopologyInfo>> QueryFacesAsync(string? geometryFilter = null, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"QueryFaces(filter={geometryFilter})");
+        IReadOnlyList<FaceTopologyInfo> faces =
+        [
+            new(1, "Planar/Line", 2500, new(-25, -25, 0), new(25, 25, 0), new(0, 0, 0)),
+            new(2, "Planar/Line", 1000, new(-25, -25, 0), new(25, -25, 20), new(0, -25, 10)),
+            new(6, "Planar/Line", 2500, new(-25, -25, 20), new(25, 25, 20), new(0, 0, 20))
+        ];
+        return Task.FromResult(faces);
+    }
+
+    public Task<IReadOnlyList<EdgeTopologyInfo>> QueryEdgesAsync(string? geometryFilter = null, double? minLengthMm = null, double? maxLengthMm = null, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"QueryEdges(filter={geometryFilter})");
+        IReadOnlyList<EdgeTopologyInfo> edges =
+        [
+            new(1, "Planar/Line", 50.0, new(-25, -25, 20), new(25, -25, 20), new(0, -25, 20)),
+            new(2, "Planar/Line", 50.0, new(25, -25, 20), new(25, 25, 20), new(25, 0, 20)),
+            new(3, "Cylindrical/Circle", 31.4159, new(5, 0, 20), new(5, 0, 20), new(0, 0, 20))
+        ];
+        return Task.FromResult(edges);
+    }
+
+    public Task<OperationResult> FilletEdgesAsync(IReadOnlyList<int> edgeIndices, double radiusMm, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("SelectiveRound");
+        _callLog.Add($"FilletEdges(count={edgeIndices.Count},R={radiusMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> ChamferEdgesAsync(IReadOnlyList<int> edgeIndices, double setbackMm, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("SelectiveChamfer");
+        _callLog.Add($"ChamferEdges(count={edgeIndices.Count},C={setbackMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> CircularPatternAsync(CircularPatternRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("CircularPattern");
+        _callLog.Add($"CircularPattern(count={request.Count})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> LinearPatternAsync(LinearPatternRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("LinearPattern");
+        _callLog.Add($"LinearPattern({request.CountX}x{request.CountY})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> MirrorFeaturesAsync(MirrorFeaturesRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("MirrorCopy");
+        _callLog.Add($"MirrorFeatures(plane={request.MirrorPlane})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> LoftProfilesAsync(LoftRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        if (request.Sections.Count < 2) throw new ArgumentException("Loft requires >= 2 sections.");
+        var feat = AddFeature("Loft");
+        _callLog.Add($"Loft(sections={request.Sections.Count})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> SweepProfileAsync(SweepProfileRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        if (request.PathPointsMm.Count < 2) throw new ArgumentException("Sweep requires >= 2 path points.");
+        var feat = AddFeature("Sweep");
+        _callLog.Add($"Sweep(D={request.SectionDiameterMm},pts={request.PathPointsMm.Count})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> ShellBodyAsync(double wallThicknessMm, IReadOnlyList<int>? openFaceIndices = null, bool outward = false, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("ThinWall");
+        _callLog.Add($"Shell(t={wallThicknessMm},open={openFaceIndices?.Count ?? 0})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddDraftAsync(StandardPlane draftPlane, IReadOnlyList<int> faceIndices, double angleDegrees, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("Draft");
+        _callLog.Add($"Draft(angle={angleDegrees},faces={faceIndices.Count})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddRibAsync(RibRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("Rib");
+        _callLog.Add($"Rib(t={request.ThicknessMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> CreateDatumPlaneAsync(StandardPlane basePlane, double offsetMm = 0, double? angleDegrees = null, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("DatumPlane");
+        _callLog.Add($"DatumPlane({basePlane},offset={offsetMm},angle={angleDegrees})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<DocumentInfo> CreateNewAssemblyAsync(string? templatePath = null, CancellationToken ct = default)
+    {
+        _docCounter++;
+        _activeDoc = $"Assembly{_docCounter}.asm";
+        _features.Clear();
+        _callLog.Add($"CreateNewAssembly({_activeDoc})");
+        return Task.FromResult(new DocumentInfo(_activeDoc, null, "Assembly", 0, 0));
+    }
+
+    public Task<AssemblyOccurrenceInfo> AddAssemblyOccurrenceAsync(string filePath, double xMm = 0, double yMm = 0, double zMm = 0, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("Occurrence");
+        _callLog.Add($"AddOccurrence({Path.GetFileName(filePath)})");
+        return Task.FromResult(new AssemblyOccurrenceInfo(_features.Count, Path.GetFileNameWithoutExtension(filePath), filePath, new Point3D(xMm, yMm, zMm)));
+    }
+
+    public Task<IReadOnlyList<AssemblyOccurrenceInfo>> ListAssemblyOccurrencesAsync(CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<AssemblyOccurrenceInfo>>([]);
+
+    public Task<OperationResult> AddAssemblyMateAsync(AssemblyMateRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature($"{request.MateType}Mate");
+        _callLog.Add($"AddMate({request.MateType},{request.Occurrence1Name},{request.Occurrence2Name})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<DocumentInfo> CreateNewSheetMetalAsync(double thicknessMm = 1.5, double bendRadiusMm = 1.5, double kFactor = 0.33, CancellationToken ct = default)
+    {
+        _docCounter++;
+        _activeDoc = $"SheetMetal{_docCounter}.psm";
+        _features.Clear();
+        _callLog.Add($"CreateNewSheetMetal(t={thicknessMm})");
+        return Task.FromResult(new DocumentInfo(_activeDoc, null, "SheetMetal", 0, 0));
+    }
+
+    public Task<OperationResult> AddSheetMetalTabAsync(double widthMm, double depthMm, double thicknessMm = 1.5, StandardPlane plane = StandardPlane.TopXY, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("BaseTab");
+        _callLog.Add($"AddSheetMetalTab({widthMm}x{depthMm}x{thicknessMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddSheetMetalFlangeAsync(SheetMetalFlangeRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("Flange");
+        _callLog.Add($"AddSheetMetalFlange(edge={request.EdgeIndex},L={request.LengthMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<ExportResult> ExportFlatPatternDxfAsync(string outputPath, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"Export({Path.GetFileName(outputPath)},FlatPatternDxf)");
+        return Task.FromResult(new ExportResult(outputPath, CadExportFormat.Dxf, 2048, "Flat pattern DXF"));
+    }
+
+    public Task<DocumentInfo> CreateNewDraftAsync(string? templatePath = null, CancellationToken ct = default)
+    {
+        _docCounter++;
+        _activeDoc = $"Drawing{_docCounter}.dft";
+        _features.Clear();
+        _callLog.Add($"CreateNewDraft({_activeDoc})");
+        return Task.FromResult(new DocumentInfo(_activeDoc, null, "Draft", 0, 0));
+    }
+
+    public Task<OperationResult> AddDrawingViewsAsync(DrawingViewsRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("DrawingViews");
+        _callLog.Add($"AddDrawingViews({Path.GetFileName(request.ModelFilePath)})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<ExportResult> ExportDrawingPdfAsync(string outputPath, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"Export({Path.GetFileName(outputPath)},Pdf)");
+        return Task.FromResult(new ExportResult(outputPath, CadExportFormat.Pdf, 8192, "Drawing PDF"));
+    }
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+    private void EnsureActiveDoc()
+    {
+        if (_activeDoc is null) throw new InvalidOperationException("No active document.");
+    }
+
+    private FeatureInfo AddFeature(string type)
+    {
+        var f = new FeatureInfo(_features.Count + 1, $"{type}_{_features.Count + 1}", type, false);
+        _features.Add(f);
+        return f;
+    }
+}

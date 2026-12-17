@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>CadMcp.Server</RootNamespace>
+    <AssemblyName>CadMcp.Server</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.0" />
+    <PackageReference Include="ModelContextProtocol" Version="0.4.0-preview.3" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\CadMcp.Core\CadMcp.Core.csproj" />
+    <ProjectReference Include="..\CadMcp.SolidEdge\CadMcp.SolidEdge.csproj" />
+  </ItemGroup>
+</Project>

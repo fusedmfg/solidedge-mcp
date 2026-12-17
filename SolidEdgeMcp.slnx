@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CadMcp.Core/CadMcp.Core.csproj" />
+    <Project Path="src/CadMcp.SolidEdge/CadMcp.SolidEdge.csproj" />
+    <Project Path="src/CadMcp.Server/CadMcp.Server.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CadMcp.Tests/CadMcp.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>CadMcp.Core</RootNamespace>
+    <AssemblyName>CadMcp.Core</AssemblyName>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,89 @@
+using CadMcp.Core.Models;
+
+namespace CadMcp.Core.Abstractions;
+
+/// <summary>
+/// Backend-agnostic CAD automation contract.
+/// Implemented by SolidEdgeBackend (Windows COM / Siemens Parasolid) and designed so any
+/// Parasolid or B-rep CAD application can implement the same MCP tool contract.
+/// All linear dimensions are in millimeters (mm) and angles in degrees (deg).
+/// </summary>
+public interface ICadBackend : IAsyncDisposable
+{
+    Task<CadSessionStatus> ConnectAsync(bool launchIfNotRunning = true, bool visible = true, CancellationToken ct = default);
+    Task<CadSessionStatus> GetStatusAsync(CancellationToken ct = default);
+
+    // Document lifecycle
+    Task<DocumentInfo> CreateNewPartAsync(string? templatePath = null, CancellationToken ct = default);
+    Task<DocumentInfo> OpenDocumentAsync(string filePath, CancellationToken ct = default);
+    Task<OperationResult> SaveDocumentAsync(string? filePath = null, CancellationToken ct = default);
+    Task<OperationResult> CloseDocumentAsync(bool saveChanges = false, CancellationToken ct = default);
+    Task<IReadOnlyList<DocumentInfo>> ListOpenDocumentsAsync(CancellationToken ct = default);
+
+    // Variables & Expressions
+    Task<IReadOnlyList<CadVariableInfo>> ListVariablesAsync(CancellationToken ct = default);
+    Task<OperationResult> SetVariableAsync(string name, string formulaOrValue, CancellationToken ct = default);
+    Task<OperationResult> AddVariableAsync(string name, string formulaOrValue, string units = "mm", CancellationToken ct = default);
+
+    // Core 3D Modeling Features
+    Task<OperationResult> ExtrudeBoxAsync(ExtrudeBoxRequest request, CancellationToken ct = default);
+    Task<OperationResult> ExtrudeCylinderAsync(ExtrudeCylinderRequest request, CancellationToken ct = default);
+    Task<OperationResult> ExtrudePolygonAsync(SketchPolygonRequest sketch, double depthMm, ExtrudeDirection direction = ExtrudeDirection.Positive, bool isCutout = false, CancellationToken ct = default);
+    Task<OperationResult> ExtrudeSlotAsync(ExtrudeSlotRequest request, CancellationToken ct = default);
+    Task<OperationResult> ExtrudeSplineAsync(ExtrudeSplineRequest request, CancellationToken ct = default);
+    Task<OperationResult> RevolveProfileAsync(RevolveProfileRequest request, CancellationToken ct = default);
+    Task<OperationResult> CreateHoleAsync(HoleRequest request, CancellationToken ct = default);
+
+    // Topology Query & Selective Edge Finishing (P0)
+    Task<IReadOnlyList<FaceTopologyInfo>> QueryFacesAsync(string? geometryFilter = null, CancellationToken ct = default);
+    Task<IReadOnlyList<EdgeTopologyInfo>> QueryEdgesAsync(string? geometryFilter = null, double? minLengthMm = null, double? maxLengthMm = null, CancellationToken ct = default);
+    Task<OperationResult> AddFilletAllEdgesAsync(double radiusMm, CancellationToken ct = default);
+    Task<OperationResult> FilletEdgesAsync(IReadOnlyList<int> edgeIndices, double radiusMm, CancellationToken ct = default);
+    Task<OperationResult> AddChamferAllEdgesAsync(double setbackMm, CancellationToken ct = default);
+    Task<OperationResult> ChamferEdgesAsync(IReadOnlyList<int> edgeIndices, double setbackMm, CancellationToken ct = default);
+
+    // Patterns & Mirror (P0)
+    Task<OperationResult> CircularPatternAsync(CircularPatternRequest request, CancellationToken ct = default);
+    Task<OperationResult> LinearPatternAsync(LinearPatternRequest request, CancellationToken ct = default);
+    Task<OperationResult> MirrorFeaturesAsync(MirrorFeaturesRequest request, CancellationToken ct = default);
+
+    // Advanced Solid Features: Loft, Sweep, Shell, Draft, Ribs, Datum Planes (P1)
+    Task<OperationResult> LoftProfilesAsync(LoftRequest request, CancellationToken ct = default);
+    Task<OperationResult> SweepProfileAsync(SweepProfileRequest request, CancellationToken ct = default);
+    Task<OperationResult> ShellBodyAsync(double wallThicknessMm, IReadOnlyList<int>? openFaceIndices = null, bool outward = false, CancellationToken ct = default);
+    Task<OperationResult> AddDraftAsync(StandardPlane draftPlane, IReadOnlyList<int> faceIndices, double angleDegrees, CancellationToken ct = default);
+    Task<OperationResult> AddRibAsync(RibRequest request, CancellationToken ct = default);
+    Task<OperationResult> CreateDatumPlaneAsync(StandardPlane basePlane, double offsetMm = 0, double? angleDegrees = null, CancellationToken ct = default);
+
+    // Industry-Spec Engineering Features (ISO / ANSI Threads & Involute Gears)
+    Task<OperationResult> CreateThreadFeatureAsync(ThreadFeatureRequest request, CancellationToken ct = default);
+    Task<OperationResult> CreateGearFeatureAsync(GearFeatureRequest request, CancellationToken ct = default);
+
+    // Assembly Documents & Mates (P2)
+    Task<DocumentInfo> CreateNewAssemblyAsync(string? templatePath = null, CancellationToken ct = default);
+    Task<AssemblyOccurrenceInfo> AddAssemblyOccurrenceAsync(string filePath, double xMm = 0, double yMm = 0, double zMm = 0, CancellationToken ct = default);
+    Task<IReadOnlyList<AssemblyOccurrenceInfo>> ListAssemblyOccurrencesAsync(CancellationToken ct = default);
+    Task<OperationResult> AddAssemblyMateAsync(AssemblyMateRequest request, CancellationToken ct = default);
+
+    // Sheet Metal (P2)
+    Task<DocumentInfo> CreateNewSheetMetalAsync(double thicknessMm = 1.5, double bendRadiusMm = 1.5, double kFactor = 0.33, CancellationToken ct = default);
+    Task<OperationResult> AddSheetMetalTabAsync(double widthMm, double depthMm, double thicknessMm = 1.5, StandardPlane plane = StandardPlane.TopXY, CancellationToken ct = default);
+    Task<OperationResult> AddSheetMetalFlangeAsync(SheetMetalFlangeRequest request, CancellationToken ct = default);
+    Task<ExportResult> ExportFlatPatternDxfAsync(string outputPath, CancellationToken ct = default);
+
+    // 2D Engineering Drawings / Draft (P2)
+    Task<DocumentInfo> CreateNewDraftAsync(string? templatePath = null, CancellationToken ct = default);
+    Task<OperationResult> AddDrawingViewsAsync(DrawingViewsRequest request, CancellationToken ct = default);
+    Task<ExportResult> ExportDrawingPdfAsync(string outputPath, CancellationToken ct = default);
+
+    // Inspection & Visual Feedback
+    Task<IReadOnlyList<FeatureInfo>> ListFeaturesAsync(CancellationToken ct = default);
+    Task<MassPropertiesResult> GetMassPropertiesAsync(double densityGramsPerCm3 = 7.85, CancellationToken ct = default);
+    Task<BoundingBoxResult> GetBoundingBoxAsync(CancellationToken ct = default);
+    Task<OperationResult> SetCameraViewAsync(CameraPreset preset, CancellationToken ct = default);
+    Task<ScreenshotResult> CaptureViewportAsync(string outputPath, int width = 1280, int height = 720, CancellationToken ct = default);
+
+    // Interchange (Lossless Parasolid .x_t/.x_b, plus STEP/STL/3MF/DXF)
+    Task<ExportResult> ExportAsync(string outputPath, CadExportFormat format, CancellationToken ct = default);
+    Task<OperationResult> ImportParasolidOrStepAsync(string filePath, CancellationToken ct = default);
+}

@@ -1,0 +1,92 @@
+namespace CadMcp.SolidEdge;
+
+/// <summary>
+/// Verified Solid Edge 2026 COM enum constants (inspected from interop.SolidEdgeConstantLib.dll).
+/// Kept as plain integer constants so CadMcp.SolidEdge compiles cleanly cross-platform on net10.0.
+/// </summary>
+internal static class SeConstants
+{
+    public const string ProgIdApplication = "SolidEdge.Application";
+    public const string ProgIdPartDocument = "SolidEdge.PartDocument";
+    public const string ProgIdAssemblyDocument = "SolidEdge.AssemblyDocument";
+    public const string ProgIdSheetMetalDocument = "SolidEdge.SheetMetalDocument";
+    public const string ProgIdDraftDocument = "SolidEdge.DraftDocument";
+
+    // ModelingModeConstants
+    public const int SeModelingModeSynchronous = 1;
+    public const int SeModelingModeOrdered = 2;
+
+    // PatternTypeConstants & PatternOffsetTypeConstants
+    public const int SeSmartPattern = 0;
+    public const int SeFastPattern = 1;
+    public const int SePatternFitOffset = 0;
+    public const int SePatternFixedOffset = 2;
+    public const int SePatternCurveRightSide = 2;
+
+    // ReferenceElementConstants
+    public const int IgReverseNormalSide = 1;
+    public const int IgNormalSide = 2;
+    public const int IgPivotStart = 3;
+
+    // WebNetworkFeatureConstants
+    public const int SeWebNormal = 1;
+    public const int SeWebExtendToNext = 3;
+    public const int SeWebExtendFinite = 4;
+    public const int SeWebProfileExtend = 5;
+
+    // Draft ViewOrientationConstants & PartDrawingViewTypeConstants
+    public const int IgTopView = 1;
+    public const int IgRightView = 2;
+    public const int IgFrontView = 4;
+    public const int IgTopFrontRightView = 9;
+    public const int SePartDesignedView = 0;
+
+    // Profile-based cross-section constant for Loft / Sweep
+    public const int IgProfileBasedCrossSection = 48;
+
+    // FeaturePropertyConstants
+    public const int IgLeft = 1;
+    public const int IgRight = 2;
+    public const int IgSymmetric = 3;
+    public const int IgInside = 4;
+    public const int IgOutside = 5;
+    public const int IgFinite = 13;
+    public const int IgThroughAll = 16;
+    public const int IgStart = 29;
+    public const int IgEnd = 30;
+    public const int IgRegularHole = 33;
+    public const int IgCounterboreHole = 34;
+    public const int IgCountersinkHole = 35;
+    public const int IgTappedHole = 37;
+    public const int IgNone = 44;
+    public const int IgRegularThread = 164;
+
+    // ProfileValidationType
+    public const int IgProfileClosed = 1;
+
+    // KeypointIndexConstants
+    public const int IgLineStart = 0;
+    public const int IgLineEnd = 1;
+    public const int IgArcStart = 1;
+    public const int IgArcEnd = 2;
+
+    // FeatureTopologyQueryTypeConstants
+    public const int IgQueryAll = 1;
+
+    // UnitTypeConstants
+    public const int IgUnitDistance = 1;
+    public const int IgUnitAngle = 2;
+    public const int IgUnitMass = 3;
+
+    // SeImageQualityType
+    public const int SeImageQualityHigh = 3;
+
+    // Variable query constants
+    public const int SeVariableNameByBoth = 1;
+    public const int SeVariableVarTypeBoth = 1;
+
+    // Unit conversions (Solid Edge internal API uses meters and radians)
+    public static double MmToM(double mm) => mm / 1000.0;
+    public static double MToMm(double m) => m * 1000.0;
+    public static double DegToRad(double deg) => deg * Math.PI / 180.0;
+}
