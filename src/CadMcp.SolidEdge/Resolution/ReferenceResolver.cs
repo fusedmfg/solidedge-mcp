@@ -281,6 +281,17 @@ internal static class ReferenceResolver
         }
     }
 
+    public static void ValidateRelationStatus(dynamic relation, string contextLabel)
+    {
+        int status = Convert.ToInt32(relation.Status);
+        if (status == SeConstants.IgRelation3dStatusUnsolved)
+        {
+            string name = ComInterop.TryGetName(relation, contextLabel);
+            throw new InvalidOperationException(
+                $"{contextLabel} ('{name}') could not be solved in Solid Edge (igRelation3dStatusUnsolved — check for conflicting or over-constrained mates).");
+        }
+    }
+
     public static void FitActiveView(dynamic doc)
     {
         try

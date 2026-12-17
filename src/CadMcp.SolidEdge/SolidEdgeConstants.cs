@@ -40,6 +40,10 @@ internal static class SeConstants
     public const int IgFeatureFailed = 1216476311;
     public const int IgFeatureWarned = 1216476312;
 
+    // Relation3dStatusConstants (Assembly Relations3d)
+    public const int IgRelation3dStatusUnsolved = 0;
+    public const int IgRelation3dStatusSolved = 1;
+
     // PhysicalPropertiesStatusConstants
     public const int SePhysicalPropertiesStatusNone = 0;
     public const int SePhysicalPropertiesStatusModel = 1;

@@ -15,6 +15,14 @@ public sealed partial class SolidEdgeBackend
     public Task<OperationResult> CreateThreadFeatureAsync(ThreadFeatureRequest request, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
+            if (!request.Physical3DThread)
+            {
+                throw new NotSupportedException(
+                    "Cosmetic-only thread features (Physical3DThread=false) are not yet implemented. Set Physical3DThread=true for true 3D helical threads, or use cad_create_hole with threadDesignation for tapped holes.");
+            }
+            if (request.AxisPlane == StandardPlane.RightYZ)
+                throw new NotSupportedException("Physical 3D helical threads currently support TopXY (Z-axis) and FrontXZ (Y-axis) planes; RightYZ is not yet supported.");
+
             var spec = ThreadCatalog.Resolve(request.Designation);
             dynamic doc = GetActiveDoc();
             ReferenceResolver.EnsureOrderedMode(doc);
@@ -50,15 +58,6 @@ public sealed partial class SolidEdgeBackend
             }
 
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
-            if (!request.Physical3DThread)
-            {
-                throw new NotSupportedException(
-                    "Cosmetic-only thread features (Physical3DThread=false) are not yet implemented. Set Physical3DThread=true for true 3D helical threads, or use cad_create_hole with threadDesignation for tapped holes.");
-            }
-
-            if (request.AxisPlane == StandardPlane.RightYZ)
-                throw new NotSupportedException("Physical 3D helical threads currently support TopXY (Z-axis) and FrontXZ (Y-axis) planes; RightYZ is not yet supported.");
-
             StandardPlane cutPlane = request.AxisPlane == StandardPlane.TopXY ? StandardPlane.FrontXZ : StandardPlane.TopXY;
             dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, cutPlane, request.CenterYMm);
 
@@ -100,6 +99,9 @@ public sealed partial class SolidEdgeBackend
         _session.RunOnStaAsync(() =>
         {
             var spec = GearGenerator.Calculate(request);
+            if (spec.HelixAngleDeg >= 1e-4 && (request.Plane.Kind != PlaneReferenceKind.Standard || request.Plane.Standard == StandardPlane.RightYZ))
+                throw new NotSupportedException($"Helical gears currently support TopXY and FrontXZ standard planes (got '{request.Plane}').");
+
             var perimeter = GearGenerator.GenerateInvoluteProfileMm(spec, pointsPerFlank: 7);
 
             dynamic doc = GetActiveDoc();
@@ -127,9 +129,6 @@ public sealed partial class SolidEdgeBackend
                 var gearProf = SketchProfileBuilder.Begin(doc, refPlane, _logger)
                     .AddClosedPolygon(perimeter)
                     .CompleteClosed("HelicalGearProfile");
-
-                if (request.Plane.Kind != PlaneReferenceKind.Standard || request.Plane.Standard == StandardPlane.RightYZ)
-                    throw new NotSupportedException($"Helical gears currently support TopXY and FrontXZ standard planes (got '{request.Plane}').");
 
                 StandardPlane axisPlane = request.Plane.Standard == StandardPlane.TopXY
                     ? StandardPlane.FrontXZ
