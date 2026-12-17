@@ -193,6 +193,7 @@ public sealed partial class SolidEdgeBackend
             dynamic doc = GetActiveDoc();
             dynamic model = doc.Models.AddBodyFeature(full);
             ReferenceResolver.ValidateBaseModel(model, "ImportedBody");
+            _pendingNewBody = false;
             ReferenceResolver.FitActiveView(doc);
             return new OperationResult(true, $"Imported geometry from '{full}' into active part.", ComInterop.TryGetName(model, "ImportedBody"));
         }, ct);

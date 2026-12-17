@@ -12,6 +12,7 @@ public sealed partial class SolidEdgeBackend
             dynamic doc = string.IsNullOrWhiteSpace(templatePath)
                 ? app.Documents.Add(SeConstants.ProgIdDraftDocument)
                 : app.Documents.Add(SeConstants.ProgIdDraftDocument, templatePath);
+            _pendingNewBody = false;
             return DescribeDocument(doc);
         }, ct);
 

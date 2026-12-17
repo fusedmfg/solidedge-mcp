@@ -18,6 +18,7 @@ public sealed partial class SolidEdgeBackend : ICadBackend
 {
     private readonly SolidEdgeSession _session;
     private readonly ILogger<SolidEdgeBackend> _logger;
+    private bool _pendingNewBody;
 
     public SolidEdgeBackend(SolidEdgeSession? session = null, ILogger<SolidEdgeBackend>? logger = null)
     {
@@ -66,6 +67,7 @@ public sealed partial class SolidEdgeBackend : ICadBackend
                 : app.Documents.Add(SeConstants.ProgIdPartDocument, templatePath);
 
             ReferenceResolver.EnsureOrderedMode(doc);
+            _pendingNewBody = false;
             return DescribeDocument(doc);
         }, ct);
 
@@ -77,6 +79,7 @@ public sealed partial class SolidEdgeBackend : ICadBackend
 
             dynamic app = _session.GetApplicationOnSta();
             dynamic doc = app.Documents.Open(Path.GetFullPath(filePath));
+            _pendingNewBody = false;
             return DescribeDocument(doc);
         }, ct);
 
@@ -105,6 +108,7 @@ public sealed partial class SolidEdgeBackend : ICadBackend
             dynamic doc = GetActiveDoc();
             string name = ComInterop.TryGetName(doc, "Untitled");
             doc.Close(saveChanges);
+            _pendingNewBody = false;
             return new OperationResult(true, $"Closed document '{name}' (saveChanges={saveChanges}).");
         }, ct);
 
@@ -125,6 +129,12 @@ public sealed partial class SolidEdgeBackend : ICadBackend
 
     private dynamic GetActiveDoc() => ReferenceResolver.GetActiveDocument(_session.GetApplicationOnSta());
 
+    private void EnsureNoPendingNewBody(string operation)
+    {
+        if (_pendingNewBody)
+            throw new InvalidOperationException($"Cannot run {operation} while a newly added body is pending its first base feature. Create a base feature (extrude/revolve/loft/sweep) or call cad_activate_body first.");
+    }
+
     private string ExtrudeProfileInternal(
         dynamic doc,
         dynamic profile,
@@ -140,14 +150,15 @@ public sealed partial class SolidEdgeBackend : ICadBackend
         };
         double depthM = SeConstants.MmToM(depthMm);
 
-        if ((int)doc.Models.Count == 0)
+        if ((int)doc.Models.Count == 0 || _pendingNewBody)
         {
             if (isCutout)
-                throw new InvalidOperationException("Cannot create an extruded cutout on an empty part.");
+                throw new InvalidOperationException("Cannot create an extruded cutout on an empty part or pending new body.");
             var profiles = ComInterop.ToDispatchArray((object)profile);
             dynamic model = ComInterop.InvokeByRef((object)doc.Models, "AddFiniteExtrudedProtrusion", [1], _logger,
                 1, profiles, planeSide, depthM)!;
             ReferenceResolver.ValidateBaseModel(model, "BaseProtrusion");
+            _pendingNewBody = false;
             return ComInterop.TryGetName(model, "BaseProtrusion");
         }
         else
@@ -202,7 +213,13 @@ public sealed partial class SolidEdgeBackend : ICadBackend
         int varCount = 0;
         try { fullPath = (string)doc.FullName; } catch { }
         try { docType = doc.Type.ToString(); } catch { }
-        try { if ((int)doc.Models.Count > 0) featCount = (int)doc.Models.Item(1).Features.Count; } catch { }
+        try
+        {
+            int modelCount = (int)doc.Models.Count;
+            for (int i = 1; i <= modelCount; i++)
+                featCount += (int)doc.Models.Item(i).Features.Count;
+        }
+        catch { }
         try
         {
             dynamic vl = doc.Variables.Query("*", SeConstants.SeVariableNameByBoth, SeConstants.SeVariableVarTypeBoth, false);

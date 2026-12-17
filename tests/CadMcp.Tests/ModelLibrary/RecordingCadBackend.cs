@@ -453,6 +453,159 @@ public sealed class RecordingCadBackend : ICadBackend
         return Task.FromResult(new ExportResult(outputPath, CadExportFormat.Pdf, 8192, "Drawing PDF"));
     }
 
+    // === Tier 1 ===
+
+    public Task<OperationResult> SetFeatureSuppressedAsync(string featureName, bool suppressed, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"SetFeatureSuppressed({featureName},{suppressed})");
+        return Task.FromResult(new OperationResult(true, featureName, featureName));
+    }
+
+    public Task<OperationResult> RenameFeatureAsync(string featureName, string newName, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"RenameFeature({featureName}->{newName})");
+        return Task.FromResult(new OperationResult(true, newName, newName));
+    }
+
+    public Task<OperationResult> ReorderFeatureAsync(string featureName, string targetFeatureName, bool insertBefore = true, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ReorderFeature({featureName},{targetFeatureName},before={insertBefore})");
+        return Task.FromResult(new OperationResult(true, featureName, featureName));
+    }
+
+    public Task<OperationResult> DeleteFeatureAsync(string featureName, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"DeleteFeature({featureName})");
+        return Task.FromResult(new OperationResult(true, featureName, featureName));
+    }
+
+    public Task<IReadOnlyList<BodyInfo>> ListBodiesAsync(CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        return Task.FromResult<IReadOnlyList<BodyInfo>>([new BodyInfo(1, "Design Body_1", true, true, true, 10000.0)]);
+    }
+
+    public Task<OperationResult> AddBodyAsync(string name, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"AddBody({name})");
+        return Task.FromResult(new OperationResult(true, name, name));
+    }
+
+    public Task<OperationResult> ActivateBodyAsync(string bodyNameOrIndex, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ActivateBody({bodyNameOrIndex})");
+        return Task.FromResult(new OperationResult(true, bodyNameOrIndex, bodyNameOrIndex));
+    }
+
+    public Task<OperationResult> BooleanBodiesAsync(string targetBody, IReadOnlyList<string> toolBodies, BooleanOperation operation, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"BooleanBodies({operation},{targetBody},tools={toolBodies.Count})");
+        return Task.FromResult(new OperationResult(true, $"Boolean_{operation}", $"Boolean_{operation}"));
+    }
+
+    public Task<MaterialLibraryListResult> ListMaterialsAsync(string? libraryName = null, CancellationToken ct = default) =>
+        Task.FromResult(new MaterialLibraryListResult(libraryName ?? "Materials", ["Materials"], ["Stainless steel", "Aluminum, 6061"]));
+
+    public Task<MaterialInfo> GetMaterialAsync(CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        return Task.FromResult(new MaterialInfo("Stainless steel", 7750.0, 193e9, 310e6));
+    }
+
+    public Task<OperationResult> SetMaterialAsync(string materialName, string? libraryName = null, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"SetMaterial({materialName},{libraryName})");
+        return Task.FromResult(new OperationResult(true, materialName, materialName));
+    }
+
+    public Task<IReadOnlyList<DocumentPropertyInfo>> ListPropertiesAsync(string? propertySet = null, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        return Task.FromResult<IReadOnlyList<DocumentPropertyInfo>>([]);
+    }
+
+    public Task<OperationResult> SetPropertyAsync(string name, string value, string propertySet = "Custom", CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"SetProperty({propertySet}.{name}={value})");
+        return Task.FromResult(new OperationResult(true, name, name));
+    }
+
+    public Task<OperationResult> DeleteCustomPropertyAsync(string name, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"DeleteCustomProperty({name})");
+        return Task.FromResult(new OperationResult(true, name, name));
+    }
+
+    public Task<BodyCheckResult> CheckBodyGeometryAsync(double sliverToleranceMm = 0.1, double shortEdgeToleranceMm = 0.1, double smallFaceRadiusMm = 0.1, double spikeWidthMm = 0.1, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        return Task.FromResult(new BodyCheckResult(true, true, 10000.0, 0, 0, 0, 0, 0, 0));
+    }
+
+    public Task<OperationResult> HealAndOptimizeBodyAsync(bool heal = true, bool optimize = true, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"HealAndOptimizeBody({heal},{optimize})");
+        return Task.FromResult(new OperationResult(true, "Healed"));
+    }
+
+    public Task<OperationResult> CreateCoordinateSystemAsync(double xMm = 0, double yMm = 0, double zMm = 0, double rotXDeg = 0, double rotYDeg = 0, double rotZDeg = 0, string? name = null, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"CreateCoordinateSystem({name})");
+        return Task.FromResult(new OperationResult(true, name ?? "CoordinateSystem", name ?? "CoordinateSystem"));
+    }
+
+    public Task<IReadOnlyList<CoordinateSystemInfo>> ListCoordinateSystemsAsync(CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        return Task.FromResult<IReadOnlyList<CoordinateSystemInfo>>([new CoordinateSystemInfo(1, "Base", new Point3D(0, 0, 0), 0, 0, 0)]);
+    }
+
+    public Task<OperationResult> Create3DSketchLinesAsync(IReadOnlyList<LineSegment3D> segments, string? name = null, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"Create3DSketchLines({segments.Count})");
+        return Task.FromResult(new OperationResult(true, name ?? "Sketch3D", name ?? "Sketch3D"));
+    }
+
+    public Task<OperationResult> Create3DSketchSplineAsync(IReadOnlyList<Point3D> pointsMm, bool closed = false, string? name = null, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"Create3DSketchSpline({pointsMm.Count},closed={closed})");
+        return Task.FromResult(new OperationResult(true, name ?? "Sketch3D", name ?? "Sketch3D"));
+    }
+
+    public Task<PmiSummaryResult> GetPmiSummaryAsync(CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        return Task.FromResult(new PmiSummaryResult(false, true, true, 0, []));
+    }
+
+    public Task<OperationResult> SetPmiVisibilityAsync(bool? show = null, bool? showDimensions = null, bool? showAnnotations = null, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"SetPmiVisibility({show},{showDimensions},{showAnnotations})");
+        return Task.FromResult(new OperationResult(true, "PMI updated"));
+    }
+
+    public Task<OperationResult> CreatePmiModelViewAsync(string name, int renderMode = 1, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"CreatePmiModelView({name},{renderMode})");
+        return Task.FromResult(new OperationResult(true, name, name));
+    }
+
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     private void EnsureActiveDoc()

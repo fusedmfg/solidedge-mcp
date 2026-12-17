@@ -86,4 +86,37 @@ public interface ICadBackend : IAsyncDisposable
     // Interchange (Lossless Parasolid .x_t/.x_b, plus STEP/STL/3MF/DXF)
     Task<ExportResult> ExportAsync(string outputPath, CadExportFormat format, CancellationToken ct = default);
     Task<OperationResult> ImportParasolidOrStepAsync(string filePath, CancellationToken ct = default);
+
+    // Feature Lifecycle (Tier 1)
+    Task<OperationResult> SetFeatureSuppressedAsync(string featureName, bool suppressed, CancellationToken ct = default);
+    Task<OperationResult> RenameFeatureAsync(string featureName, string newName, CancellationToken ct = default);
+    Task<OperationResult> ReorderFeatureAsync(string featureName, string targetFeatureName, bool insertBefore = true, CancellationToken ct = default);
+    Task<OperationResult> DeleteFeatureAsync(string featureName, CancellationToken ct = default);
+
+    // Multi-Body & Boolean Operations (Tier 1)
+    Task<IReadOnlyList<BodyInfo>> ListBodiesAsync(CancellationToken ct = default);
+    Task<OperationResult> AddBodyAsync(string name, CancellationToken ct = default);
+    Task<OperationResult> ActivateBodyAsync(string bodyNameOrIndex, CancellationToken ct = default);
+    Task<OperationResult> BooleanBodiesAsync(string targetBody, IReadOnlyList<string> toolBodies, BooleanOperation operation, CancellationToken ct = default);
+
+    // Materials & Document Properties (Tier 1)
+    Task<MaterialLibraryListResult> ListMaterialsAsync(string? libraryName = null, CancellationToken ct = default);
+    Task<MaterialInfo> GetMaterialAsync(CancellationToken ct = default);
+    Task<OperationResult> SetMaterialAsync(string materialName, string? libraryName = null, CancellationToken ct = default);
+    Task<IReadOnlyList<DocumentPropertyInfo>> ListPropertiesAsync(string? propertySet = null, CancellationToken ct = default);
+    Task<OperationResult> SetPropertyAsync(string name, string value, string propertySet = "Custom", CancellationToken ct = default);
+    Task<OperationResult> DeleteCustomPropertyAsync(string name, CancellationToken ct = default);
+
+    // Geometry Validation & Repair (Tier 1)
+    Task<BodyCheckResult> CheckBodyGeometryAsync(double sliverToleranceMm = 0.1, double shortEdgeToleranceMm = 0.1, double smallFaceRadiusMm = 0.1, double spikeWidthMm = 0.1, CancellationToken ct = default);
+    Task<OperationResult> HealAndOptimizeBodyAsync(bool heal = true, bool optimize = true, CancellationToken ct = default);
+
+    // Coordinate Systems, 3D Sketches & PMI (Tier 1)
+    Task<OperationResult> CreateCoordinateSystemAsync(double xMm = 0, double yMm = 0, double zMm = 0, double rotXDeg = 0, double rotYDeg = 0, double rotZDeg = 0, string? name = null, CancellationToken ct = default);
+    Task<IReadOnlyList<CoordinateSystemInfo>> ListCoordinateSystemsAsync(CancellationToken ct = default);
+    Task<OperationResult> Create3DSketchLinesAsync(IReadOnlyList<LineSegment3D> segments, string? name = null, CancellationToken ct = default);
+    Task<OperationResult> Create3DSketchSplineAsync(IReadOnlyList<Point3D> pointsMm, bool closed = false, string? name = null, CancellationToken ct = default);
+    Task<PmiSummaryResult> GetPmiSummaryAsync(CancellationToken ct = default);
+    Task<OperationResult> SetPmiVisibilityAsync(bool? show = null, bool? showDimensions = null, bool? showAnnotations = null, CancellationToken ct = default);
+    Task<OperationResult> CreatePmiModelViewAsync(string name, int renderMode = 1, CancellationToken ct = default);
 }

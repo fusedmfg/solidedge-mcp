@@ -406,3 +406,66 @@ public sealed record OperationResult(
     string Message,
     string? FeatureName = null,
     object? Details = null);
+
+// === Tier 1: Multi-body Booleans, Materials, Properties, BodyCheck, CSYS, 3D Sketches, PMI ===
+
+public enum BooleanOperation
+{
+    Unite,
+    Subtract,
+    Intersect
+}
+
+public sealed record BodyInfo(
+    int Index,
+    string Name,
+    bool IsActive,
+    bool IsSolid,
+    bool Valid,
+    double VolumeCubicMm);
+
+public sealed record MaterialLibraryListResult(
+    string LibraryName,
+    IReadOnlyList<string> AvailableLibraries,
+    IReadOnlyList<string> Materials);
+
+public sealed record MaterialInfo(
+    string Name,
+    double? DensityKgPerM3,
+    double? ModulusElasticityPa,
+    double? YieldStressPa);
+
+public sealed record DocumentPropertyInfo(
+    string PropertySet,
+    string Name,
+    string Value);
+
+public sealed record BodyCheckResult(
+    bool Valid,
+    bool IsSolid,
+    double VolumeCubicMm,
+    int PrimaryFaultCount,
+    int SecondaryFaultCount,
+    int SliverFaceCount,
+    int ShortEdgeCount,
+    int SmallFaceCount,
+    int SpikeFaceCount);
+
+public sealed record CoordinateSystemInfo(
+    int Index,
+    string Name,
+    Point3D OriginMm,
+    double RotXDeg,
+    double RotYDeg,
+    double RotZDeg);
+
+public sealed record LineSegment3D(
+    Point3D StartMm,
+    Point3D EndMm);
+
+public sealed record PmiSummaryResult(
+    bool Show,
+    bool ShowDimensions,
+    bool ShowAnnotations,
+    int DimensionCount,
+    IReadOnlyList<string> ModelViews);

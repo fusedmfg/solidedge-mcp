@@ -112,8 +112,22 @@ internal static class SeConstants
     public const int SeVariableNameByBoth = 1;
     public const int SeVariableVarTypeBoth = 1;
 
+    // AddBodyTypeConstants
+    public const int IgPartType = 1;
+
+    // BooleanFeatureConstants
+    public const int SeBooleanIntersect = 1;
+    public const int SeBooleanSubtract = 2;
+    public const int SeBooleanUnite = 3;
+
+    // MatTablePropIndex
+    public const int SeMatPropDensity = 23;
+    public const int SeMatPropModulusElasticity = 27;
+    public const int SeMatPropYieldStress = 29;
+
     // Unit conversions (Solid Edge internal API uses meters and radians)
     public static double MmToM(double mm) => mm / 1000.0;
     public static double MToMm(double m) => m * 1000.0;
     public static double DegToRad(double deg) => deg * Math.PI / 180.0;
+    public static double RadToDeg(double rad) => rad * 180.0 / Math.PI;
 }

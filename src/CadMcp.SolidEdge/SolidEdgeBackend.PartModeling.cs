@@ -89,14 +89,15 @@ public sealed partial class SolidEdgeBackend
 
             double angleRad = SeConstants.DegToRad(request.AngleDegrees);
             string featName;
-            if ((int)doc.Models.Count == 0)
+            if ((int)doc.Models.Count == 0 || _pendingNewBody)
             {
                 if (request.IsCutout)
-                    throw new InvalidOperationException("Cannot create a revolved cutout on an empty part.");
+                    throw new InvalidOperationException("Cannot create a revolved cutout on an empty part or pending new body.");
                 var profiles = ComInterop.ToDispatchArray((object)built.Profile);
                 dynamic model = ComInterop.InvokeByRef((object)doc.Models, "AddFiniteRevolvedProtrusion", [1], _logger,
                     1, profiles, (object)built.RefAxis!, SeConstants.IgRight, angleRad)!;
                 ReferenceResolver.ValidateBaseModel(model, "RevolvedProtrusion");
+                _pendingNewBody = false;
                 featName = ComInterop.TryGetName(model, "RevolvedProtrusion1");
             }
             else
@@ -249,7 +250,7 @@ public sealed partial class SolidEdgeBackend
             var list = new List<FeatureInfo>();
             if ((int)doc.Models.Count == 0) return list;
 
-            dynamic features = doc.Models.Item(1).Features;
+            dynamic features = ReferenceResolver.GetPrimaryModel(doc, requireBody: false).Features;
             int count = (int)features.Count;
             for (int i = 1; i <= count; i++)
             {
@@ -452,10 +453,10 @@ public sealed partial class SolidEdgeBackend
             }
 
             string featName;
-            if ((int)doc.Models.Count == 0)
+            if ((int)doc.Models.Count == 0 || _pendingNewBody)
             {
                 if (request.IsCutout)
-                    throw new InvalidOperationException("Cannot create a lofted cutout on an empty part.");
+                    throw new InvalidOperationException("Cannot create a lofted cutout on an empty part or pending new body.");
 
                 dynamic model = ComInterop.Invoke((object)doc.Models, "AddLoftedProtrusion", _logger,
                     sections.Length, sections, sectionTypes, origins, segMaps,
@@ -465,6 +466,7 @@ public sealed partial class SolidEdgeBackend
                     SeConstants.IgNone, 0.0,
                     SeConstants.IgNone, 0.0)!;
                 ReferenceResolver.ValidateBaseModel(model, "LoftedProtrusion");
+                _pendingNewBody = false;
                 featName = ComInterop.TryGetName(model, "LoftedProtrusion");
             }
             else
@@ -536,14 +538,15 @@ public sealed partial class SolidEdgeBackend
             object[] segMaps = [0];
 
             string featName;
-            if ((int)doc.Models.Count == 0)
+            if ((int)doc.Models.Count == 0 || _pendingNewBody)
             {
                 if (request.IsCutout)
-                    throw new InvalidOperationException("Cannot create a swept cutout on an empty part.");
+                    throw new InvalidOperationException("Cannot create a swept cutout on an empty part or pending new body.");
                 dynamic model = ComInterop.Invoke((object)doc.Models, "AddSweptProtrusion", _logger,
                     1, traceCurves, traceTypes, 1, crossSections, crossTypes, origins, segMaps,
                     SeConstants.IgRight, SeConstants.IgNone, 0.0, ComInterop.NullDispatch, SeConstants.IgNone, 0.0, ComInterop.NullDispatch)!;
                 ReferenceResolver.ValidateBaseModel(model, "SweptProtrusion");
+                _pendingNewBody = false;
                 featName = ComInterop.TryGetName(model, "SweptProtrusion");
             }
             else

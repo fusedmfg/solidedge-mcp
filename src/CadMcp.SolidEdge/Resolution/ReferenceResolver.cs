@@ -19,15 +19,104 @@ internal static class ReferenceResolver
 
     public static dynamic GetPrimaryModel(dynamic doc, bool requireBody = true)
     {
-        if ((int)doc.Models.Count == 0)
+        int count = (int)doc.Models.Count;
+        if (count == 0)
             throw new InvalidOperationException("No solid model exists in the active document. Create a base feature first.");
 
         dynamic model = doc.Models.Item(1);
+        if (count > 1)
+        {
+            for (int i = 1; i <= count; i++)
+            {
+                dynamic candidate = doc.Models.Item(i);
+                bool isActive = false;
+                try { isActive = (bool)candidate.IsBodyActive; } catch { }
+                if (isActive)
+                {
+                    model = candidate;
+                    break;
+                }
+            }
+        }
+
         if (requireBody && model.Body is null)
             throw new InvalidOperationException("The active model has no valid solid body (the previous feature may have failed to compute geometry).");
 
         return model;
     }
+
+    public static (int Index, object Model) ResolveModelByNameOrIndex(object docObj, string nameOrIndex, bool requireBody = true)
+    {
+        dynamic doc = docObj;
+        if (string.IsNullOrWhiteSpace(nameOrIndex))
+            throw new ArgumentException("Body name or 1-based index cannot be empty.", nameof(nameOrIndex));
+
+        int count = (int)doc.Models.Count;
+        if (count == 0)
+            throw new InvalidOperationException("No solid bodies exist in the active document.");
+
+        string trimmed = nameOrIndex.Trim();
+        if (int.TryParse(trimmed, out int idx))
+        {
+            if (idx < 1 || idx > count)
+                throw new ArgumentOutOfRangeException(nameof(nameOrIndex), $"Body index {idx} is out of range (1..{count}).");
+            dynamic indexedModel = doc.Models.Item(idx);
+            if (requireBody && indexedModel.Body is null)
+                throw new InvalidOperationException($"Body #{idx} has no valid solid body.");
+            return (idx, (object)indexedModel);
+        }
+
+        var available = new List<string>(count);
+        var matches = new List<(int Index, object Model)>();
+        for (int i = 1; i <= count; i++)
+        {
+            dynamic m = doc.Models.Item(i);
+            string bodyName = "";
+            try { bodyName = (string?)m.BodyName ?? ""; } catch { }
+            if (string.IsNullOrWhiteSpace(bodyName))
+                bodyName = ComInterop.TryGetName(m, $"Body_{i}");
+
+            available.Add($"{i}:{bodyName}");
+            if (string.Equals(bodyName, trimmed, StringComparison.OrdinalIgnoreCase))
+                matches.Add((i, (object)m));
+        }
+
+        if (matches.Count > 1)
+        {
+            string idxs = string.Join(", ", matches.Select(x => x.Index));
+            throw new InvalidOperationException($"Body name '{trimmed}' is ambiguous (matched indices {idxs}). Specify a 1-based body index instead.");
+        }
+
+        if (matches.Count == 1)
+        {
+            var match = matches[0];
+            dynamic matchedModel = match.Model;
+            if (requireBody && matchedModel.Body is null)
+                throw new InvalidOperationException($"Body '{trimmed}' has no valid solid body.");
+            return match;
+        }
+
+        throw new KeyNotFoundException(
+            $"Body '{trimmed}' not found. Available bodies: [{string.Join(", ", available)}].");
+    }
+
+    public static int FindFeatureIndex(object modelObj, string featureName)
+    {
+        dynamic model = modelObj;
+        dynamic features = model.Features;
+        int count = (int)features.Count;
+        for (int i = 1; i <= count; i++)
+        {
+            dynamic f = features.Item(i);
+            string n = ComInterop.TryGetName(f, $"Feature_{i}");
+            if (string.Equals(n, featureName, StringComparison.OrdinalIgnoreCase))
+                return i;
+        }
+        return -1;
+    }
+
+    public static object ResolveFeatureByName(dynamic model, string name) =>
+        ((object[])ResolveFeaturesByName(model, new[] { name }))[0];
 
     public static void EnsureOrderedMode(dynamic doc)
     {
