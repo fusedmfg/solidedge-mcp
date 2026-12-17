@@ -62,29 +62,29 @@ See [docs/MODEL-BENCHMARK-AND-GAPS.md](docs/MODEL-BENCHMARK-AND-GAPS.md) for the
 
 ## 60-Second Quick Start
 
-### Prerequisites
-* **Windows 10/11** with **Siemens Solid Edge 2026** installed *(the pure ISO/ANSI engineering calculators and dry-run test suite also run cross-platform on macOS/Linux)*.
-* **.NET 10 SDK** (for building from source or installing as a `.NET` global tool).
-
-### 1. Build & Verify Environment
+### Option A: Windows Installer *(Recommended — Zero .NET SDK Required)*
+1. Download the latest **`SolidEdgeMcp-Setup-<version>-win-x64.exe`** from [GitHub Releases](https://github.com/fusedmfg/solidedge-mcp/releases).
+2. Run the installer (installs per-user with no admin UAC required, adds `solidedge-mcp` to your `PATH`, and registers cleanly in Windows *Settings → Installed Apps*).
+3. **Upgrading later:** Simply download and run the newer installer—it upgrades in-place automatically without touching your AI client MCP configs.
+4. Verify your environment and generate your AI client config:
 ```powershell
-dotnet build SolidEdgeMcp.slnx --nologo -v q
-
-# Run built-in environment diagnostics (OS, .NET runtime, Solid Edge COM ProgID, Parasolid, logs)
-dotnet run --project src/CadMcp.Server -- doctor
-
-# Generate copy-paste MCP config for your AI client (claude | cursor | vscode | windsurf | codex)
-dotnet run --project src/CadMcp.Server -- configure claude
+solidedge-mcp doctor
+solidedge-mcp configure claude   # or: cursor | vscode | windsurf | codex
 ```
 
-### 2. Run Tests
+### Option B: Build from Source or Build the Installer Locally
+*Requires **Windows 10/11** with **Siemens Solid Edge 2026** (for live CAD) and **.NET 10 SDK**.*
 ```powershell
-# Cross-platform unit tests + 18-model benchmark dry-run (headless, < 2 seconds)
+# Build & run headless unit tests + 18-model benchmark dry-run (< 2 seconds)
+dotnet build SolidEdgeMcp.slnx --nologo -v q
 dotnet test SolidEdgeMcp.slnx --nologo -v q
 
-# Full live Siemens Solid Edge 2026 verification suite (66/66 tests)
+# Run full live Siemens Solid Edge 2026 verification suite (66/66 tests)
 $env:SOLIDEDGE_LIVE_TESTS = "1"
 dotnet test SolidEdgeMcp.slnx --no-build --nologo -v q
+
+# Build the self-contained Windows Installer (.exe) + SHA256 + NuGet tool locally (requires Inno Setup 6)
+.\scripts\Build-Installer.ps1
 ```
 
 For step-by-step setup with **Claude Desktop, Cursor, VS Code Copilot, Gemini CLI, Windsurf, and OpenAI Codex**, see [docs/AI-CLIENT-SETUP.md](docs/AI-CLIENT-SETUP.md). For packaging and upgrade workflows, see [docs/DISTRIBUTION-AND-UPGRADES.md](docs/DISTRIBUTION-AND-UPGRADES.md).

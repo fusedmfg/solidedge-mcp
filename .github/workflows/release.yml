@@ -1,0 +1,81 @@
+name: Release Windows Installer & NuGet Tool
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (defaults to Directory.Build.props <Version>)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Run headless unit & benchmark dry-run tests
+        shell: pwsh
+        run: |
+          dotnet build SolidEdgeMcp.slnx -c Release --nologo -v q
+          dotnet test SolidEdgeMcp.slnx -c Release --no-build --nologo -v q
+
+      - name: Determine release version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = "${{ inputs.version }}"
+          if ([string]::IsNullOrWhiteSpace($v) -and "${{ github.ref_type }}" -eq "tag") {
+            $v = "${{ github.ref_name }}".TrimStart('v')
+          }
+          if ([string]::IsNullOrWhiteSpace($v)) {
+            [xml]$props = Get-Content "Directory.Build.props"
+            $v = $props.Project.PropertyGroup.Version
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "Release version: $v"
+
+      - name: Ensure Inno Setup 6 is installed
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Build Windows Installer & NuGet Tool Package
+        shell: pwsh
+        run: |
+          & ".\scripts\Build-Installer.ps1" -Version "${{ steps.ver.outputs.version }}"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: solidedge-mcp-v${{ steps.ver.outputs.version }}-win-x64
+          path: |
+            artifacts/installer/*.exe
+            artifacts/installer/*.sha256
+            artifacts/nupkg/*.nupkg
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          prerelease: ${{ contains(steps.ver.outputs.version, '-') }}
+          files: |
+            artifacts/installer/*.exe
+            artifacts/installer/*.sha256
+            artifacts/nupkg/*.nupkg
