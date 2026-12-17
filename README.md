@@ -1,54 +1,124 @@
-# SolidEdge-MCP (.NET 10)
+# SolidEdge-MCP
+
+**Turn any AI assistant into a live Siemens Solid Edge 2026 engineering co-pilot.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4.svg)](https://dotnet.microsoft.com/)
+[![MCP Tools: 57](https://img.shields.io/badge/MCP%20Tools-57-0ea5e9.svg)](#complete-tool-catalog-57-mcp-tools)
+[![Live Solid Edge 2026 Verified](https://img.shields.io/badge/Solid%20Edge%202026-66%2F66%20Live%20Tests%20Passing-16a34a.svg)](#live-verified-engineering-benchmark)
 
-An open-source **Model Context Protocol (MCP)** server for **Siemens Solid Edge** built on modern cross-platform **.NET 10**, featuring built-in **ISO & ANSI thread and involute gear engineering engines**, STA-marshaled COM automation, lossless **Parasolid (`.x_t` / `.x_b`)** interchange, and a multi-domain CAD benchmark test library.
+**SolidEdge-MCP** is an open-source [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that gives AI agents—**Claude, Gemini, Cursor, VS Code Copilot, Windsurf, and OpenAI Codex**—direct, reliable control over **Siemens Solid Edge 2026**.
 
-* **AI Client Setup Guide (Gemini, Claude, Grok, OpenAI, Copilot):** [docs/AI-CLIENT-SETUP.md](docs/AI-CLIENT-SETUP.md)
-* **Benchmark Model Library & Feature Gap Matrix:** [docs/MODEL-BENCHMARK-AND-GAPS.md](docs/MODEL-BENCHMARK-AND-GAPS.md)
-
----
-
-## Architecture
-
-| Project | Target | Description |
-| :--- | :--- | :--- |
-| `src/CadMcp.Core` | `net10.0` (cross-platform) | Backend-agnostic `ICadBackend` contract, DTOs, **ISO 68-1/261 & ANSI/ASME B1.1 thread engine**, and **ISO 53 / ANSI AGMA 2001 involute spur & helical gear generator**. |
-| `src/CadMcp.SolidEdge` | `net10.0` (Windows COM at runtime) | Dedicated STA-thread COM dispatcher (`SolidEdgeSession`) and `SolidEdgeBackend` using late-bound COM (zero proprietary Siemens DLLs redistributed). |
-| `src/CadMcp.Server` | `net10.0` | Official `ModelContextProtocol` stdio MCP server exposing **56 CAD & engineering tools**. |
-| `tests/CadMcp.Tests` | `net10.0` | xUnit suite covering ISO/ANSI thread math, involute gear geometry, MCP tool discovery, and **18 multi-domain CAD benchmark models** (with opt-in live Solid Edge execution). |
+Instead of generating fragile STL meshes or hallucinated macros, your AI assistant builds **real parametric Siemens Parasolid B-rep parts, sheet metal chassis, multi-part assemblies, and 2D engineering drawings**—verifying geometry, mass properties, and viewport renders at every step.
 
 ---
 
-## Tool Catalog (56 MCP Tools)
+## Why SolidEdge-MCP?
+
+| Capability | What It Delivers |
+| :--- | :--- |
+| **True Parametric Solid Modeling** | Creates native Solid Edge `.par`, `.psm`, `.asm`, and `.dft` documents with full feature trees, parametric variables, datum planes, and face-based sketching—not one-off mesh approximations. |
+| **Built-In ISO & ANSI Standards Engines** | Calculates and models **ISO 68-1/261 Metric** and **ANSI/ASME B1.1 Unified** threads (including true 3D physical helical threads) and **ISO 53 / DIN 3960 & ANSI/AGMA 2001** involute spur and helical gears with DIN 6885 keyways. |
+| **Closed-Loop Verification & Self-Inspection** | Agents never model blind. Every feature is validated against Solid Edge's Parasolid status (`igFeatureFailed` / unsolved mate detection), paired with live B-rep face/edge queries, exact mass/volume/bounding-box checks, and high-res PNG viewport captures. |
+| **Manufacturing-Ready Interchange** | Exports lossless native **Parasolid** (`.x_t` / `.x_b`), **STEP** (`.stp`), **3MF**, **STL**, **IGES**, **OBJ**, unfolded **sheet metal flat-pattern DXFs**, and third-angle **2D drawing PDFs**. |
+| **Local, Secure & Zero-Redistribution** | Runs 100% locally on your Windows workstation via dedicated STA-marshaled late-bound COM. Zero proprietary Siemens DLLs redistributed, zero geometry uploaded to third-party CAD clouds. |
+
+---
+
+## What Your AI Can Build Today
+
+> *"Design a 2:1 gear reduction mounting plate for 16T and 32T module-2.5 ISO spur gears, add Ø22 mm and Ø28 mm bearing bores plus four corner M6 tapped mounting holes, check the mass in 6061-T6 aluminum, and export STEP and Parasolid."*
+
+> *"Create a 1.5 mm bent sheet metal electronics chassis (120 × 80 mm) with two 25 mm 90° flanges, verify the bent height, and export a laser-ready unfolded flat pattern DXF."*
+
+> *"Model a drafted, 2.5 mm shelled injection-molded housing with an internal stiffening rib, obround mounting slots, and selective 0.5 mm edge fillets, then render an isometric PNG so we can review it."*
+
+### 7 Live-Verified Engineering Domains
+
+1. **Parametric Solid & Freeform Modeling** — Boxes, cylinders, closed polygons, obround slots, closed B-splines, revolves, lofts (protrusions & cutouts), multi-segment/diagonal 3D sweeps, shells, mold draft, stiffening ribs, and named/angled datum planes.
+2. **Standards-Driven Fasteners & Power Transmission** — Exact ISO Metric (`M1.6`–`M64`) and ANSI Unified (`#0-80`–`2"-12`) thread calculators, blind/through tapped holes, counterbored/countersunk holes, physical 3D helical threads, and exact involute spur & helical gears.
+3. **Topology Intelligence & Selective Finishing** — Query live B-rep faces (`Planar`, `Cylindrical`, etc.) and edges (`Line`, `Circle`, length ranges) to apply selective fillets, chamfers, face-based sketches, circular/linear patterns, and mirrors.
+4. **Sheet Metal & Laser Fabrication** — Parametric thickness, bend radius, and K-factor (`SetGlobalParameter`), base tabs, Synchronous bent flanges with custom bend angle/radius, and unfolded flat-pattern `.dxf` export.
+5. **Multi-Part Assemblies** — Create `.asm` documents, place and position occurrences, inspect occurrence coordinates, and apply verified `Planar` assembly mates.
+6. **2D Engineering Drawings** — Generate `.dft` drawings with orthographic + isometric views from `.par`, `.psm`, or `.asm` models and export print-ready `.pdf` sheets.
+7. **Inspection, Variables & Visual Review** — Read/write unit-aware parametric variables (`mm`, `deg`, `kg`, `mm²`, `mm³`), compute exact mass/volume/COG/bounding box, orient cameras, and capture crisp viewport PNGs—even when Solid Edge is minimized or hidden.
+
+---
+
+## Live-Verified Engineering Benchmark
+
+Every release is validated against a **66-test automated suite** including **18 real-world multi-domain CAD models** executed end-to-end inside live **Siemens Solid Edge 2026**, asserting real physical post-conditions (positive volume, 3D bounding boxes, bent flange heights, non-empty CAD exports, and rendered PNG sizes):
+
+* **Power Transmission:** ISO spur gear (`24T m=2`), ANSI helical pinion (`18T DP=12, 15°`), matched 2:1 gear reduction plate
+* **Fasteners & Shafts:** ISO M12×1.75 hex bolt (3D thread), ANSI 1/4-20 UNC hex nut (3D internal thread), stepped drive shaft with M10×1.25 fine thread
+* **Brackets, Plates & Enclosures:** NEMA-17 stepper mount plate, L-bracket with M6 taps & outer chamfers, electronics enclosure with PCB standoffs & cable gland port
+* **Fluid & Mechanical Housings:** 6-bolt raised-face pipe flange, cross-drilled hydraulic manifold block, parametric 608 bearing pillow block with grease boss & M5 tap
+* **Freeform & Injection Molding:** Lofted square-to-round shelled transition duct, 3D swept bent hydraulic tube, drafted/shelled molded housing with ribs & slots, B-spline cam with circular pattern, mirror & 30° datum plane
+* **Sheet Metal, Assemblies & Drawings:** Bent sheet metal chassis with unfolded flat-pattern DXF, multi-part gearbox assembly & 2D engineering drawing PDF
+
+See [docs/MODEL-BENCHMARK-AND-GAPS.md](docs/MODEL-BENCHMARK-AND-GAPS.md) for the full benchmark breakdown.
+
+---
+
+## 60-Second Quick Start
+
+### Prerequisites
+* **Windows 10/11** with **Siemens Solid Edge 2026** installed *(the pure ISO/ANSI engineering calculators and dry-run test suite also run cross-platform on macOS/Linux)*.
+* **.NET 10 SDK** (for building from source or installing as a `.NET` global tool).
+
+### 1. Build & Verify Environment
+```powershell
+dotnet build SolidEdgeMcp.slnx --nologo -v q
+
+# Run built-in environment diagnostics (OS, .NET runtime, Solid Edge COM ProgID, Parasolid, logs)
+dotnet run --project src/CadMcp.Server -- doctor
+
+# Generate copy-paste MCP config for your AI client (claude | cursor | vscode | windsurf | codex)
+dotnet run --project src/CadMcp.Server -- configure claude
+```
+
+### 2. Run Tests
+```powershell
+# Cross-platform unit tests + 18-model benchmark dry-run (headless, < 2 seconds)
+dotnet test SolidEdgeMcp.slnx --nologo -v q
+
+# Full live Siemens Solid Edge 2026 verification suite (66/66 tests)
+$env:SOLIDEDGE_LIVE_TESTS = "1"
+dotnet test SolidEdgeMcp.slnx --no-build --nologo -v q
+```
+
+For step-by-step setup with **Claude Desktop, Cursor, VS Code Copilot, Gemini CLI, Windsurf, and OpenAI Codex**, see [docs/AI-CLIENT-SETUP.md](docs/AI-CLIENT-SETUP.md). For packaging and upgrade workflows, see [docs/DISTRIBUTION-AND-UPGRADES.md](docs/DISTRIBUTION-AND-UPGRADES.md).
+
+---
+
+## Complete Tool Catalog (57 MCP Tools)
+
+<details>
+<summary><strong>Click to expand all 57 MCP tools across 8 domains</strong></summary>
 
 * **Session & Documents (7):** `cad_connect`, `cad_status`, `cad_new_part`, `cad_open_document`, `cad_save_document`, `cad_close_document`, `cad_list_documents`
 * **3D Parametric Modeling (10):** `cad_extrude_box`, `cad_extrude_cylinder`, `cad_extrude_polygon`, `cad_extrude_slot`, `cad_extrude_spline`, `cad_revolve_profile`, `cad_create_hole`, `cad_fillet_all_edges`, `cad_chamfer_all_edges`, `cad_list_features`
 * **Topology Query, Selective Finishing & Patterns (7):** `cad_query_faces`, `cad_query_edges`, `cad_fillet_edges`, `cad_chamfer_edges`, `cad_circular_pattern`, `cad_linear_pattern`, `cad_mirror_features`
 * **Advanced Solid Features (6):** `cad_loft_profiles`, `cad_sweep_profile`, `cad_shell_body`, `cad_add_draft`, `cad_add_rib`, `cad_create_datum_plane`
-* **ISO & ANSI Engineering (5):**
-  * `cad_calculate_thread`, `cad_list_standard_threads`, `cad_create_thread` — ISO 68-1/261 Metric (`M1.6`–`M64`, coarse & fine) and ANSI/ASME B1.1 Unified (`#0-80`–`2"-12`, UNC/UNF/UNEF), including **true 3D physical helical threads**.
-  * `cad_calculate_gear`, `cad_create_gear` — ISO 53 / DIN 3960 (Module) and ANSI / AGMA 2001 (Diametral Pitch) exact **involute spur and helical gears** with pressure angle, helix angle, profile shift, backlash, center bore, and DIN 6885 keyways.
+* **ISO & ANSI Engineering (5):** `cad_calculate_thread`, `cad_list_standard_threads`, `cad_create_thread`, `cad_calculate_gear`, `cad_create_gear`
 * **Assemblies, Sheet Metal & 2D Drawings (11):** `cad_new_assembly`, `cad_add_occurrence`, `cad_list_occurrences`, `cad_add_mate`, `cad_new_sheet_metal`, `cad_add_sheet_metal_tab`, `cad_add_sheet_metal_flange`, `cad_export_flat_pattern_dxf`, `cad_new_draft`, `cad_add_drawing_views`, `cad_export_drawing_pdf`
 * **Variables & Expressions (3):** `cad_list_variables`, `cad_set_variable`, `cad_add_variable`
-* **Inspection & Interchange (7):** `cad_export_parasolid` (lossless `.x_t` / `.x_b`), `cad_export_model` (STEP / STL / 3MF / IGES / OBJ / DXF), `cad_import_model`, `cad_get_mass_properties`, `cad_get_bounding_box`, `cad_set_camera`, `cad_capture_viewport`
+* **Inspection, Interchange & Diagnostics (8):** `cad_export_parasolid`, `cad_export_model`, `cad_import_model`, `cad_get_mass_properties`, `cad_get_bounding_box`, `cad_set_camera`, `cad_capture_viewport`, `cad_get_diagnostics`
+
+</details>
 
 ---
 
-## Quick Start
+## Roadmap (`0.1.0-preview.1`)
 
-```powershell
-# Build & run cross-platform unit tests + 12-model benchmark dry-run
-dotnet build SolidEdgeMcp.slnx --nologo -v q
-dotnet test SolidEdgeMcp.slnx --nologo -v q
+SolidEdge-MCP is in active pre-release development. Upcoming **Tier 1** milestones focus on deeper native Solid Edge 2026 SDK coverage:
+* Feature lifecycle (`Suppress`, `Unsuppress`, `Delete`, `Rename`)
+* Multi-body Booleans (`Union`, `Subtract`, `Intersect`), body splits, and scaling
+* Material library assignment (`MatTable`) & custom document file properties
+* Automated B-rep geometry validation (`BodyCheck`)
+* Coordinate systems, 3D sketches, and PMI annotations
 
-# Optional: run all 12 benchmark models live in Solid Edge 2026
-$env:SOLIDEDGE_LIVE_TESTS = "1"
-dotnet test SolidEdgeMcp.slnx --filter LiveSolidEdge_RunFullModelLibrary_WhenEnabled
-```
-
-See [docs/AI-CLIENT-SETUP.md](docs/AI-CLIENT-SETUP.md) for copy-paste configuration snippets for **Gemini**, **Claude**, **OpenAI**, **GitHub Copilot**, and **Grok**.
+Contributions are welcome—see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
