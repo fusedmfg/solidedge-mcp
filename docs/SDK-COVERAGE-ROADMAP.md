@@ -1,6 +1,6 @@
 # Solid Edge 2026 SDK 100% Coverage Roadmap
 
-This roadmap maps every canonical **Siemens Solid Edge 2026** COM interop module (`interop.SolidEdge*Lib.dll`) to implemented MCP tools (**Tiers 1–5: 140 tools, live-verified in `v0.1.0-preview.2`**) and planned GitHub Milestones & Issues (**Tiers 6–12**) ordered by dependency and engineering value.
+This roadmap maps every canonical **Siemens Solid Edge 2026** COM interop module (`interop.SolidEdge*Lib.dll`) to implemented MCP tools (**Tiers 1–6: 169 tools, 190/190 tests passing**) and planned GitHub Milestones & Issues (**Tiers 7–12** + **Official Siemens Tutorial Validation Track**).
 
 Track live progress on GitHub:
 - **Project Board:** https://github.com/users/fusedmfg/projects/3
@@ -9,7 +9,7 @@ Track live progress on GitHub:
 
 ---
 
-## Completed Foundation — Tiers 1–5 (`v0.1.0-preview.2`, 140 MCP Tools)
+## Completed Foundation — Tiers 1–6 (169 MCP Tools)
 
 | Tier | Issue | Primary COM Modules | Delivered Capabilities |
 | :--- | :--- | :--- | :--- |
@@ -18,18 +18,23 @@ Track live progress on GitHub:
 | **Tier 3** | [#21](https://github.com/fusedmfg/solidedge-mcp/issues/21) | `AssemblyLib`, `PartLib`, `DraftLib` | Axial mates, linear/circular occurrence patterns, `AutoExplode`, assembly configs, grounding; Sheet Metal normal cutout, dimple, louver, unbend/rebend; revolved/copy surfaces, surface listing, delete faces; multi-sheet draft, detail & section views (**118 tools**) |
 | **Tier 4** | [#22](https://github.com/fusedmfg/solidedge-mcp/issues/22) | `PartLib`, `DraftLib` | Lofted, swept, stitched, and trimmed construction surfaces; Sheet Metal gussets, closed 2-bend corners, etches; Draft auxiliary views, center marks, center lines, general tables (**129 tools**) |
 | **Tier 5** | [#23](https://github.com/fusedmfg/solidedge-mcp/issues/23) | `PartLib`, `DraftLib`, `FrameworkSupportLib`, `AssemblyLib` | Ruled surfaces, bounded surfaces, BlueSurfs, Sheet Metal mid-surfaces; Draft broken-out sections, GD&T feature control frames, datum frames, surface finish symbols; adjustable subassemblies, Family of Assemblies, Alternate Position Assemblies (**140 tools**) |
+| **Tier 6** | [#1](https://github.com/fusedmfg/solidedge-mcp/issues/1), [#2](https://github.com/fusedmfg/solidedge-mcp/issues/2), [#3](https://github.com/fusedmfg/solidedge-mcp/issues/3), [#27](https://github.com/fusedmfg/solidedge-mcp/issues/27) | `AssemblyLib`, `PartLib`, `DraftLib`, `FrameworkSupportLib` | Complete 3D assembly mates (`AddGear`, `AddAngular`, `AddTangent`, `AddPoint`, `AddCenterPlane`, `AddCoordinateSystem`, `AddRigidSet`, `AddAxialWithParallelOffset`), `DragComponentRotation`/`Translation` & stepped kinematic sweep; surface extend/intersect & 3D curves (`Intersection`, `Derived`, `Split`, `Cross`, `Isocline`); Draft weld/datum-target/edge-condition symbols & bend tables; 3D PMI/MBD authoring (**169 tools**) |
 
 ---
 
-## Planned Sprints to 100% SDK Coverage — Tiers 6–12
+## Official Siemens Tutorial Validation & Gap-Closure Track (Beginner → Advanced)
+
+Official step-by-step tutorials from [solidedge.siemens.com/en/tutorials/](https://solidedge.siemens.com/en/tutorials/) are executed end-to-end as MCP build scripts in skill-level order (**Beginner → Intermediate → Advanced**). Every step that cannot be performed cleanly by an existing MCP tool becomes a generalized capability gap implemented, live-verified, and reflected in `README.md`:
+
+* **[#31](https://github.com/fusedmfg/solidedge-mcp/issues/31) — Beginner Tutorials (In Progress):** *Design a Name Tag*, *Create a Fidget Spinner*, *Design a Garden Bird House* → Generalized MCP gaps **G1–G5** (`cad_extrude_text`, `cad_set_face_style`/`cad_list_face_styles`, `cad_extrude_sketch` with lines+arcs+symmetric, base/symmetric `cad_add_contour_flange`, `cad_add_drawing_views` configuration/orientation/shaded display)
+* **[#32](https://github.com/fusedmfg/solidedge-mcp/issues/32) — Intermediate Tutorials:** *Building Block*, *Row Boat*, *Front Loader*, *Rocket (Sheet Metal + BOM + Draft)*, *F1 Racecar*, *AndyMark Robot Kit Chassis*, *FIRST Robot Wiring*
+* **[#33](https://github.com/fusedmfg/solidedge-mcp/issues/33) — Advanced Tutorials:** *Robot Claw (phase-clocked meshing gears + collision limits)*, *Building a Wind Turbine*, *Edit the Wind Turbine (GeoCAM)*
+
+---
+
+## Planned Sprints to 100% SDK Coverage — Tiers 7–12
 
 Each tier builds directly on the prerequisites established in prior tiers.
-
-### Tier 6 — Advanced Mates, Curves, Drawing Symbols & 3D PMI / MBD
-* [#1](https://github.com/fusedmfg/solidedge-mcp/issues/1) **`module:assembly`** — Complete 3D Mates, Kinematic Joints & Component Articulation (`Relations3d`: `AddGear`, `AddPlanarCam`, `AddBarrelCam`, `AddPath`, `AddAngular`, `AddTangent`, `AddPoint`, `AddCenterPlane`, `AddCoordinateSystem`, `AddRigidSet`, `AddAxialWithParallelOffset` + `DragComponentRotation`, `DragComponentTranslation` & stepped kinematic collision sweep)
-* [#2](https://github.com/fusedmfg/solidedge-mcp/issues/2) **`module:surfacing`** — Surface Editing & 3D Construction Curves (`ExtendSurfaces`, `IntersectSurfaces`, `SplitCurves`, `ProjectCurves`, `IntersectionCurves`, `WrapSketchs`, `KeyPointCurves`, `CurvesByTables`, `ContourCurves`, `CrossCurves`, `DerivedCurves`, `IsoclineCurves`, `HelicalCurves`)
-* [#3](https://github.com/fusedmfg/solidedge-mcp/issues/3) **`module:draft`** — Remaining Engineering Symbols & Specialized Tables (`WeldSymbols`, `GostWeldSymbols`, `ModelWelds`, `EdgeConditionSymbols`, `DatumTargets`, `DraftBendTables`, `ToleranceTables`, `FOPTables`, `HoleTables`)
-* [#27](https://github.com/fusedmfg/solidedge-mcp/issues/27) **`module:part` `module:assembly`** — 3D PMI & Model-Based Definition (MBD) Authoring (`PMI`: 3D Dimensions, 3D GD&T FCF/Datum/SurfaceFinish, `SymbolicPMI`, `SymbolicPMIGroup`)
 
 ### Tier 7 — Family of Parts, Top-Down Layouts, Sheet Metal Completeness & Synchronous Direct Editing
 * [#4](https://github.com/fusedmfg/solidedge-mcp/issues/4) **`module:part`** — Family of Parts, Part Configurations, `AdjustableDefinition` (prerequisite for Tier 8 Adjustable Parts) & Divided/Mirrored Parts
