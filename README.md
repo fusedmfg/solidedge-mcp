@@ -13,9 +13,9 @@ Instead of generating fragile STL meshes or hallucinated macros, your AI assista
 
 ---
 
-## Official Siemens Solid Edge Tutorials — Built 100% via MCP
+## Solid Edge Tutorial Benchmarks — Built 100% via MCP
 
-*Every model below follows the step-by-step instructions from [Siemens Solid Edge Official Tutorials](https://solidedge.siemens.com/en/tutorials/) executed end-to-end through SolidEdge-MCP tools (Beginner Tier — Issue [#31](https://github.com/fusedmfg/solidedge-mcp/issues/31)):*
+*Every model below follows the public step-by-step exercises at [solidedge.siemens.com/en/tutorials/](https://solidedge.siemens.com/en/tutorials/) executed end-to-end through SolidEdge-MCP tools (Beginner Tier — Issue [#31](https://github.com/fusedmfg/solidedge-mcp/issues/31)):*
 
 | #1 Design a Name Tag | #2 Create a Fidget Spinner | #3 Design a Garden Bird House |
 | :---: | :---: | :---: |
@@ -127,7 +127,7 @@ For step-by-step setup with **Claude Desktop, Cursor, VS Code Copilot, Gemini CL
 
 ## Roadmap
 
-SolidEdge-MCP is in active pre-release development with a public roadmap toward **100% Siemens Solid Edge 2026 COM SDK coverage**. **Tiers 1–6** plus the **Official Siemens Beginner Tutorials (#31)** are live-verified across **173 MCP tools** and **197/197 automated tests**.
+SolidEdge-MCP is in active pre-release development with a public roadmap toward **100% Siemens Solid Edge 2026 COM SDK coverage**. **Tiers 1–6** plus the **Beginner Tutorial Benchmarks (#31)** are live-verified across **173 MCP tools** and **197/197 automated tests**.
 
 See **[docs/SDK-COVERAGE-ROADMAP.md](docs/SDK-COVERAGE-ROADMAP.md)**, the live **[GitHub Project Board](https://github.com/users/fusedmfg/projects/3)**, and our **[GitHub Milestones](https://github.com/fusedmfg/solidedge-mcp/milestones)** / **[Roadmap Issues](https://github.com/fusedmfg/solidedge-mcp/issues?q=label%3Aroadmap)** for the full module-by-module plan across **Tiers 7–12** (Family of Parts, Sheet Metal II & Synchronous → Assembly Features & Weldments → Structural Frames, Piping & Wire Harness → Draft Blocks & Subdivision/Mesh → Headless PDM & Framework/Geometry → Simulation FEA/NASTRAN & Generative Design).
 

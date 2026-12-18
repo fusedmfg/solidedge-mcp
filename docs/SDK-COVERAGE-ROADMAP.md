@@ -1,6 +1,6 @@
 # Solid Edge 2026 SDK 100% Coverage Roadmap
 
-This roadmap maps every canonical **Siemens Solid Edge 2026** COM interop module (`interop.SolidEdge*Lib.dll`) to implemented MCP tools (**Tiers 1–6: 169 tools, 190/190 tests passing**) and planned GitHub Milestones & Issues (**Tiers 7–12** + **Official Siemens Tutorial Validation Track**).
+This roadmap maps every canonical **Siemens Solid Edge 2026** COM interop module (`interop.SolidEdge*Lib.dll`) to implemented MCP tools (**Tiers 1–6: 169 tools, 190/190 tests passing**) and planned GitHub Milestones & Issues (**Tiers 7–12** + **Solid Edge Tutorial Validation Track**).
 
 Track live progress on GitHub:
 - **Project Board:** https://github.com/users/fusedmfg/projects/3
@@ -22,9 +22,9 @@ Track live progress on GitHub:
 
 ---
 
-## Official Siemens Tutorial Validation & Gap-Closure Track (Beginner → Advanced)
+## Solid Edge Tutorial Validation & Gap-Closure Track (Beginner → Advanced)
 
-Official step-by-step tutorials from [solidedge.siemens.com/en/tutorials/](https://solidedge.siemens.com/en/tutorials/) are executed end-to-end as MCP build scripts in skill-level order (**Beginner → Intermediate → Advanced**). Every step that cannot be performed cleanly by an existing MCP tool becomes a generalized capability gap implemented, live-verified, and reflected in `README.md`:
+Public step-by-step tutorial exercises from [solidedge.siemens.com/en/tutorials/](https://solidedge.siemens.com/en/tutorials/) are executed end-to-end as MCP build scripts in skill-level order (**Beginner → Intermediate → Advanced**). Every step that cannot be performed cleanly by an existing MCP tool becomes a generalized capability gap implemented, live-verified, and reflected in `README.md`:
 
 * **[#31](https://github.com/fusedmfg/solidedge-mcp/issues/31) — Beginner Tutorials (Completed — 173 MCP Tools):** *Design a Name Tag*, *Create a Fidget Spinner*, *Design a Garden Bird House* → Closed generalized MCP gaps **G1–G5** (`cad_extrude_text`, `cad_set_face_style`/`cad_list_face_styles`, `cad_extrude_sketch` with lines+arcs+symmetric, base/symmetric `cad_add_contour_flange`, `cad_add_drawing_views` configuration/orientation/shaded display); all 3 tutorials live-verified and rendered in `README.md`
 * **[#32](https://github.com/fusedmfg/solidedge-mcp/issues/32) — Intermediate Tutorials (Next):** *Building Block*, *Row Boat*, *Front Loader*, *Rocket (Sheet Metal + BOM + Draft)*, *F1 Racecar*, *AndyMark Robot Kit Chassis*, *FIRST Robot Wiring*
