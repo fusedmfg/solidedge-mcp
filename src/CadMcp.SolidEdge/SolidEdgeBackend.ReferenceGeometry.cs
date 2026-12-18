@@ -271,14 +271,28 @@ public sealed partial class SolidEdgeBackend
             if (showDimensions.HasValue) pmi.ShowDimensions = showDimensions.Value;
             if (showAnnotations.HasValue) pmi.ShowAnnotations = showAnnotations.Value;
 
+            bool actualShow = (bool)pmi.Show;
+            bool actualDims = (bool)pmi.ShowDimensions;
+            bool actualAnnots = (bool)pmi.ShowAnnotations;
+            int pmiDimCount = 0;
+            try { pmiDimCount = (int)pmi.Dimensions.Count; } catch { }
+            // Solid Edge keeps PMI.Show == false when the document has 0 PMI dimensions/annotations;
+            // enforce read-back strictly for Show=false or when PMI dimensions exist, and always for ShowDimensions/ShowAnnotations.
+            if (show.HasValue && actualShow != show.Value && (!show.Value || pmiDimCount > 0))
+                throw new InvalidOperationException($"Solid Edge did not persist PMI.Show={show.Value} (read back {actualShow}).");
+            if (showDimensions.HasValue && actualDims != showDimensions.Value)
+                throw new InvalidOperationException($"Solid Edge did not persist PMI.ShowDimensions={showDimensions.Value} (read back {actualDims}).");
+            if (showAnnotations.HasValue && actualAnnots != showAnnotations.Value)
+                throw new InvalidOperationException($"Solid Edge did not persist PMI.ShowAnnotations={showAnnotations.Value} (read back {actualAnnots}).");
+
             return new OperationResult(
                 true,
-                $"Updated PMI visibility: Show={(bool)pmi.Show}, ShowDimensions={(bool)pmi.ShowDimensions}, ShowAnnotations={(bool)pmi.ShowAnnotations}.",
+                $"Updated PMI visibility: Show={actualShow}, ShowDimensions={actualDims}, ShowAnnotations={actualAnnots}.",
                 Details: new
                 {
-                    Show = (bool)pmi.Show,
-                    ShowDimensions = (bool)pmi.ShowDimensions,
-                    ShowAnnotations = (bool)pmi.ShowAnnotations
+                    Show = actualShow,
+                    ShowDimensions = actualDims,
+                    ShowAnnotations = actualAnnots
                 });
         }, ct);
 

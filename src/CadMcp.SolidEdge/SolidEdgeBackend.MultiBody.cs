@@ -1,6 +1,7 @@
 using CadMcp.Core.Models;
 using CadMcp.SolidEdge.Interop;
 using CadMcp.SolidEdge.Resolution;
+using Microsoft.Extensions.Logging;
 
 namespace CadMcp.SolidEdge;
 
@@ -16,23 +17,29 @@ public sealed partial class SolidEdgeBackend
             {
                 dynamic model = doc.Models.Item(i);
                 string bodyName = "";
-                try { bodyName = (string?)model.BodyName ?? ""; } catch { }
+                try { bodyName = ComInterop.SanitizeBstr((object?)model.BodyName); }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not read Model[{Index}].BodyName.", i); }
                 if (string.IsNullOrWhiteSpace(bodyName))
                     bodyName = ComInterop.TryGetName(model, $"Body_{i}");
 
                 bool isActive = false;
-                try { isActive = (bool)model.IsBodyActive; } catch { }
+                try { isActive = (bool)model.IsBodyActive; }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not read Model[{Index}].IsBodyActive.", i); }
 
                 bool isSolid = false;
                 bool valid = false;
                 double volMm3 = 0;
                 dynamic? body = null;
-                try { body = model.Body; } catch { }
+                try { body = model.Body; }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not read Model[{Index}].Body.", i); }
                 if (body is not null)
                 {
-                    try { isSolid = (bool)body.IsSolid; } catch { }
-                    try { valid = (bool)body.Valid; } catch { }
-                    try { volMm3 = Math.Round(Convert.ToDouble(body.Volume) * 1e9, 4); } catch { }
+                    try { isSolid = (bool)body.IsSolid; }
+                    catch (Exception ex) { _logger.LogDebug(ex, "Could not read Body.IsSolid for Model[{Index}].", i); }
+                    try { valid = (bool)body.Valid; }
+                    catch (Exception ex) { _logger.LogDebug(ex, "Could not read Body.Valid for Model[{Index}].", i); }
+                    try { volMm3 = Math.Round(Convert.ToDouble(body.Volume) * 1e9, 4); }
+                    catch (Exception ex) { _logger.LogDebug(ex, "Could not read Body.Volume for Model[{Index}].", i); }
                 }
 
                 bodies.Add(new BodyInfo(i, bodyName, isActive, isSolid, valid, volMm3));
@@ -48,10 +55,12 @@ public sealed partial class SolidEdgeBackend
 
             string trimmed = name.Trim();
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "AddBody", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(AddBodyAsync));
             ReferenceResolver.EnsureOrderedMode(doc);
 
             doc.Models.AddBody(SeConstants.IgPartType, trimmed);
-            _pendingNewBody = true;
+            MarkPendingNewBody(doc);
 
             return new OperationResult(
                 true,
@@ -66,7 +75,7 @@ public sealed partial class SolidEdgeBackend
             var (idx, modelObj) = ReferenceResolver.ResolveModelByNameOrIndex((object)doc, bodyNameOrIndex, requireBody: false);
             dynamic model = modelObj;
             model.ActivateBody();
-            _pendingNewBody = false;
+            ClearPendingNewBody(doc);
 
             dynamic refreshed = doc.Models.Item(idx);
             bool isActive = false;
@@ -75,7 +84,8 @@ public sealed partial class SolidEdgeBackend
                 throw new InvalidOperationException($"Solid Edge did not activate design body '{bodyNameOrIndex}' (index {idx}).");
 
             string bodyName = "";
-            try { bodyName = (string?)refreshed.BodyName ?? ""; } catch { }
+            try { bodyName = ComInterop.SanitizeBstr((object?)refreshed.BodyName); }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not read BodyName after ActivateBody."); }
             if (string.IsNullOrWhiteSpace(bodyName))
                 bodyName = ComInterop.TryGetName(refreshed, bodyNameOrIndex);
 
@@ -99,7 +109,7 @@ public sealed partial class SolidEdgeBackend
             var (targetIdx, targetModelObj) = ReferenceResolver.ResolveModelByNameOrIndex((object)doc, targetBody, requireBody: true);
             dynamic targetModel = targetModelObj;
             targetModel.ActivateBody();
-            _pendingNewBody = false;
+            ClearPendingNewBody(doc);
 
             var seenToolIndices = new HashSet<int>();
             var toolBodyObjects = new object[toolBodies.Count];
@@ -158,11 +168,12 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentOutOfRangeException(nameof(scaleX), "Scale factors (scaleX, scaleY, scaleZ) must be finite positive numbers.");
 
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "ScaleBody", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
             ReferenceResolver.EnsureOrderedMode(doc);
             var (idx, modelObj) = ReferenceResolver.ResolveModelByNameOrIndex((object)doc, bodyNameOrIndex, requireBody: true);
             dynamic model = modelObj;
             model.ActivateBody();
-            _pendingNewBody = false;
+            ClearPendingNewBody(doc);
 
             // Verified SE 2026 COM invariant: ScaleBodyFeatures.Add requires 6th arg RefKeyPoint = NullDispatch (VT_DISPATCH null)
             object?[] callArgs =
@@ -208,7 +219,7 @@ public sealed partial class SolidEdgeBackend
             var (_, modelObj) = ReferenceResolver.ResolveModelByNameOrIndex((object)doc, bodyNameOrIndex, requireBody: true);
             dynamic model = modelObj;
             model.ActivateBody();
-            _pendingNewBody = false;
+            ClearPendingNewBody(doc);
 
             dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, splitPlane, planeOffsetMm);
             int beforeCount = (int)doc.Models.Count;

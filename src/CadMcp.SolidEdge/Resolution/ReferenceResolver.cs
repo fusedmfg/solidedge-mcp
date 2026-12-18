@@ -1,6 +1,7 @@
 using CadMcp.Core.Models;
 using CadMcp.SolidEdge.Interop;
 using CadMcp.SolidEdge.Topology;
+using Microsoft.Extensions.Logging;
 
 namespace CadMcp.SolidEdge.Resolution;
 
@@ -17,14 +18,48 @@ internal static class ReferenceResolver
         return app.ActiveDocument;
     }
 
+    public static void RequireDocumentType(dynamic doc, string operation, params int[] allowedTypes)
+    {
+        int docType;
+        try
+        {
+            docType = Convert.ToInt32(doc.Type);
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException($"Could not determine active Solid Edge document type for {operation}.", ex);
+        }
+
+        if (Array.IndexOf(allowedTypes, docType) < 0)
+        {
+            string actualLabel = DescribeDocumentType(docType);
+            string expectedLabel = string.Join(" or ", allowedTypes.Select(DescribeDocumentType).Distinct());
+            throw new InvalidOperationException(
+                $"{operation} requires an active {expectedLabel} document, but the active document is {actualLabel} (Type={docType}).");
+        }
+    }
+
+    private static string DescribeDocumentType(int docType) => docType switch
+    {
+        SeConstants.IgPartDocument or SeConstants.IgSyncPartDocument => "Part (.par)",
+        SeConstants.IgSheetMetalDocument or SeConstants.IgSyncSheetMetalDocument => "Sheet Metal (.psm)",
+        SeConstants.IgAssemblyDocument or SeConstants.IgSyncAssemblyDocument => "Assembly (.asm)",
+        SeConstants.IgDraftDocument => "Draft (.dft)",
+        _ => $"Unknown({docType})"
+    };
+
     public static dynamic GetPrimaryModel(dynamic doc, bool requireBody = true)
     {
         int count = (int)doc.Models.Count;
         if (count == 0)
             throw new InvalidOperationException("No solid model exists in the active document. Create a base feature first.");
 
-        dynamic model = doc.Models.Item(1);
-        if (count > 1)
+        dynamic? model = null;
+        if (count == 1)
+        {
+            model = doc.Models.Item(1);
+        }
+        else
         {
             for (int i = 1; i <= count; i++)
             {
@@ -37,6 +72,8 @@ internal static class ReferenceResolver
                     break;
                 }
             }
+            if (model is null)
+                throw new InvalidOperationException($"Document has {count} design bodies, but none reported IsBodyActive=true. Call cad_activate_body to select the target body explicitly.");
         }
 
         if (requireBody && model.Body is null)
@@ -336,8 +373,9 @@ internal static class ReferenceResolver
 
         try
         {
-            if ((int)model.Features.Count > 0)
-                ValidateFeatureStatus(model.Features.Item(1), contextLabel);
+            int featCount = (int)model.Features.Count;
+            if (featCount > 0)
+                ValidateFeatureStatus(model.Features.Item(featCount), contextLabel);
         }
         catch (InvalidOperationException) { throw; }
         catch { /* some imported body models do not expose Features */ }
@@ -353,7 +391,7 @@ internal static class ReferenceResolver
         return bytes;
     }
 
-    public static void ValidateFeatureStatus(dynamic feature, string contextLabel)
+    public static void ValidateFeatureStatus(dynamic feature, string contextLabel, ILogger? logger = null)
     {
         int status;
         string statusDesc = string.Empty;
@@ -368,7 +406,10 @@ internal static class ReferenceResolver
         {
             try
             {
-                status = Convert.ToInt32(feature.Status(null));
+                object?[] statusArgs = [""];
+                object? raw = ComInterop.InvokeByRef((object)feature, "Status", [0], statusArgs);
+                status = Convert.ToInt32(raw);
+                statusDesc = ComInterop.SanitizeBstr(statusArgs[0]);
             }
             catch
             {
@@ -383,6 +424,13 @@ internal static class ReferenceResolver
                 ? "igFeatureFailed — check for zero-thickness tangency, self-intersection, or non-intersecting cutout"
                 : $"igFeatureFailed: {statusDesc}";
             throw new InvalidOperationException($"{contextLabel} ('{name}') failed to compute geometry in Solid Edge ({detail}).");
+        }
+
+        if (status == SeConstants.IgFeatureWarned && logger is not null)
+        {
+            string name = ComInterop.TryGetName(feature, contextLabel);
+            logger.LogWarning("{Context} ('{FeatureName}') computed with warning (igFeatureWarned): {Detail}",
+                contextLabel, name, string.IsNullOrEmpty(statusDesc) ? "<no detail>" : statusDesc);
         }
     }
 

@@ -1,4 +1,6 @@
 using CadMcp.Core.Models;
+using CadMcp.SolidEdge.Interop;
+using Microsoft.Extensions.Logging;
 
 namespace CadMcp.SolidEdge;
 
@@ -17,11 +19,16 @@ public sealed partial class SolidEdgeBackend
                 string name = "", displayName = "", formula = "";
                 double rawVal = 0;
                 int unitsType = 0;
-                try { name = (string)v.Name; } catch { }
-                try { displayName = (string)v.DisplayName; } catch { displayName = name; }
-                try { formula = (string)v.Formula; } catch { }
-                try { rawVal = Convert.ToDouble(v.Value); } catch { }
-                try { unitsType = Convert.ToInt32(v.UnitsType); } catch { }
+                try { name = ComInterop.SanitizeBstr((object?)v.Name); }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not read Variable[{Index}].Name.", i); }
+                try { displayName = ComInterop.SanitizeBstr((object?)v.DisplayName); }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not read Variable[{Index}].DisplayName.", i); displayName = name; }
+                try { formula = ComInterop.SanitizeBstr((object?)v.Formula); }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not read Variable[{Index}].Formula.", i); }
+                try { rawVal = Convert.ToDouble(v.Value); }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not read Variable[{Index}].Value.", i); }
+                try { unitsType = Convert.ToInt32(v.UnitsType); }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not read Variable[{Index}].UnitsType.", i); }
 
                 (double displayVal, string unitLabel) = unitsType switch
                 {
@@ -47,9 +54,16 @@ public sealed partial class SolidEdgeBackend
             if (string.IsNullOrWhiteSpace(formulaOrValue))
                 throw new ArgumentException("Variable formula or value cannot be empty.", nameof(formulaOrValue));
 
+            string trimmedName = name.Trim();
+            string trimmedVal = formulaOrValue.Trim();
             dynamic doc = GetActiveDoc();
-            doc.Variables.Edit(name.Trim(), formulaOrValue.Trim());
-            return new OperationResult(true, $"Updated variable '{name.Trim()}' = '{formulaOrValue.Trim()}'.");
+            doc.Variables.Edit(trimmedName, trimmedVal);
+
+            // Read-back verification via wildcard query (exact-name Query is case/display-name sensitive in Solid Edge)
+            if (!VariableExistsInDocument(doc, trimmedName))
+                throw new InvalidOperationException($"Variable '{trimmedName}' was not found in the active document after Variables.Edit.");
+
+            return new OperationResult(true, $"Updated variable '{trimmedName}' = '{trimmedVal}'.");
         }, ct);
 
     public Task<OperationResult> AddVariableAsync(string name, string formulaOrValue, string units = "mm", CancellationToken ct = default) =>
@@ -71,8 +85,32 @@ public sealed partial class SolidEdgeBackend
                 _ => throw new ArgumentException($"Unsupported variable unit '{units}'. Expected mm, in, deg, rad, kg, area, volume, or scalar.", nameof(units))
             };
 
+            string trimmedName = name.Trim();
+            string trimmedVal = formulaOrValue.Trim();
             dynamic doc = GetActiveDoc();
-            doc.Variables.Add(name.Trim(), formulaOrValue.Trim(), unitConst);
-            return new OperationResult(true, $"Added variable '{name.Trim()}' = '{formulaOrValue.Trim()}' ({units}).");
+            dynamic? added = doc.Variables.Add(trimmedName, trimmedVal, unitConst);
+            if (added is null && !VariableExistsInDocument(doc, trimmedName))
+                throw new InvalidOperationException($"Variable '{trimmedName}' was not found in the active document after Variables.Add.");
+
+            return new OperationResult(true, $"Added variable '{trimmedName}' = '{trimmedVal}' ({units}).");
         }, ct);
+
+    private static bool VariableExistsInDocument(dynamic doc, string targetName)
+    {
+        dynamic allVars = doc.Variables.Query("*", SeConstants.SeVariableNameByBoth, SeConstants.SeVariableVarTypeBoth, false);
+        int count = (int)allVars.Count;
+        for (int i = 1; i <= count; i++)
+        {
+            dynamic v = allVars.Item(i);
+            string n = "", dn = "";
+            try { n = ComInterop.SanitizeBstr((object?)v.Name); } catch { }
+            try { dn = ComInterop.SanitizeBstr((object?)v.DisplayName); } catch { }
+            if (string.Equals(n, targetName, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(dn, targetName, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 }

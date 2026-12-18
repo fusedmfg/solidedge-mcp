@@ -14,7 +14,7 @@ public sealed partial class SolidEdgeBackend
             dynamic doc = string.IsNullOrWhiteSpace(templatePath)
                 ? app.Documents.Add(SeConstants.ProgIdDraftDocument)
                 : app.Documents.Add(SeConstants.ProgIdDraftDocument, templatePath);
-            _pendingNewBody = false;
+            ClearPendingNewBody(doc);
             return DescribeDocument(doc);
         }, ct);
 
@@ -29,6 +29,7 @@ public sealed partial class SolidEdgeBackend
                 throw new FileNotFoundException($"3D model file not found for drawing views: {fullModel}", fullModel);
 
             dynamic draft = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(draft, "AddDrawingViews", SeConstants.IgDraftDocument);
             dynamic sheet = draft.ActiveSheet;
             int beforeViews = (int)sheet.DrawingViews.Count;
             dynamic link = draft.ModelLinks.Add(fullModel);
@@ -65,6 +66,7 @@ public sealed partial class SolidEdgeBackend
         _session.RunOnStaAsync(() =>
         {
             dynamic draft = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(draft, "ExportDrawingPdf", SeConstants.IgDraftDocument);
             string full = Path.GetFullPath(outputPath);
             if (!full.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
                 full = Path.ChangeExtension(full, ".pdf");
@@ -79,6 +81,7 @@ public sealed partial class SolidEdgeBackend
         _session.RunOnStaAsync<IReadOnlyList<DrawingViewInfo>>(() =>
         {
             dynamic draft = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(draft, "ListDrawingViews", SeConstants.IgDraftDocument);
             dynamic views = draft.ActiveSheet.DrawingViews;
             int count = (int)views.Count;
             var list = new List<DrawingViewInfo>(count);
@@ -86,7 +89,7 @@ public sealed partial class SolidEdgeBackend
             for (int i = 1; i <= count; i++)
             {
                 dynamic dv = views.Item(i);
-                try { dv.Update(); } catch (Exception ex) { _logger.LogDebug(ex, "Could not update DrawingView #{Index}.", i); }
+                TryUpdateDrawingView(dv, $"ListDrawingViews[{i}]", mandatory: false);
                 double ox = 0, oy = 0;
                 try { dv.GetOrigin(ref ox, ref oy); } catch (Exception ex) { _logger.LogDebug(ex, "Could not read origin of DrawingView #{Index}.", i); }
                 double scale = 1.0;
@@ -116,15 +119,23 @@ public sealed partial class SolidEdgeBackend
         CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
+            if (!Enum.IsDefined(mode))
+                throw new ArgumentOutOfRangeException(nameof(mode), $"Unsupported drawing dimension mode: {mode}.");
+            if (viewIndex < 1)
+                throw new ArgumentOutOfRangeException(nameof(viewIndex), "View index must be a 1-based positive integer.");
+            if (mode != DrawingDimensionMode.RetrieveModelDimensions && entityIndex < 1)
+                throw new ArgumentOutOfRangeException(nameof(entityIndex), "Entity index must be a 1-based positive integer.");
+
             dynamic draft = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(draft, "AddDrawingDimension", SeConstants.IgDraftDocument);
             dynamic sheet = draft.ActiveSheet;
             dynamic views = sheet.DrawingViews;
             int viewCount = (int)views.Count;
-            if (viewIndex < 1 || viewIndex > viewCount)
+            if (viewIndex > viewCount)
                 throw new ArgumentOutOfRangeException(nameof(viewIndex), $"View index {viewIndex} is out of range (1..{viewCount}).");
 
             dynamic dv = views.Item(viewIndex);
-            dv.Update();
+            TryUpdateDrawingView(dv, $"AddDrawingDimension[{viewIndex}]", mandatory: true);
 
             switch (mode)
             {
@@ -182,6 +193,7 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentException("Callout coordinates must be finite numbers.");
 
             dynamic draft = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(draft, "AddDrawingCallout", SeConstants.IgDraftDocument);
             dynamic sheet = draft.ActiveSheet;
             int before = (int)sheet.Balloons.Count;
 
@@ -220,13 +232,14 @@ public sealed partial class SolidEdgeBackend
         _session.RunOnStaAsync<PartsListResult>(() =>
         {
             dynamic draft = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(draft, "AddPartsList", SeConstants.IgDraftDocument);
             dynamic views = draft.ActiveSheet.DrawingViews;
             int viewCount = (int)views.Count;
             if (viewIndex < 1 || viewIndex > viewCount)
                 throw new ArgumentOutOfRangeException(nameof(viewIndex), $"View index {viewIndex} is out of range (1..{viewCount}).");
 
             dynamic dv = views.Item(viewIndex);
-            dv.Update();
+            TryUpdateDrawingView(dv, $"AddPartsList[{viewIndex}]", mandatory: true);
 
             int beforeCount = (int)draft.PartsLists.Count;
             dynamic? pl = draft.PartsLists.AddEx(dv, linkToActive ? 1 : 0, "", autoBalloon ? 1 : 0, 1);
@@ -275,6 +288,7 @@ public sealed partial class SolidEdgeBackend
         _session.RunOnStaAsync<DraftAnnotationsSummary>(() =>
         {
             dynamic draft = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(draft, "ListDraftAnnotations", SeConstants.IgDraftDocument);
             dynamic sheet = draft.ActiveSheet;
             int views = (int)sheet.DrawingViews.Count;
             int dims = (int)sheet.Dimensions.Count;
@@ -289,6 +303,7 @@ public sealed partial class SolidEdgeBackend
         _session.RunOnStaAsync<IReadOnlyList<DraftSheetInfo>>(() =>
         {
             dynamic draft = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(draft, "ListDraftSheets", SeConstants.IgDraftDocument);
             return EnumerateWorkingSheets(draft, _logger);
         }, ct);
 
@@ -309,6 +324,7 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentException("newName is required when action is Rename.", nameof(newName));
 
             dynamic draft = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(draft, "ManageDraftSheet", SeConstants.IgDraftDocument);
             switch (action)
             {
                 case DraftSheetAction.Add:
@@ -320,7 +336,14 @@ public sealed partial class SolidEdgeBackend
                     if (added is null)
                         throw new InvalidOperationException("Solid Edge Sheets.AddSheet returned null.");
                     added.Activate();
-                    string actualName = ComInterop.TryGetName(added, requestedName);
+                    string actualName = ComInterop.TryGetName(added, "");
+                    if (string.IsNullOrWhiteSpace(actualName))
+                        throw new InvalidOperationException("Sheets.AddSheet created a sheet with an empty name.");
+                    if (!string.IsNullOrEmpty(requestedName) && !string.Equals(actualName, requestedName, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException($"Sheets.AddSheet did not apply requested name '{requestedName}' (actual: '{actualName}').");
+                    string activeName = ComInterop.TryGetName(draft.ActiveSheet, "");
+                    if (!string.Equals(activeName, actualName, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException($"Added draft sheet '{actualName}' was not activated (active is '{activeName}').");
                     var sheets = EnumerateWorkingSheets(draft, _logger);
                     if (sheets.Count <= beforeCount)
                         throw new InvalidOperationException($"AddSheet did not add a working sheet (count remained {sheets.Count}).");
@@ -379,6 +402,7 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentOutOfRangeException(nameof(request), "Detail view center and target coordinates must be finite.");
 
             dynamic draft = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(draft, "AddDetailView", SeConstants.IgDraftDocument);
             dynamic sheet = draft.ActiveSheet;
             dynamic views = sheet.DrawingViews;
             int beforeCount = (int)views.Count;
@@ -386,8 +410,7 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentOutOfRangeException(nameof(request), $"SourceViewIndex {request.SourceViewIndex} is out of range (1..{beforeCount}).");
 
             dynamic parentView = views.Item(request.SourceViewIndex);
-            try { parentView.Update(); }
-            catch (Exception ex) { _logger.LogDebug(ex, "Could not update parent DrawingView #{Index} before detail view.", request.SourceViewIndex); }
+            TryUpdateDrawingView(parentView, $"AddDetailView.Parent[{request.SourceViewIndex}]", mandatory: false);
 
             dynamic? detailView = views.AddDetailView(
                 parentView,
@@ -403,8 +426,7 @@ public sealed partial class SolidEdgeBackend
             if (detailView is null || afterCount <= beforeCount)
                 throw new InvalidOperationException($"Solid Edge failed to create a detail view from view #{request.SourceViewIndex}.");
 
-            try { detailView.Update(); }
-            catch (Exception ex) { _logger.LogDebug(ex, "Could not update newly created detail view #{Index}.", afterCount); }
+            TryUpdateDrawingView(detailView, $"AddDetailView.Created[{afterCount}]", mandatory: false);
             return new OperationResult(
                 true,
                 $"Created detail view (scale {request.Scale:F2}:1, radius {request.RadiusMm:F1} mm) from view #{request.SourceViewIndex}.",
@@ -425,6 +447,7 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentException("Cutting plane start and end points must be distinct.", nameof(request));
 
             dynamic draft = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(draft, "AddSectionView", SeConstants.IgDraftDocument);
             dynamic sheet = draft.ActiveSheet;
             dynamic views = sheet.DrawingViews;
             int beforeCount = (int)views.Count;
@@ -432,8 +455,7 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentOutOfRangeException(nameof(request), $"SourceViewIndex {request.SourceViewIndex} is out of range (1..{beforeCount}).");
 
             dynamic parentView = views.Item(request.SourceViewIndex);
-            try { parentView.Update(); }
-            catch (Exception ex) { _logger.LogDebug(ex, "Could not update parent DrawingView #{Index} before section view.", request.SourceViewIndex); }
+            TryUpdateDrawingView(parentView, $"AddSectionView.Parent[{request.SourceViewIndex}]", mandatory: false);
 
             dynamic cuttingPlane = parentView.CuttingPlanes.Add();
             dynamic? secView;
@@ -457,8 +479,7 @@ public sealed partial class SolidEdgeBackend
             int afterCount = (int)views.Count;
 
             secView.SetOrigin(SeConstants.MmToM(request.TargetXMm), SeConstants.MmToM(request.TargetYMm));
-            try { secView.Update(); }
-            catch (Exception ex) { _logger.LogDebug(ex, "Could not update newly created section view #{Index}.", afterCount); }
+            TryUpdateDrawingView(secView, $"AddSectionView.Created[{afterCount}]", mandatory: false);
 
             return new OperationResult(
                 true,
@@ -484,6 +505,7 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentException("Auxiliary fold line start and end points must be distinct.", nameof(request));
 
             dynamic draft = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(draft, "AddAuxiliaryView", SeConstants.IgDraftDocument);
             dynamic sheet = draft.ActiveSheet;
             dynamic views = sheet.DrawingViews;
             int beforeCount = (int)views.Count;
@@ -491,7 +513,7 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentOutOfRangeException(nameof(request), $"SourceViewIndex {request.SourceViewIndex} is out of range (1..{beforeCount}).");
 
             dynamic parentView = views.Item(request.SourceViewIndex);
-            parentView.Update();
+            TryUpdateDrawingView(parentView, $"AddAuxiliaryView.Parent[{request.SourceViewIndex}]", mandatory: true);
 
             dynamic? auxView = views.AddByAuxiliaryFold(
                 parentView,
@@ -509,7 +531,7 @@ public sealed partial class SolidEdgeBackend
             if (afterCount <= beforeCount)
                 throw new InvalidOperationException($"AddByAuxiliaryFold did not add a drawing view (count remained {afterCount}).");
 
-            try { auxView.Update(); } catch (Exception ex) { _logger.LogDebug(ex, "Could not update newly created auxiliary view."); }
+            TryUpdateDrawingView(auxView, $"AddAuxiliaryView.Created[{afterCount}]", mandatory: false);
             string auxName = ComInterop.TryGetName(auxView, $"AuxiliaryView_{afterCount}");
             return new OperationResult(
                 true,
@@ -527,6 +549,7 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentOutOfRangeException(nameof(yMm), "Center mark Y coordinate must be a finite number.");
 
             dynamic draft = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(draft, "AddCenterMark", SeConstants.IgDraftDocument);
             dynamic sheet = draft.ActiveSheet;
             int beforeCount = (int)sheet.CenterMarks.Count;
 
@@ -565,6 +588,7 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentException("Center line start and end points must be distinct.", nameof(endXMm));
 
             dynamic draft = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(draft, "AddCenterLine", SeConstants.IgDraftDocument);
             dynamic sheet = draft.ActiveSheet;
             int beforeCount = (int)sheet.CenterLines.Count;
 
@@ -613,6 +637,7 @@ public sealed partial class SolidEdgeBackend
             }
 
             dynamic draft = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(draft, "AddDraftTable", SeConstants.IgDraftDocument);
             int beforeCount = (int)draft.Tables.Count;
 
             dynamic? tbl = draft.Tables.Add();
@@ -731,5 +756,19 @@ public sealed partial class SolidEdgeBackend
         }
 
         throw new KeyNotFoundException($"Working draft sheet '{trimmed}' not found.");
+    }
+
+    private void TryUpdateDrawingView(dynamic dv, string context, bool mandatory)
+    {
+        try
+        {
+            dv.Update();
+        }
+        catch (Exception ex)
+        {
+            if (mandatory)
+                throw new InvalidOperationException($"Failed to update DrawingView ({context}): {ex.Message}", ex);
+            _logger.LogDebug(ex, "Could not update DrawingView ({Context}).", context);
+        }
     }
 }

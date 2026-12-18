@@ -105,7 +105,17 @@ internal static class ComInterop
             if (char.IsControl(c)) { hasControl = true; break; }
         }
         if (hasControl)
-            s = new string(s.Where(static c => !char.IsControl(c)).ToArray());
+        {
+            var sb = new System.Text.StringBuilder(s.Length);
+            foreach (char c in s)
+            {
+                if (c is '\r' or '\n' or '\t')
+                    sb.Append(' ');
+                else if (!char.IsControl(c))
+                    sb.Append(c);
+            }
+            s = sb.ToString();
+        }
 
         return s.Trim();
     }

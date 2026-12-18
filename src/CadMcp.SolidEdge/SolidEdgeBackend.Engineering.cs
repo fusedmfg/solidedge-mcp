@@ -25,12 +25,13 @@ public sealed partial class SolidEdgeBackend
 
             var spec = ThreadCatalog.Resolve(request.Designation);
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "CreateThreadFeature", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
             ReferenceResolver.EnsureOrderedMode(doc);
 
-            if ((int)doc.Models.Count == 0)
+            if ((int)doc.Models.Count == 0 || IsPendingNewBody(doc))
             {
                 if (!request.CreateBaseCylinderIfEmpty)
-                    throw new InvalidOperationException("No solid body exists. Create a blank cylinder or set CreateBaseCylinderIfEmpty=true.");
+                    throw new InvalidOperationException("No solid body exists (or a new body is pending its base feature). Create a blank cylinder or set CreateBaseCylinderIfEmpty=true.");
 
                 dynamic blankPlane = ReferenceResolver.ResolveRefPlane(doc, request.AxisPlane, request.StartOffsetMm);
                 if (!request.IsInternal)
@@ -105,6 +106,7 @@ public sealed partial class SolidEdgeBackend
             var perimeter = GearGenerator.GenerateInvoluteProfileMm(spec, pointsPerFlank: 7);
 
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "CreateGearFeature", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
             ReferenceResolver.EnsureOrderedMode(doc);
             dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, request.Plane, request.PlaneOffsetMm);
             string gearFeatName;

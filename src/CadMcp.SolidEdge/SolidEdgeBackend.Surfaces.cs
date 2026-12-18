@@ -123,6 +123,8 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentOutOfRangeException(nameof(offsetMm), "Offset surface distance must be a finite non-negative number.");
 
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "CreateOffsetSurface", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(CreateOffsetSurfaceAsync));
             ReferenceResolver.EnsureOrderedMode(doc);
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             dynamic allFaces = model.Body.Faces(SeConstants.IgQueryAll);
@@ -197,7 +199,6 @@ public sealed partial class SolidEdgeBackend
             for (int i = 1; i <= faceCount; i++)
                 faceObjs[i - 1] = (object)faces.Item(i);
 
-            dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: false);
             object?[] callArgs =
             [
                 sideConst,
@@ -205,21 +206,38 @@ public sealed partial class SolidEdgeBackend
                 faceCount,
                 ComInterop.ToDispatchArray(faceObjs)
             ];
-            dynamic? feat = ComInterop.InvokeByRef((object)model.Thickens, "Add", [3], _logger, callArgs);
-            if (feat is null)
-                throw new InvalidOperationException($"Solid Edge failed to thicken surface #{surfaceIndex}.");
 
-            ReferenceResolver.ValidateFeatureStatus(feat, "Thicken");
+            string featName;
+            if ((int)doc.Models.Count == 0 || IsPendingNewBody(doc))
+            {
+                dynamic? model = ComInterop.InvokeByRef((object)doc.Models, "AddThickenFeature", [3], _logger, callArgs);
+                if (model is null)
+                    throw new InvalidOperationException($"Solid Edge failed to create base thickened solid from surface #{surfaceIndex}.");
+                ReferenceResolver.ValidateBaseModel(model, "Thicken");
+                ClearPendingNewBody(doc);
+                featName = ComInterop.TryGetName(model, "Thicken");
+            }
+            else
+            {
+                dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: false);
+                dynamic? feat = ComInterop.InvokeByRef((object)model.Thickens, "Add", [3], _logger, callArgs);
+                if (feat is null)
+                    throw new InvalidOperationException($"Solid Edge failed to thicken surface #{surfaceIndex}.");
+                ReferenceResolver.ValidateFeatureStatus(feat, "Thicken");
+                featName = ComInterop.TryGetName(feat, "Thicken");
+            }
 
             // Re-fetch active model to verify resulting solid body post-condition
             dynamic refreshed = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             double volMm3 = Math.Round(Convert.ToDouble(refreshed.Body.Volume) * 1e9, 4);
+            if (volMm3 <= 0)
+                throw new InvalidOperationException($"ThickenSurface on {collName}[{surfaceIndex}] produced a non-positive solid volume ({volMm3} mm³).");
             ReferenceResolver.FitActiveView(doc);
 
             return new OperationResult(
                 true,
                 $"Thickened {collName}[{surfaceIndex}] ({faceCount} face(s)) by {thicknessMm:F2} mm ({direction}; active body volume: {volMm3:F2} mm³).",
-                ComInterop.TryGetName(feat, "Thicken"),
+                featName,
                 new { VolumeCubicMm = volMm3 });
         }, ct);
 
@@ -381,6 +399,8 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentException("Feature name cannot be empty.", nameof(featureName));
 
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "DeleteFaces", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(DeleteFacesAsync));
             ReferenceResolver.EnsureOrderedMode(doc);
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             dynamic targetFeature = ReferenceResolver.ResolveFeatureByName(model, featureName.Trim());
@@ -724,6 +744,7 @@ public sealed partial class SolidEdgeBackend
             int sideConst = request.AreaSide == TrimSurfaceSide.Right ? SeConstants.IgTSRight : SeConstants.IgTSLeft;
 
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "TrimSurface", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
             ReferenceResolver.EnsureOrderedMode(doc);
 
             int cmCount = (int)doc.Constructions.Count;
@@ -732,6 +753,8 @@ public sealed partial class SolidEdgeBackend
 
             dynamic cmTarget = doc.Constructions.Item(request.ConstructionIndex);
             double areaBeforeMm2 = TryComputeConstructionAreaMm2(cmTarget, _logger);
+            if (areaBeforeMm2 <= 0)
+                throw new InvalidOperationException($"Construction model #{request.ConstructionIndex} has no measurable surface area before trim (computed {areaBeforeMm2:F2} mm²).");
             dynamic cutPlane = ReferenceResolver.ResolveRefPlane(doc, request.CuttingPlane, request.PlaneOffsetMm);
 
             int beforeCount = (int)cmTarget.TrimSurfaces.Count;
@@ -751,9 +774,11 @@ public sealed partial class SolidEdgeBackend
                 throw new InvalidOperationException($"TrimSurfaces.Add did not add a trim feature (count remained {afterCount}).");
 
             double areaAfterMm2 = TryComputeConstructionAreaMm2(cmTarget, _logger);
-            if (areaBeforeMm2 > 0 && areaAfterMm2 <= 0)
+            if (areaAfterMm2 < 0)
+                throw new InvalidOperationException($"Could not read surface area of construction model #{request.ConstructionIndex} after TrimSurface.");
+            if (areaAfterMm2 <= 0)
                 throw new InvalidOperationException($"TrimSurface removed all faces of construction model #{request.ConstructionIndex} (remaining area 0 mm²).");
-            if (areaBeforeMm2 > 0 && areaAfterMm2 >= areaBeforeMm2 - 1e-3)
+            if (areaAfterMm2 >= areaBeforeMm2 - 1e-3)
                 throw new InvalidOperationException($"TrimSurface did not reduce surface area of construction model #{request.ConstructionIndex} (remained {areaAfterMm2:F2} mm² — cutting plane may not intersect the surface).");
 
             ReferenceResolver.FitActiveView(doc);

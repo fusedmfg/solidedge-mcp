@@ -24,7 +24,7 @@ public sealed partial class SolidEdgeBackend
             doc.SetGlobalParameter(SeConstants.SeSheetMetalGlobalMaterialThickness, SeConstants.MmToM(thicknessMm));
             doc.SetGlobalParameter(SeConstants.SeSheetMetalGlobalBendRadius, SeConstants.MmToM(bendRadiusMm));
             doc.SetGlobalParameter(SeConstants.SeSheetMetalGlobalNeutralFactor, kFactor);
-            _pendingNewBody = false;
+            ClearPendingNewBody(doc);
             return DescribeDocument(doc);
         }, ct);
 
@@ -39,6 +39,10 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentOutOfRangeException(nameof(thicknessMm), "Sheet metal thickness must be a finite positive number.");
 
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "AddSheetMetalTab", SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            if ((int)doc.Models.Count > 0 && !IsPendingNewBody(doc))
+                throw new InvalidOperationException("A base sheet metal body already exists in the active document. Call cad_add_body first to create a second sheet metal body.");
+
             doc.ModelingMode = SeConstants.SeModelingModeSynchronous;
             doc.SetGlobalParameter(SeConstants.SeSheetMetalGlobalMaterialThickness, SeConstants.MmToM(thicknessMm));
 
@@ -50,6 +54,7 @@ public sealed partial class SolidEdgeBackend
 
             dynamic model = doc.Models.AddBaseTab(built.Profile, SeConstants.IgRight);
             ReferenceResolver.ValidateBaseModel(model, "BaseTab");
+            ClearPendingNewBody(doc);
             built.Hide();
             ReferenceResolver.FitActiveView(doc);
             return new OperationResult(true, $"Created {widthMm:F2} × {depthMm:F2} × {thicknessMm:F2} mm sheet metal base tab.", ComInterop.TryGetName(model, "BaseTab"));
@@ -58,36 +63,188 @@ public sealed partial class SolidEdgeBackend
     public Task<OperationResult> AddSheetMetalFlangeAsync(SheetMetalFlangeRequest request, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
+            if (request is null)
+                throw new ArgumentNullException(nameof(request));
+            if (request.EdgeIndex < 1)
+                throw new ArgumentOutOfRangeException(nameof(request), "EdgeIndex must be a 1-based positive integer.");
+            if (!double.IsFinite(request.LengthMm) || request.LengthMm <= 0)
+                throw new ArgumentOutOfRangeException(nameof(request), "Flange LengthMm must be a finite positive number.");
+            if (!double.IsFinite(request.BendAngleDeg) || request.BendAngleDeg <= 0 || request.BendAngleDeg >= 180.0)
+                throw new ArgumentOutOfRangeException(nameof(request), "Flange BendAngleDeg must be in (0, 180) degrees.");
+            if (!double.IsFinite(request.InsideRadiusMm) || request.InsideRadiusMm < 0)
+                throw new ArgumentOutOfRangeException(nameof(request), "Flange InsideRadiusMm must be a finite non-negative number.");
+
             dynamic doc = GetActiveDoc();
-            dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
-            dynamic allEdges = model.Body.Edges(SeConstants.IgQueryAll);
-            int edgeCount = (int)allEdges.Count;
-            if (request.EdgeIndex < 1 || request.EdgeIndex > edgeCount)
-                throw new ArgumentOutOfRangeException(nameof(request), $"Edge index {request.EdgeIndex} is out of range (1..{edgeCount}).");
-            dynamic edge = allEdges.Item(request.EdgeIndex);
+            ReferenceResolver.RequireDocumentType(doc, "AddSheetMetalFlange", SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(AddSheetMetalFlangeAsync));
 
-            double signedLenM = SeConstants.MmToM(request.FlipSide ? -request.LengthMm : request.LengthMm);
-            object insideRadiusArg = request.InsideRadiusMm > 0 ? SeConstants.MmToM(request.InsideRadiusMm) : Type.Missing;
-            dynamic? flange = ComInterop.Invoke((object)model.Flanges, "AddSync", _logger,
-                (object)edge,
-                signedLenM,
-                Type.Missing,
-                insideRadiusArg,
-                Type.Missing, Type.Missing, Type.Missing, Type.Missing, Type.Missing, Type.Missing, Type.Missing,
-                SeConstants.DegToRad(request.BendAngleDeg));
-            if (flange is null)
-                throw new InvalidOperationException($"Solid Edge could not create a flange on edge #{request.EdgeIndex} (select a sheet-metal thickness-boundary bend edge).");
+            int previousMode = SeConstants.SeModelingModeSynchronous;
+            try { previousMode = Convert.ToInt32(doc.ModelingMode); }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not read ModelingMode before AddSheetMetalFlange."); }
 
-            ReferenceResolver.ValidateFeatureStatus(flange, "Flange");
+            dynamic initialModel = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
+            double volBeforeM3 = Convert.ToDouble(initialModel.Body.Volume);
+            dynamic initialEdges = initialModel.Body.Edges(SeConstants.IgQueryAll);
+            int initialEdgeCount = (int)initialEdges.Count;
+            if (request.EdgeIndex > initialEdgeCount)
+                throw new ArgumentOutOfRangeException(nameof(request), $"Edge index {request.EdgeIndex} is out of range (1..{initialEdgeCount}).");
+
+            // Capture 3D endpoints of the requested edge before any ModelingMode switch (indices can shift between Ordered and Sync)
+            double[]? targetStart = null, targetEnd = null;
+            if (previousMode != SeConstants.SeModelingModeSynchronous)
+            {
+                try
+                {
+                    dynamic origEdge = initialEdges.Item(request.EdgeIndex);
+                    Array sPt = new double[3], ePt = new double[3];
+                    origEdge.StartVertex.GetPointData(ref sPt);
+                    origEdge.EndVertex.GetPointData(ref ePt);
+                    targetStart = [(double)sPt.GetValue(0)!, (double)sPt.GetValue(1)!, (double)sPt.GetValue(2)!];
+                    targetEnd = [(double)ePt.GetValue(0)!, (double)ePt.GetValue(1)!, (double)ePt.GetValue(2)!];
+                }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not snapshot 3D endpoints of edge #{EdgeIndex} before mode switch.", request.EdgeIndex); }
+            }
+
+            bool switchedMode = false;
+            dynamic? flange = null;
+            try
+            {
+                // Solid Edge Flanges.AddSync works in Synchronous mode even on hybrid Sync+Ordered sheet metal parts
+                // (e.g. after Ordered Etch/Hem/Jog/Gusset/Unbend). Temporarily switch to Synchronous if currently Ordered,
+                // re-resolve the edge by 3D endpoints so index shifts don't pick the wrong edge, and restore previousMode in finally.
+                if (previousMode != SeConstants.SeModelingModeSynchronous)
+                {
+                    doc.ModelingMode = SeConstants.SeModelingModeSynchronous;
+                    switchedMode = true;
+                }
+
+                dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
+                dynamic allEdges = model.Body.Edges(SeConstants.IgQueryAll);
+                int edgeCount = (int)allEdges.Count;
+                dynamic edge = ResolveMatchingEdgeAfterModeSwitch(allEdges, edgeCount, request.EdgeIndex, targetStart, targetEnd);
+
+                double signedLenM = SeConstants.MmToM(request.FlipSide ? -request.LengthMm : request.LengthMm);
+                object insideRadiusArg = request.InsideRadiusMm > 0 ? SeConstants.MmToM(request.InsideRadiusMm) : Type.Missing;
+                try
+                {
+                    flange = ComInterop.Invoke((object)model.Flanges, "AddSync", _logger,
+                        (object)edge,
+                        signedLenM,
+                        Type.Missing,
+                        insideRadiusArg,
+                        Type.Missing, Type.Missing, Type.Missing, Type.Missing, Type.Missing, Type.Missing, Type.Missing,
+                        SeConstants.DegToRad(request.BendAngleDeg));
+                }
+                catch (Exception syncEx)
+                {
+                    // Fallback for pure-Ordered sheet metal models (e.g. BaseContourFlange without Synchronous faces):
+                    // switch back to Ordered and attempt Flanges.Add with an active window.
+                    _logger.LogDebug(syncEx, "Flanges.AddSync failed on edge #{EdgeIndex}; attempting Ordered Flanges.Add fallback.", request.EdgeIndex);
+                    if (switchedMode)
+                    {
+                        doc.ModelingMode = previousMode;
+                        switchedMode = false;
+                    }
+                    else
+                    {
+                        doc.ModelingMode = SeConstants.SeModelingModeOrdered;
+                        switchedMode = true;
+                    }
+
+                    dynamic app = _session.GetApplicationOnSta();
+                    dynamic ordModel = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
+                    dynamic ordEdges = ordModel.Body.Edges(SeConstants.IgQueryAll);
+                    if (request.EdgeIndex > (int)ordEdges.Count)
+                        throw new ArgumentOutOfRangeException(nameof(request), $"Edge index {request.EdgeIndex} is out of range (1..{(int)ordEdges.Count}).");
+                    dynamic ordEdge = ordEdges.Item(request.EdgeIndex);
+                    int flangeSide = request.FlipSide ? SeConstants.IgLeft : SeConstants.IgRight;
+                    flange = WithActiveWindow((object)app, _ =>
+                        ComInterop.Invoke((object)ordModel.Flanges, "Add", _logger,
+                            (object)ordEdge, flangeSide, SeConstants.MmToM(request.LengthMm)));
+                    if (flange is not null)
+                    {
+                        if (request.InsideRadiusMm > 0)
+                        {
+                            ComInterop.TrySetProperty((object)flange, "UseGlobalBendRadius", false);
+                            ComInterop.TrySetProperty((object)flange, "BendRadius", SeConstants.MmToM(request.InsideRadiusMm));
+                        }
+                        if (Math.Abs(request.BendAngleDeg - 90.0) > 1e-4)
+                            ComInterop.TrySetProperty((object)flange, "BendAngle", SeConstants.DegToRad(request.BendAngleDeg));
+                    }
+                }
+
+                if (flange is null)
+                    throw new InvalidOperationException($"Solid Edge could not create a flange on edge #{request.EdgeIndex} (select a sheet-metal thickness-boundary bend edge).");
+
+                try
+                {
+                    ReferenceResolver.ValidateFeatureStatus(flange, "Flange");
+                }
+                catch
+                {
+                    try { flange.Delete(); } catch (Exception delEx) { _logger.LogWarning(delEx, "Could not delete failed Flange on edge #{EdgeIndex}.", request.EdgeIndex); }
+                    throw;
+                }
+            }
+            finally
+            {
+                if (switchedMode)
+                {
+                    try { doc.ModelingMode = previousMode; }
+                    catch (Exception ex) { _logger.LogWarning(ex, "Could not restore ModelingMode={Mode} after AddSheetMetalFlange.", previousMode); }
+                    try { doc.Recompute(); }
+                    catch (Exception ex) { _logger.LogDebug(ex, "doc.Recompute() after restoring ModelingMode threw."); }
+                }
+            }
+
+            dynamic refreshedModel = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
+            double volAfterM3 = Convert.ToDouble(refreshedModel.Body.Volume);
+            if (volAfterM3 <= volBeforeM3 + 1e-12)
+                throw new InvalidOperationException($"Flange on edge #{request.EdgeIndex} did not add solid material (volume remained {volAfterM3 * 1e9:F2} mm³).");
 
             ReferenceResolver.FitActiveView(doc);
             return new OperationResult(true, $"Added {request.LengthMm:F2} mm ({request.BendAngleDeg:F1}°) flange on edge #{request.EdgeIndex}.", ComInterop.TryGetName(flange, "Flange"));
         }, ct);
 
+    private static dynamic ResolveMatchingEdgeAfterModeSwitch(
+        dynamic edges, int edgeCount, int fallbackIndex, double[]? targetStart, double[]? targetEnd)
+    {
+        if (targetStart is not null && targetEnd is not null)
+        {
+            static bool PointsMatch(double[] a, double[] b) =>
+                Math.Abs(a[0] - b[0]) < 1e-4 && Math.Abs(a[1] - b[1]) < 1e-4 && Math.Abs(a[2] - b[2]) < 1e-4;
+
+            for (int i = 1; i <= edgeCount; i++)
+            {
+                try
+                {
+                    dynamic cand = edges.Item(i);
+                    Array sPt = new double[3], ePt = new double[3];
+                    cand.StartVertex.GetPointData(ref sPt);
+                    cand.EndVertex.GetPointData(ref ePt);
+                    double[] cs = [(double)sPt.GetValue(0)!, (double)sPt.GetValue(1)!, (double)sPt.GetValue(2)!];
+                    double[] ce = [(double)ePt.GetValue(0)!, (double)ePt.GetValue(1)!, (double)ePt.GetValue(2)!];
+                    if ((PointsMatch(cs, targetStart) && PointsMatch(ce, targetEnd)) ||
+                        (PointsMatch(cs, targetEnd) && PointsMatch(ce, targetStart)))
+                    {
+                        return cand;
+                    }
+                }
+                catch { }
+            }
+        }
+
+        if (fallbackIndex < 1 || fallbackIndex > edgeCount)
+            throw new ArgumentOutOfRangeException(nameof(fallbackIndex), $"Edge index {fallbackIndex} is out of range (1..{edgeCount}).");
+        return edges.Item(fallbackIndex);
+    }
+
     public Task<ExportResult> ExportFlatPatternDxfAsync(string outputPath, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "ExportFlatPatternDxf", SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(ExportFlatPatternDxfAsync));
             string full = Path.GetFullPath(outputPath);
             if (!full.EndsWith(".dxf", StringComparison.OrdinalIgnoreCase))
                 full = Path.ChangeExtension(full, ".dxf");
@@ -102,6 +259,7 @@ public sealed partial class SolidEdgeBackend
         _session.RunOnStaAsync<SheetMetalBendTableResult>(() =>
         {
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "GetSheetMetalBendTable", SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
             return ReadSheetMetalBendTable(doc);
         }, ct);
 
@@ -128,6 +286,7 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentOutOfRangeException(nameof(kFactor), "K-factor must be a finite number in the range (0, 1].");
 
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "SetSheetMetalGlobals", SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
             if (thicknessMm.HasValue)
                 doc.SetGlobalParameter(SeConstants.SeSheetMetalGlobalMaterialThickness, SeConstants.MmToM(thicknessMm.Value));
             if (bendRadiusMm.HasValue)
@@ -151,6 +310,8 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentOutOfRangeException(nameof(request), "Hem flange length must be a finite positive number.");
 
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "AddSheetMetalHem", SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(AddSheetMetalHemAsync));
             ReferenceResolver.EnsureOrderedMode(doc);
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             dynamic allEdges = model.Body.Edges(SeConstants.IgQueryAll);
@@ -208,6 +369,8 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentException("Jog bend line endpoints must be distinct.", nameof(request));
 
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "AddSheetMetalJog", SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(AddSheetMetalJogAsync));
             ReferenceResolver.EnsureOrderedMode(doc);
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, request.Plane, 0);
@@ -269,6 +432,9 @@ public sealed partial class SolidEdgeBackend
             }
 
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "AddContourFlange", SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            if ((int)doc.Models.Count > 0 && !IsPendingNewBody(doc))
+                throw new InvalidOperationException("A base sheet metal body already exists in the active document. Call cad_add_body first to create a second sheet metal body.");
             ReferenceResolver.EnsureOrderedMode(doc);
             dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, request.Plane, 0);
 
@@ -302,6 +468,7 @@ public sealed partial class SolidEdgeBackend
                 SeConstants.MmToM(request.BendRadiusMm));
 
             ReferenceResolver.ValidateBaseModel(model, "BaseContourFlange");
+            ClearPendingNewBody(doc);
             try { profile.Visible = false; } catch { }
             ReferenceResolver.FitActiveView(doc);
 
@@ -374,6 +541,8 @@ public sealed partial class SolidEdgeBackend
             ValidateClosedProfileShape(request.ShapeType, request.CenterXMm, request.CenterYMm, request.DiameterMm, request.WidthMm, request.DepthMm, request.PolygonPointsMm);
 
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "AddSheetMetalNormalCutout", SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(AddSheetMetalNormalCutoutAsync));
             ReferenceResolver.EnsureOrderedMode(doc);
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, request.Plane, request.PlaneOffsetMm);
@@ -438,6 +607,8 @@ public sealed partial class SolidEdgeBackend
             ValidateClosedProfileShape(request.ShapeType, request.CenterXMm, request.CenterYMm, request.DiameterMm, request.WidthMm, request.ProfileDepthMm, request.PolygonPointsMm);
 
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "AddSheetMetalDimple", SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(AddSheetMetalDimpleAsync));
             ReferenceResolver.EnsureOrderedMode(doc);
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, request.Plane, request.PlaneOffsetMm);
@@ -492,6 +663,8 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentOutOfRangeException(nameof(request), "PlaneOffsetMm must be finite.");
 
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "AddSheetMetalLouver", SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(AddSheetMetalLouverAsync));
             ReferenceResolver.EnsureOrderedMode(doc);
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
 
@@ -584,6 +757,8 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentException("referenceFaceIndex and bendFaceIndex cannot refer to the same face.", nameof(bendFaceIndex));
 
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "UnbendSheetMetal", SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(UnbendSheetMetalAsync));
             ReferenceResolver.EnsureOrderedMode(doc);
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             dynamic faces = model.Body.Faces(SeConstants.IgQueryAll);
@@ -668,6 +843,8 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentOutOfRangeException(nameof(unbentFaceIndex), "unbentFaceIndex must be a 1-based face index.");
 
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "RebendSheetMetal", SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(RebendSheetMetalAsync));
             ReferenceResolver.EnsureOrderedMode(doc);
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
 
@@ -688,51 +865,64 @@ public sealed partial class SolidEdgeBackend
                 int unbendCount = (int)model.Unbends.Count;
                 if (unbendCount == 0)
                     throw new InvalidOperationException("No Unbend features exist on the active sheet metal model to rebend.");
-                dynamic latestUnbend = model.Unbends.Item(unbendCount);
-                int ubFaceCount = (int)latestUnbend.Faces(SeConstants.IgQueryAll).Count;
                 Exception? lastEx = null;
-                for (int i = 1; i <= ubFaceCount; i++)
+                int totalCheckedFaces = 0;
+                for (int ubIdx = unbendCount; ubIdx >= 1 && feat is null; ubIdx--)
                 {
-                    dynamic currentUbFaces = latestUnbend.Faces(SeConstants.IgQueryAll);
-                    if (i > (int)currentUbFaces.Count)
-                        break;
-                    int iterBefore = (int)model.Rebends.Count;
-                    try
+                    dynamic unbendFeat = model.Unbends.Item(ubIdx);
+                    int ubFaceCount = (int)unbendFeat.Faces(SeConstants.IgQueryAll).Count;
+                    for (int i = 1; i <= ubFaceCount; i++)
                     {
-                        dynamic? candidate = model.Rebends.Add(currentUbFaces.Item(i));
-                        if ((int)model.Rebends.Count > iterBefore && candidate is not null)
+                        dynamic currentUbFaces = unbendFeat.Faces(SeConstants.IgQueryAll);
+                        if (i > (int)currentUbFaces.Count)
+                            break;
+                        totalCheckedFaces++;
+                        int iterBefore = (int)model.Rebends.Count;
+                        try
                         {
-                            try
+                            dynamic? candidate = model.Rebends.Add(currentUbFaces.Item(i));
+                            if ((int)model.Rebends.Count > iterBefore && candidate is not null)
                             {
-                                ReferenceResolver.ValidateFeatureStatus(candidate, "Rebend");
-                                feat = candidate;
-                                resolvedFaceIdx = i;
-                                break;
-                            }
-                            catch (Exception valEx)
-                            {
-                                lastEx = valEx;
-                                _logger.LogDebug(valEx, "Candidate Rebend on Unbend face #{Index} failed status check; deleting.", i);
-                                try { candidate.Delete(); } catch (Exception delEx) { _logger.LogWarning(delEx, "Could not delete failed Rebend candidate."); }
+                                try
+                                {
+                                    ReferenceResolver.ValidateFeatureStatus(candidate, "Rebend");
+                                    feat = candidate;
+                                    resolvedFaceIdx = i;
+                                    break;
+                                }
+                                catch (Exception valEx)
+                                {
+                                    lastEx = valEx;
+                                    _logger.LogDebug(valEx, "Candidate Rebend on Unbend #{Unbend} face #{Index} failed status check; deleting.", ubIdx, i);
+                                    try { candidate.Delete(); } catch (Exception delEx) { _logger.LogWarning(delEx, "Could not delete failed Rebend candidate."); }
+                                }
                             }
                         }
-                    }
-                    catch (Exception ex)
-                    {
-                        lastEx = ex;
-                        _logger.LogDebug(ex, "Unbend face #{Index} is not a rebendable bend zone.", i);
+                        catch (Exception ex)
+                        {
+                            lastEx = ex;
+                            _logger.LogDebug(ex, "Unbend #{Unbend} face #{Index} is not a rebendable bend zone.", ubIdx, i);
+                        }
                     }
                 }
 
                 if (feat is null && lastEx is not null)
-                    _logger.LogWarning(lastEx, "Auto-resolve Rebend exhausted {Count} Unbend faces.", ubFaceCount);
+                    _logger.LogWarning(lastEx, "Auto-resolve Rebend exhausted {Count} face(s) across {Unbends} Unbend feature(s).", totalCheckedFaces, unbendCount);
             }
 
             int afterCount = (int)model.Rebends.Count;
             if (feat is null || afterCount <= beforeCount)
                 throw new InvalidOperationException("Solid Edge could not rebend any unbent bend face (verify the face belongs to a prior Unbend feature).");
 
-            ReferenceResolver.ValidateFeatureStatus(feat, "Rebend");
+            try
+            {
+                ReferenceResolver.ValidateFeatureStatus(feat, "Rebend");
+            }
+            catch
+            {
+                try { feat.Delete(); } catch (Exception delEx) { _logger.LogWarning(delEx, "Could not delete failed Rebend feature."); }
+                throw;
+            }
             ReferenceResolver.FitActiveView(doc);
             string indexLabel = unbentFaceIndex.HasValue ? $"body face #{resolvedFaceIdx}" : $"unbend-feature face #{resolvedFaceIdx}";
             return new OperationResult(
@@ -779,6 +969,8 @@ public sealed partial class SolidEdgeBackend
             }
 
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "AddSheetMetalGusset", SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(AddSheetMetalGussetAsync));
             ReferenceResolver.EnsureOrderedMode(doc);
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             dynamic faces = model.Body.Faces(SeConstants.IgQueryAll);
@@ -861,7 +1053,15 @@ public sealed partial class SolidEdgeBackend
             if (feat is null)
                 throw new InvalidOperationException($"Solid Edge failed to create a sheet metal gusset on any cylindrical bend face (last checked #{resolvedFaceIdx}).");
 
-            ReferenceResolver.ValidateFeatureStatus(feat, "Gusset");
+            try
+            {
+                ReferenceResolver.ValidateFeatureStatus(feat, "Gusset");
+            }
+            catch
+            {
+                try { feat.Delete(); } catch (Exception delEx) { _logger.LogWarning(delEx, "Could not delete failed Gusset feature."); }
+                throw;
+            }
             ReferenceResolver.FitActiveView(doc);
             int afterCount = (int)model.Gussets.Count;
             return new OperationResult(
@@ -965,6 +1165,8 @@ public sealed partial class SolidEdgeBackend
             };
 
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "AddSheetMetalCloseCorner", SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(AddSheetMetalCloseCornerAsync));
             ReferenceResolver.EnsureOrderedMode(doc);
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             int beforeCount = (int)model.CloseCorners.Count;
@@ -1044,7 +1246,15 @@ public sealed partial class SolidEdgeBackend
             if (feat is null)
                 throw new InvalidOperationException("Solid Edge could not create a Close 2-Bend Corner feature (verify the sheet metal part has two adjacent flanges meeting at a corner).");
 
-            ReferenceResolver.ValidateFeatureStatus(feat, "CloseCorner");
+            try
+            {
+                ReferenceResolver.ValidateFeatureStatus(feat, "CloseCorner");
+            }
+            catch
+            {
+                try { feat.Delete(); } catch (Exception delEx) { _logger.LogWarning(delEx, "Could not delete failed CloseCorner feature."); }
+                throw;
+            }
             ReferenceResolver.FitActiveView(doc);
             int afterCount = (int)model.CloseCorners.Count;
             return new OperationResult(
@@ -1083,6 +1293,8 @@ public sealed partial class SolidEdgeBackend
             }
 
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "AddSheetMetalEtch", SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(AddSheetMetalEtchAsync));
             ReferenceResolver.EnsureOrderedMode(doc);
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, request.Plane, request.PlaneOffsetMm);

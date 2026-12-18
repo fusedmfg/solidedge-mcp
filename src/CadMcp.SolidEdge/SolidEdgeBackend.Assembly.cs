@@ -14,7 +14,7 @@ public sealed partial class SolidEdgeBackend
             dynamic doc = string.IsNullOrWhiteSpace(templatePath)
                 ? app.Documents.Add(SeConstants.ProgIdAssemblyDocument)
                 : app.Documents.Add(SeConstants.ProgIdAssemblyDocument, templatePath);
-            _pendingNewBody = false;
+            ClearPendingNewBody(doc);
             return DescribeDocument(doc);
         }, ct);
 
@@ -28,6 +28,7 @@ public sealed partial class SolidEdgeBackend
                 throw new FileNotFoundException($"Part/sub-assembly file not found: {full}", full);
 
             dynamic assy = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(assy, "AddAssemblyOccurrence", SeConstants.IgAssemblyDocument, SeConstants.IgSyncAssemblyDocument);
             int beforeCount = (int)assy.Occurrences.Count;
             dynamic? occ = assy.Occurrences.AddByFilename(full);
             int idx = (int)assy.Occurrences.Count;
@@ -35,7 +36,16 @@ public sealed partial class SolidEdgeBackend
                 throw new InvalidOperationException($"Solid Edge failed to add occurrence '{Path.GetFileName(full)}' (Occurrences.Count remained {idx}).");
 
             if (Math.Abs(xMm) > 1e-6 || Math.Abs(yMm) > 1e-6 || Math.Abs(zMm) > 1e-6)
+            {
                 occ.PutOrigin(SeConstants.MmToM(xMm), SeConstants.MmToM(yMm), SeConstants.MmToM(zMm));
+                double ax = 0, ay = 0, az = 0;
+                occ.GetOrigin(ref ax, ref ay, ref az);
+                double actualX = SeConstants.MToMm(ax), actualY = SeConstants.MToMm(ay), actualZ = SeConstants.MToMm(az);
+                if (Math.Abs(actualX - xMm) > 0.05 || Math.Abs(actualY - yMm) > 0.05 || Math.Abs(actualZ - zMm) > 0.05)
+                    throw new InvalidOperationException($"PutOrigin on newly added occurrence '{Path.GetFileName(full)}' did not persist ({xMm:F2}, {yMm:F2}, {zMm:F2}) mm (read back ({actualX:F2}, {actualY:F2}, {actualZ:F2}) mm).");
+                return new AssemblyOccurrenceInfo(idx, ComInterop.TryGetName(occ, $"Occurrence_{idx}"), full,
+                    new Point3D(Math.Round(actualX, 4), Math.Round(actualY, 4), Math.Round(actualZ, 4)));
+            }
 
             return new AssemblyOccurrenceInfo(idx, ComInterop.TryGetName(occ, $"Occurrence_{idx}"), full, new Point3D(xMm, yMm, zMm));
         }, ct);
@@ -44,6 +54,7 @@ public sealed partial class SolidEdgeBackend
         _session.RunOnStaAsync<IReadOnlyList<AssemblyOccurrenceInfo>>(() =>
         {
             dynamic assy = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(assy, "ListAssemblyOccurrences", SeConstants.IgAssemblyDocument, SeConstants.IgSyncAssemblyDocument);
             int count = (int)assy.Occurrences.Count;
             var list = new List<AssemblyOccurrenceInfo>(count);
 
@@ -52,7 +63,7 @@ public sealed partial class SolidEdgeBackend
                 dynamic occ = assy.Occurrences.Item(i);
                 string name = ComInterop.TryGetName(occ, $"Occurrence_{i}");
                 string path = "";
-                try { path = (string)occ.OccurrenceFileName; }
+                try { path = ComInterop.SanitizeBstr((object?)occ.OccurrenceFileName); }
                 catch (Exception ex) { _logger.LogWarning(ex, "Could not read OccurrenceFileName for occurrence '{Name}'.", name); }
                 double ox = 0, oy = 0, oz = 0;
                 try { occ.GetOrigin(ref ox, ref oy, ref oz); }
@@ -73,6 +84,7 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentException($"Unsupported assembly mate type '{request.MateType}'. Expected 'Planar'.", nameof(request));
 
             dynamic assy = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(assy, "AddAssemblyMate", SeConstants.IgAssemblyDocument, SeConstants.IgSyncAssemblyDocument);
             dynamic occ1 = ReferenceResolver.FindOccurrence(assy, request.Occurrence1Name);
             dynamic occ2 = ReferenceResolver.FindOccurrence(assy, request.Occurrence2Name);
 
@@ -118,6 +130,7 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentException("Set1VsSet2 comparison requires non-empty set2Occurrences.", nameof(set2Occurrences));
 
             dynamic assy = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(assy, "CheckInterference", SeConstants.IgAssemblyDocument, SeConstants.IgSyncAssemblyDocument);
             int totalOccs = (int)assy.Occurrences.Count;
             if (totalOccs == 0)
                 throw new InvalidOperationException("Assembly contains no occurrences to check for interference.");
@@ -213,6 +226,7 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentException("Occurrence name cannot be null or empty.", nameof(occurrenceName));
 
             dynamic assy = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(assy, "GetOccurrenceTransform", SeConstants.IgAssemblyDocument, SeConstants.IgSyncAssemblyDocument);
             dynamic occ = ReferenceResolver.FindOccurrence(assy, occurrenceName);
             return ReadOccurrenceTransform(occ, occurrenceName);
         }, ct);
@@ -231,13 +245,23 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentException("Occurrence transform coordinates and angles must be finite numbers.");
 
             dynamic assy = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(assy, "SetOccurrenceTransform", SeConstants.IgAssemblyDocument, SeConstants.IgSyncAssemblyDocument);
             dynamic occ = ReferenceResolver.FindOccurrence(assy, occurrenceName);
             occ.PutTransform(
                 SeConstants.MmToM(xMm), SeConstants.MmToM(yMm), SeConstants.MmToM(zMm),
                 SeConstants.DegToRad(rotXDeg), SeConstants.DegToRad(rotYDeg), SeConstants.DegToRad(rotZDeg));
 
+            var actual = ReadOccurrenceTransform(occ, occurrenceName);
+            if (Math.Abs(actual.OriginMm.X - xMm) > 0.05 ||
+                Math.Abs(actual.OriginMm.Y - yMm) > 0.05 ||
+                Math.Abs(actual.OriginMm.Z - zMm) > 0.05)
+            {
+                throw new InvalidOperationException(
+                    $"SetOccurrenceTransform on '{occurrenceName}' did not move origin to ({xMm:F2}, {yMm:F2}, {zMm:F2}) mm (read back ({actual.OriginMm.X:F2}, {actual.OriginMm.Y:F2}, {actual.OriginMm.Z:F2}) mm; occurrence may be constrained by assembly mates or grounded).");
+            }
+
             ReferenceResolver.FitActiveView(assy);
-            return ReadOccurrenceTransform(occ, occurrenceName);
+            return actual;
         }, ct);
 
     public Task<OperationResult> UpdateOccurrenceAsync(
@@ -254,6 +278,7 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentException("Specify at least one of visible, includeInBom, or delete=true.");
 
             dynamic assy = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(assy, "UpdateOccurrence", SeConstants.IgAssemblyDocument, SeConstants.IgSyncAssemblyDocument);
             dynamic occ = ReferenceResolver.FindOccurrence(assy, occurrenceName);
             string resolvedName = ComInterop.TryGetName(occ, occurrenceName);
 
@@ -290,6 +315,7 @@ public sealed partial class SolidEdgeBackend
         _session.RunOnStaAsync<AssemblyBomResult>(() =>
         {
             dynamic assy = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(assy, "ExtractAssemblyBom", SeConstants.IgAssemblyDocument, SeConstants.IgSyncAssemblyDocument);
             string assyName = ComInterop.TryGetName(assy, "Assembly");
             var aggregated = new Dictionary<(int Level, string Key), (string PartName, string FilePath, int Qty, bool IsSub, string? DocNum, string? Title)>();
             var order = new List<(int Level, string Key)>();
@@ -429,6 +455,7 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentOutOfRangeException(nameof(request), "Face2Index must be 0 (auto-detect cylindrical face) or a 1-based face index.");
 
             dynamic assy = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(assy, "AddAxialMate", SeConstants.IgAssemblyDocument, SeConstants.IgSyncAssemblyDocument);
             dynamic occ1 = ReferenceResolver.FindOccurrence(assy, request.Occurrence1Name);
             dynamic occ2 = ReferenceResolver.FindOccurrence(assy, request.Occurrence2Name);
 
@@ -496,8 +523,9 @@ public sealed partial class SolidEdgeBackend
             }
 
             dynamic assy = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(assy, "PatternOccurrence", SeConstants.IgAssemblyDocument, SeConstants.IgSyncAssemblyDocument);
             dynamic srcOcc = ReferenceResolver.FindOccurrence(assy, request.SourceOccurrenceName);
-            string filePath = (string)srcOcc.OccurrenceFileName;
+            string filePath = ComInterop.SanitizeBstr((object?)srcOcc.OccurrenceFileName);
             if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
                 throw new FileNotFoundException($"Source occurrence file not found on disk: '{filePath}'.", filePath);
 
@@ -576,6 +604,7 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentOutOfRangeException(nameof(spreadDistanceMm), "Spread distance must be a finite positive number.");
 
             dynamic assy = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(assy, "AutoExplodeAssembly", SeConstants.IgAssemblyDocument, SeConstants.IgSyncAssemblyDocument);
             int occCount = (int)assy.Occurrences.Count;
             if (occCount < 2)
                 throw new InvalidOperationException("AutoExplode requires at least 2 occurrences in the active assembly.");
@@ -618,6 +647,8 @@ public sealed partial class SolidEdgeBackend
                     movedCount++;
             }
 
+            // Solid Edge AutoExplode updates the ERA/Explode display state and returns a success status string
+            // even when design-mode Occurrence.GetTransform coordinates are unchanged.
             bool reportedSuccess = statusMsg.Contains("success", StringComparison.OrdinalIgnoreCase);
             if (!string.IsNullOrEmpty(statusMsg) && !reportedSuccess)
                 throw new InvalidOperationException($"Solid Edge AutoExplode reported error: '{statusMsg}'.");
@@ -645,6 +676,7 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentException($"Configuration name is required when action is {action}.", nameof(name));
 
             dynamic assy = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(assy, "ManageAssemblyConfiguration", SeConstants.IgAssemblyDocument, SeConstants.IgSyncAssemblyDocument);
             string trimmedName = name?.Trim() ?? "";
             string msg;
 
@@ -695,6 +727,7 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentException("Occurrence name cannot be empty.", nameof(occurrenceName));
 
             dynamic assy = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(assy, "SetOccurrenceGrounded", SeConstants.IgAssemblyDocument, SeConstants.IgSyncAssemblyDocument);
             dynamic occ = ReferenceResolver.FindOccurrence(assy, occurrenceName);
             int removed = RemoveGroundRelations(occ, _logger);
 

@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using CadMcp.Core.Models;
 using CadMcp.SolidEdge.Interop;
 using CadMcp.SolidEdge.Resolution;
+using Microsoft.Extensions.Logging;
 
 namespace CadMcp.SolidEdge;
 
@@ -19,9 +20,9 @@ public sealed partial class SolidEdgeBackend
             ValidatePositiveFinite(shortEdgeToleranceMm, nameof(shortEdgeToleranceMm));
             ValidatePositiveFinite(smallFaceRadiusMm, nameof(smallFaceRadiusMm));
             ValidatePositiveFinite(spikeWidthMm, nameof(spikeWidthMm));
-            EnsureNoPendingNewBody(nameof(CheckBodyGeometryAsync));
-
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "CheckBodyGeometry", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(CheckBodyGeometryAsync));
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             dynamic body = model.Body;
 
@@ -71,9 +72,9 @@ public sealed partial class SolidEdgeBackend
         {
             if (!heal && !optimize)
                 throw new ArgumentException("At least one of 'heal' or 'optimize' must be true.");
-            EnsureNoPendingNewBody(nameof(HealAndOptimizeBodyAsync));
-
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "HealAndOptimizeBody", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(HealAndOptimizeBodyAsync));
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             model.HealAndOptimizeBody(heal, optimize);
 
@@ -82,7 +83,8 @@ public sealed partial class SolidEdgeBackend
 
             bool valid = (bool)model.Body.Valid;
             bool isOptimized = false;
-            try { isOptimized = (bool)model.IsBodyOptimized; } catch { }
+            try { isOptimized = (bool)model.IsBodyOptimized; }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not read Model.IsBodyOptimized after HealAndOptimizeBody."); }
 
             if (heal && !valid)
                 throw new InvalidOperationException("Body remains invalid (Body.Valid == false) after HealAndOptimizeBody.");

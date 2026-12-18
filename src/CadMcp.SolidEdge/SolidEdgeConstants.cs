@@ -12,6 +12,15 @@ internal static class SeConstants
     public const string ProgIdSheetMetalDocument = "SolidEdge.SheetMetalDocument";
     public const string ProgIdDraftDocument = "SolidEdge.DraftDocument";
 
+    // DocumentTypeConstants (verified from interop.SolidEdgeConstantLib.dll)
+    public const int IgPartDocument = 1;
+    public const int IgDraftDocument = 2;
+    public const int IgAssemblyDocument = 3;
+    public const int IgSheetMetalDocument = 4;
+    public const int IgSyncPartDocument = 8;
+    public const int IgSyncSheetMetalDocument = 9;
+    public const int IgSyncAssemblyDocument = 10;
+
     // ModelingModeConstants
     public const int SeModelingModeSynchronous = 1;
     public const int SeModelingModeOrdered = 2;

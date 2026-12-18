@@ -18,7 +18,7 @@ public sealed partial class SolidEdgeBackend : ICadBackend
 {
     private readonly SolidEdgeSession _session;
     private readonly ILogger<SolidEdgeBackend> _logger;
-    private bool _pendingNewBody;
+    private readonly HashSet<string> _pendingNewBodyDocs = new(StringComparer.OrdinalIgnoreCase);
 
     public SolidEdgeBackend(SolidEdgeSession? session = null, ILogger<SolidEdgeBackend>? logger = null)
     {
@@ -67,7 +67,7 @@ public sealed partial class SolidEdgeBackend : ICadBackend
                 : app.Documents.Add(SeConstants.ProgIdPartDocument, templatePath);
 
             ReferenceResolver.EnsureOrderedMode(doc);
-            _pendingNewBody = false;
+            ClearPendingNewBody(doc);
             return DescribeDocument(doc);
         }, ct);
 
@@ -79,7 +79,7 @@ public sealed partial class SolidEdgeBackend : ICadBackend
 
             dynamic app = _session.GetApplicationOnSta();
             dynamic doc = app.Documents.Open(Path.GetFullPath(filePath));
-            _pendingNewBody = false;
+            ClearPendingNewBody(doc);
             return DescribeDocument(doc);
         }, ct);
 
@@ -89,18 +89,26 @@ public sealed partial class SolidEdgeBackend : ICadBackend
             dynamic doc = GetActiveDoc();
             if (!string.IsNullOrWhiteSpace(filePath))
             {
+                bool wasPending = IsPendingNewBody(doc);
+                string oldKey = GetDocumentIdentityKey(doc);
                 string full = Path.GetFullPath(filePath);
                 Directory.CreateDirectory(Path.GetDirectoryName(full)!);
                 string currentFull = "";
-                try { currentFull = (string)doc.FullName; } catch { }
+                try { currentFull = ComInterop.SanitizeBstr((object?)doc.FullName); }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not read doc.FullName before SaveAs."); }
                 if (File.Exists(full) && !string.Equals(currentFull, full, StringComparison.OrdinalIgnoreCase))
                     File.Delete(full);
                 doc.SaveAs(full);
                 long savedBytes = ReferenceResolver.EnsureNonEmptyFile(full, "SaveDocument");
+                if (wasPending)
+                {
+                    _pendingNewBodyDocs.Remove(oldKey);
+                    MarkPendingNewBody(doc);
+                }
                 return new OperationResult(true, $"Saved document to '{full}' ({savedBytes} bytes).");
             }
             doc.Save();
-            return new OperationResult(true, $"Saved active document '{(string)doc.Name}'.");
+            return new OperationResult(true, $"Saved active document '{ComInterop.TryGetName(doc, "Untitled")}'.");
         }, ct);
 
     public Task<OperationResult> CloseDocumentAsync(bool saveChanges = false, CancellationToken ct = default) =>
@@ -108,8 +116,8 @@ public sealed partial class SolidEdgeBackend : ICadBackend
         {
             dynamic doc = GetActiveDoc();
             string name = ComInterop.TryGetName(doc, "Untitled");
+            ClearPendingNewBody(doc);
             doc.Close(saveChanges);
-            _pendingNewBody = false;
             return new OperationResult(true, $"Closed document '{name}' (saveChanges={saveChanges}).");
         }, ct);
 
@@ -130,10 +138,30 @@ public sealed partial class SolidEdgeBackend : ICadBackend
 
     private dynamic GetActiveDoc() => ReferenceResolver.GetActiveDocument(_session.GetApplicationOnSta());
 
-    private void EnsureNoPendingNewBody(string operation)
+    private static string GetDocumentIdentityKey(dynamic doc)
     {
-        if (_pendingNewBody)
-            throw new InvalidOperationException($"Cannot run {operation} while a newly added body is pending its first base feature. Create a base feature (extrude/revolve/loft/sweep) or call cad_activate_body first.");
+        try
+        {
+            string full = ComInterop.SanitizeBstr((object?)doc.FullName);
+            if (!string.IsNullOrEmpty(full))
+                return full;
+        }
+        catch { }
+
+        string name = ComInterop.TryGetName(doc, "");
+        return string.IsNullOrEmpty(name) ? "<active>" : name;
+    }
+
+    private bool IsPendingNewBody(dynamic doc) => _pendingNewBodyDocs.Contains(GetDocumentIdentityKey(doc));
+
+    private void MarkPendingNewBody(dynamic doc) => _pendingNewBodyDocs.Add(GetDocumentIdentityKey(doc));
+
+    private void ClearPendingNewBody(dynamic doc) => _pendingNewBodyDocs.Remove(GetDocumentIdentityKey(doc));
+
+    private void EnsureNoPendingNewBody(dynamic doc, string operation)
+    {
+        if (IsPendingNewBody(doc))
+            throw new InvalidOperationException($"Cannot run {operation} while a newly added body is pending its first base feature. Create a base feature (extrude/revolve/loft/sweep/thicken) or call cad_activate_body first.");
     }
 
     private string ExtrudeProfileInternal(
@@ -151,7 +179,7 @@ public sealed partial class SolidEdgeBackend : ICadBackend
         };
         double depthM = SeConstants.MmToM(depthMm);
 
-        if ((int)doc.Models.Count == 0 || _pendingNewBody)
+        if ((int)doc.Models.Count == 0 || IsPendingNewBody(doc))
         {
             if (isCutout)
                 throw new InvalidOperationException("Cannot create an extruded cutout on an empty part or pending new body.");
@@ -159,7 +187,7 @@ public sealed partial class SolidEdgeBackend : ICadBackend
             dynamic model = ComInterop.InvokeByRef((object)doc.Models, "AddFiniteExtrudedProtrusion", [1], _logger,
                 1, profiles, planeSide, depthM)!;
             ReferenceResolver.ValidateBaseModel(model, "BaseProtrusion");
-            _pendingNewBody = false;
+            ClearPendingNewBody(doc);
             return ComInterop.TryGetName(model, "BaseProtrusion");
         }
         else
@@ -180,15 +208,15 @@ public sealed partial class SolidEdgeBackend : ICadBackend
         int docCount = 0;
         string? activeName = null;
         string? activePath = null;
-        try { version = (string)app.Version; } catch { }
+        try { version = ComInterop.SanitizeBstr((object?)app.Version); } catch { }
         try { docCount = (int)app.Documents.Count; } catch { }
         if (docCount > 0)
         {
             try
             {
                 dynamic ad = app.ActiveDocument;
-                activeName = (string)ad.Name;
-                activePath = (string)ad.FullName;
+                activeName = ComInterop.TryGetName(ad, "");
+                activePath = ComInterop.SanitizeBstr((object?)ad.FullName);
             }
             catch { }
         }
@@ -212,7 +240,7 @@ public sealed partial class SolidEdgeBackend : ICadBackend
         string docType = "Part";
         int featCount = 0;
         int varCount = 0;
-        try { fullPath = (string)doc.FullName; } catch { }
+        try { fullPath = ComInterop.SanitizeBstr((object?)doc.FullName); } catch { }
         try { docType = doc.Type.ToString(); } catch { }
         try
         {

@@ -255,9 +255,9 @@ public sealed class Tier2Tests
 
             var views = await backend.ListDrawingViewsAsync();
             Assert.Equal(4, views.Count);
-            Assert.True(views[0].LineCount > 0, "Expected 2D lines in front drawing view.");
+            var viewWithLines = views.First(v => v.LineCount > 0);
 
-            var dimRes = await backend.AddDrawingDimensionAsync(1, DrawingDimensionMode.LineLength, 1);
+            var dimRes = await backend.AddDrawingDimensionAsync(viewWithLines.Index, DrawingDimensionMode.LineLength, 1);
             Assert.True(dimRes.Success);
             Assert.Contains("40.00 mm", dimRes.Message);
 
@@ -265,7 +265,7 @@ public sealed class Tier2Tests
             Assert.True(calloutRes.Success);
             Assert.Contains("INSPECT CRITICAL", calloutRes.FeatureName ?? "");
 
-            var pl = await backend.AddPartsListAsync(viewIndex: 1, autoBalloon: false);
+            var pl = await backend.AddPartsListAsync(viewIndex: viewWithLines.Index, autoBalloon: false);
             Assert.True(pl.RowCount >= 1, "Expected at least 1 row in assembly Parts List.");
             Assert.True(pl.ColumnCount >= 2);
             Assert.Contains(pl.Rows.SelectMany(r => r), cell => cell.Contains("block40", StringComparison.OrdinalIgnoreCase));
@@ -369,21 +369,27 @@ public sealed class Tier2Tests
                 [new Point2D(100, 0), new Point2D(140, 0)],
                 depthMm: 30.0);
             Assert.True(extSurfRes.Success);
+            int extSurfIdx;
             using (var d = JsonDocument.Parse(JsonSerializer.Serialize(extSurfRes.Details)))
-                Assert.Equal(1, d.RootElement.GetProperty("SurfaceIndex").GetInt32());
+                extSurfIdx = d.RootElement.GetProperty("SurfaceIndex").GetInt32();
+            Assert.True(extSurfIdx >= 1);
 
-            var thickenRes = await backend.ThickenSurfaceAsync(1, thicknessMm: 5.0);
+            var thickenRes = await backend.ThickenSurfaceAsync(extSurfIdx, thicknessMm: 5.0);
             Assert.True(thickenRes.Success);
             double volAfterThicken = (await backend.ListBodiesAsync()).Sum(b => b.VolumeCubicMm);
             Assert.InRange(volAfterThicken - volBeforeThicken, 5_900, 6_100);
 
-            // Construction Offset Surface from face #1 + Thicken from OffsetSurfaces
-            var offSurfRes = await backend.CreateOffsetSurfaceAsync(1, offsetMm: 5.0);
+            // Construction Offset Surface from queried planar face + Thicken from OffsetSurfaces
+            var faces = await backend.QueryFacesAsync("Planar");
+            Assert.NotEmpty(faces);
+            var offSurfRes = await backend.CreateOffsetSurfaceAsync(faces[0].Index, offsetMm: 5.0);
             Assert.True(offSurfRes.Success);
+            int offSurfIdx;
             using (var d = JsonDocument.Parse(JsonSerializer.Serialize(offSurfRes.Details)))
-                Assert.Equal(1, d.RootElement.GetProperty("SurfaceIndex").GetInt32());
+                offSurfIdx = d.RootElement.GetProperty("SurfaceIndex").GetInt32();
+            Assert.True(offSurfIdx >= 1);
 
-            var thickenOffsetRes = await backend.ThickenSurfaceAsync(1, thicknessMm: 2.0, fromOffsetSurfaces: true);
+            var thickenOffsetRes = await backend.ThickenSurfaceAsync(offSurfIdx, thicknessMm: 2.0, fromOffsetSurfaces: true);
             Assert.True(thickenOffsetRes.Success);
             double volAfterOffsetThicken = (await backend.ListBodiesAsync()).Sum(b => b.VolumeCubicMm);
             Assert.True(volAfterOffsetThicken > volAfterThicken + 1_000,

@@ -252,15 +252,12 @@ public sealed class Tier4Tests
             Assert.True(areaBefore > 0, $"Expected positive construction surface area before trim, got {areaBefore}.");
             Assert.True(areaAfter > 0 && areaAfter < areaBefore * 0.75, $"Expected trimmed surface area to drop from ~{areaBefore:F1} mm² to ~half, got {areaAfter:F1} mm².");
 
-            // 5. Create a small base solid so model.Thickens exists, then thicken LoftedSurface and verify volume delta
-            var baseBox = await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(10, 10, 10, CenterXMm: -100, CenterYMm: 0));
-            Assert.True(baseBox.Success, baseBox.Message);
-            double volBefore = (await backend.GetMassPropertiesAsync()).VolumeCubicMm;
-
-            var thickenRes = await backend.ThickenSurfaceAsync(1, 2.0, ExtrudeDirection.Positive, surfaceCollection: "Lofted");
+            // 5. Surface-first ThickenSurface on LoftedSurface (Models.Count == 0 — no dummy base solid!)
+            var loftSurfInfo = allSurfs.First(s => s.Collection == "LoftedSurfaces");
+            var thickenRes = await backend.ThickenSurfaceAsync(loftSurfInfo.Index, 2.0, ExtrudeDirection.Positive, surfaceCollection: "Lofted");
             Assert.True(thickenRes.Success, thickenRes.Message);
             var mass = await backend.GetMassPropertiesAsync();
-            Assert.True(mass.VolumeCubicMm > volBefore + 1000.0, $"Expected thickened loft surface volume delta > 1000 mm³, got {mass.VolumeCubicMm - volBefore}.");
+            Assert.True(mass.VolumeCubicMm > 1000.0, $"Expected surface-first thickened loft volume > 1000 mm³, got {mass.VolumeCubicMm}.");
         }
         finally
         {
@@ -297,11 +294,23 @@ public sealed class Tier4Tests
             var fl2 = await backend.AddSheetMetalFlangeAsync(new SheetMetalFlangeRequest(edgeY.Index, 25.0, 90.0));
             Assert.True(fl2.Success, fl2.Message);
 
-            // 1. Etch path on TopXY
+            // 1. Etch path on TopXY (switches doc to Ordered mode)
             var etchRes = await backend.AddSheetMetalEtchAsync(new SheetMetalEtchRequest(
                 [new Point2D(-20, 0), new Point2D(20, 0)]));
             Assert.True(etchRes.Success, etchRes.Message);
             Assert.Equal(1, (int)etchRes.Details!.GetType().GetProperty("EtchCount")!.GetValue(etchRes.Details)!);
+
+            // 1b. Verify AddSheetMetalFlangeAsync works AFTER Ordered mode was activated (Critical #2 regression check)
+            double volBeforeFlange3 = (await backend.GetMassPropertiesAsync()).VolumeCubicMm;
+            var edgesAfterEtch = await backend.QueryEdgesAsync("Line");
+            var edgeNegX = edgesAfterEtch.First(e =>
+                Math.Abs(e.StartMm.X - (-50.0)) < 0.2 && Math.Abs(e.EndMm.X - (-50.0)) < 0.2 &&
+                e.ApproxLengthMm > 70.0 && Math.Abs(e.StartMm.Z - 1.5) < 0.2);
+            var fl3 = await backend.AddSheetMetalFlangeAsync(new SheetMetalFlangeRequest(edgeNegX.Index, 20.0, 90.0));
+            Assert.True(fl3.Success, fl3.Message);
+            double volAfterFlange3 = (await backend.GetMassPropertiesAsync()).VolumeCubicMm;
+            Assert.True(volAfterFlange3 > volBeforeFlange3 + 1000.0,
+                $"Expected flange added after Ordered Etch to increase volume ({volBeforeFlange3:F1} -> {volAfterFlange3:F1} mm³).");
 
             // 2. Gusset across first cylindrical bend
             var gussetRes = await backend.AddSheetMetalGussetAsync(new SheetMetalGussetRequest(
@@ -360,10 +369,11 @@ public sealed class Tier4Tests
 
             var viewsBefore = await backend.ListDrawingViewsAsync();
             Assert.True(viewsBefore.Count >= 1);
+            var sourceView = viewsBefore[0];
 
-            // 1. Auxiliary view folded from view #1
+            // 1. Auxiliary view folded from queried source view
             var auxRes = await backend.AddAuxiliaryViewAsync(new AuxiliaryViewRequest(
-                SourceViewIndex: 1,
+                SourceViewIndex: sourceView.Index,
                 FoldStartXMm: 90, FoldStartYMm: 90,
                 FoldEndXMm: 150, FoldEndYMm: 150,
                 TargetXMm: 220, TargetYMm: 90));

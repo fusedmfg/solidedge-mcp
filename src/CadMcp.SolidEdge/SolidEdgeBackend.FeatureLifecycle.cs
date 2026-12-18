@@ -11,9 +11,9 @@ public sealed partial class SolidEdgeBackend
         {
             if (string.IsNullOrWhiteSpace(featureName))
                 throw new ArgumentException("Feature name cannot be empty.", nameof(featureName));
-            EnsureNoPendingNewBody(nameof(SetFeatureSuppressedAsync));
-
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "SetFeatureSuppressed", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(SetFeatureSuppressedAsync));
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: false);
             dynamic feature = ReferenceResolver.ResolveFeatureByName(model, featureName);
             string resolvedName = ComInterop.TryGetName(feature, featureName);
@@ -40,10 +40,10 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentException("Feature name cannot be empty.", nameof(featureName));
             if (string.IsNullOrWhiteSpace(newName))
                 throw new ArgumentException("New feature name cannot be empty.", nameof(newName));
-            EnsureNoPendingNewBody(nameof(RenameFeatureAsync));
-
             string trimmedNew = newName.Trim();
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "RenameFeature", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(RenameFeatureAsync));
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: false);
             dynamic feature = ReferenceResolver.ResolveFeatureByName(model, featureName);
             string oldName = ComInterop.TryGetName(feature, featureName);
@@ -70,9 +70,9 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentException("Feature name cannot be empty.", nameof(featureName));
             if (string.IsNullOrWhiteSpace(targetFeatureName))
                 throw new ArgumentException("Target feature name cannot be empty.", nameof(targetFeatureName));
-            EnsureNoPendingNewBody(nameof(ReorderFeatureAsync));
-
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "ReorderFeature", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(ReorderFeatureAsync));
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: false);
             dynamic feature = ReferenceResolver.ResolveFeatureByName(model, featureName);
             dynamic targetFeature = ReferenceResolver.ResolveFeatureByName(model, targetFeatureName);
@@ -106,9 +106,9 @@ public sealed partial class SolidEdgeBackend
         {
             if (string.IsNullOrWhiteSpace(featureName))
                 throw new ArgumentException("Feature name cannot be empty.", nameof(featureName));
-            EnsureNoPendingNewBody(nameof(DeleteFeatureAsync));
-
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "DeleteFeature", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(DeleteFeatureAsync));
             int beforeModelCount = (int)doc.Models.Count;
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: false);
             dynamic feature = ReferenceResolver.ResolveFeatureByName(model, featureName);
@@ -120,7 +120,7 @@ public sealed partial class SolidEdgeBackend
             int afterModelCount = (int)doc.Models.Count;
             if (afterModelCount < beforeModelCount)
             {
-                _pendingNewBody = false;
+                ClearPendingNewBody(doc);
                 ReferenceResolver.FitActiveView(doc);
                 return new OperationResult(
                     true,

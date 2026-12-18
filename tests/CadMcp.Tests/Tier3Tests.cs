@@ -288,12 +288,15 @@ public sealed class Tier3Tests
             double volBefore = (await backend.GetMassPropertiesAsync()).VolumeCubicMm;
             Assert.True(volBefore > 5000);
 
-            var copyRes = await backend.CreateCopySurfaceAsync(1);
+            var boxFaces = await backend.QueryFacesAsync("Planar");
+            Assert.NotEmpty(boxFaces);
+            var copyRes = await backend.CreateCopySurfaceAsync(boxFaces[0].Index);
             Assert.True(copyRes.Success);
             var surfsAfterCopy = await backend.ListConstructionSurfacesAsync();
             Assert.Contains(surfsAfterCopy, s => s.Collection == "OffsetSurfaces" && s.FaceCount >= 1);
+            var revSurfInfo = surfsAfterCopy.First(s => s.Collection == "RevolvedSurfaces");
 
-            var thickRev = await backend.ThickenSurfaceAsync(1, 2.0, ExtrudeDirection.Positive, surfaceCollection: "Revolved");
+            var thickRev = await backend.ThickenSurfaceAsync(revSurfInfo.Index, 2.0, ExtrudeDirection.Positive, surfaceCollection: "Revolved");
             Assert.True(thickRev.Success);
             double volAfterThicken = (await backend.GetMassPropertiesAsync()).VolumeCubicMm;
             Assert.True(volAfterThicken > volBefore, $"Expected thickening revolved surface to increase solid volume ({volBefore} -> {volAfterThicken}).");

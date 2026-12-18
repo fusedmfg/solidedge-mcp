@@ -29,6 +29,7 @@ public sealed partial class SolidEdgeBackend
         _session.RunOnStaAsync(() =>
         {
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "ExtrudeCylinder", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
             ReferenceResolver.EnsureOrderedMode(doc);
             dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, request.Plane, request.PlaneOffsetMm);
 
@@ -58,6 +59,7 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentException("ExtrudePolygonAsync requires a closed polygon (Closed=true).", nameof(sketch));
 
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "ExtrudePolygon", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
             ReferenceResolver.EnsureOrderedMode(doc);
             dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, sketch.Plane, sketch.PlaneOffsetMm);
 
@@ -79,6 +81,7 @@ public sealed partial class SolidEdgeBackend
         _session.RunOnStaAsync(() =>
         {
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "RevolveProfile", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
             ReferenceResolver.EnsureOrderedMode(doc);
             dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, request.EffectivePlane, 0);
 
@@ -89,7 +92,7 @@ public sealed partial class SolidEdgeBackend
 
             double angleRad = SeConstants.DegToRad(request.AngleDegrees);
             string featName;
-            if ((int)doc.Models.Count == 0 || _pendingNewBody)
+            if ((int)doc.Models.Count == 0 || IsPendingNewBody(doc))
             {
                 if (request.IsCutout)
                     throw new InvalidOperationException("Cannot create a revolved cutout on an empty part or pending new body.");
@@ -97,7 +100,7 @@ public sealed partial class SolidEdgeBackend
                 dynamic model = ComInterop.InvokeByRef((object)doc.Models, "AddFiniteRevolvedProtrusion", [1], _logger,
                     1, profiles, (object)built.RefAxis!, SeConstants.IgRight, angleRad)!;
                 ReferenceResolver.ValidateBaseModel(model, "RevolvedProtrusion");
-                _pendingNewBody = false;
+                ClearPendingNewBody(doc);
                 featName = ComInterop.TryGetName(model, "RevolvedProtrusion1");
             }
             else
@@ -118,7 +121,17 @@ public sealed partial class SolidEdgeBackend
     public Task<OperationResult> CreateHoleAsync(HoleRequest request, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
+            int holeSide = request.Direction switch
+            {
+                ExtrudeDirection.Positive => SeConstants.IgRight,
+                ExtrudeDirection.Negative => SeConstants.IgLeft,
+                _ => throw new ArgumentException("Hole direction must be 'Positive' or 'Negative' (Solid Edge holes do not support Symmetric extent).", nameof(request))
+            };
+
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "CreateHole", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(CreateHoleAsync));
+            ReferenceResolver.EnsureOrderedMode(doc);
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, request.Plane, request.PlaneOffsetMm);
 
@@ -179,6 +192,7 @@ public sealed partial class SolidEdgeBackend
                 }
                 if (!matched)
                 {
+                    try { holeData.Delete(); } catch { }
                     holeData = ComInterop.Invoke((object)doc.HoleDataCollection, "Add", _logger,
                         holeType, SeConstants.MmToM(diaMm), cbDia, cbDepth, csDia, csAngle,
                         Type.Missing, Type.Missing, Type.Missing, Type.Missing,
@@ -188,13 +202,6 @@ public sealed partial class SolidEdgeBackend
                         threadDesc, true)!;
                 }
             }
-
-            int holeSide = request.Direction switch
-            {
-                ExtrudeDirection.Positive => SeConstants.IgRight,
-                ExtrudeDirection.Negative => SeConstants.IgLeft,
-                _ => throw new ArgumentException("Hole direction must be 'Positive' or 'Negative' (Solid Edge holes do not support Symmetric extent).")
-            };
 
             dynamic hole = request.ThroughAll
                 ? model.Holes.AddThroughAllEx(built.Profile, holeSide, holeData, request.PhysicalThread)
@@ -211,7 +218,11 @@ public sealed partial class SolidEdgeBackend
     public Task<OperationResult> AddFilletAllEdgesAsync(double radiusMm, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
-            dynamic model = ReferenceResolver.GetPrimaryModel(GetActiveDoc(), requireBody: true);
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "AddFilletAllEdges", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(AddFilletAllEdgesAsync));
+            ReferenceResolver.EnsureOrderedMode(doc);
+            dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             dynamic edges = model.Body.Edges(SeConstants.IgQueryAll);
             int count = (int)edges.Count;
             var edgeArr = new object[count];
@@ -231,7 +242,11 @@ public sealed partial class SolidEdgeBackend
     public Task<OperationResult> AddChamferAllEdgesAsync(double setbackMm, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
-            dynamic model = ReferenceResolver.GetPrimaryModel(GetActiveDoc(), requireBody: true);
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "AddChamferAllEdges", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(AddChamferAllEdgesAsync));
+            ReferenceResolver.EnsureOrderedMode(doc);
+            dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             dynamic edges = model.Body.Edges(SeConstants.IgQueryAll);
             int count = (int)edges.Count;
             var edgeArr = new object[count];
@@ -280,7 +295,11 @@ public sealed partial class SolidEdgeBackend
         _session.RunOnStaAsync(() =>
         {
             if (edgeIndices.Count == 0) throw new ArgumentException("At least one edge index is required.");
-            dynamic model = ReferenceResolver.GetPrimaryModel(GetActiveDoc(), requireBody: true);
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "FilletEdges", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(FilletEdgesAsync));
+            ReferenceResolver.EnsureOrderedMode(doc);
+            dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             dynamic allEdges = model.Body.Edges(SeConstants.IgQueryAll);
             int edgeCount = (int)allEdges.Count;
 
@@ -304,7 +323,11 @@ public sealed partial class SolidEdgeBackend
         _session.RunOnStaAsync(() =>
         {
             if (edgeIndices.Count == 0) throw new ArgumentException("At least one edge index is required.");
-            dynamic model = ReferenceResolver.GetPrimaryModel(GetActiveDoc(), requireBody: true);
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "ChamferEdges", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(ChamferEdgesAsync));
+            ReferenceResolver.EnsureOrderedMode(doc);
+            dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             dynamic allEdges = model.Body.Edges(SeConstants.IgQueryAll);
             int edgeCount = (int)allEdges.Count;
 
@@ -327,6 +350,7 @@ public sealed partial class SolidEdgeBackend
         _session.RunOnStaAsync(() =>
         {
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "ExtrudeSlot", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
             ReferenceResolver.EnsureOrderedMode(doc);
             dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, request.Plane, request.PlaneOffsetMm);
 
@@ -346,6 +370,7 @@ public sealed partial class SolidEdgeBackend
         _session.RunOnStaAsync(() =>
         {
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "ExtrudeSpline", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
             ReferenceResolver.EnsureOrderedMode(doc);
             dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, request.Plane, request.PlaneOffsetMm);
 
@@ -363,6 +388,9 @@ public sealed partial class SolidEdgeBackend
         _session.RunOnStaAsync(() =>
         {
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "CircularPattern", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(CircularPatternAsync));
+            ReferenceResolver.EnsureOrderedMode(doc);
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             var featArray = ComInterop.ToDispatchArray(ReferenceResolver.ResolveFeaturesByName(model, request.FeatureNames));
 
@@ -383,6 +411,9 @@ public sealed partial class SolidEdgeBackend
         _session.RunOnStaAsync(() =>
         {
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "LinearPattern", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(LinearPatternAsync));
+            ReferenceResolver.EnsureOrderedMode(doc);
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             var featArray = ComInterop.ToDispatchArray(ReferenceResolver.ResolveFeaturesByName(model, request.FeatureNames));
 
@@ -402,6 +433,9 @@ public sealed partial class SolidEdgeBackend
         _session.RunOnStaAsync(() =>
         {
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "MirrorFeatures", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(MirrorFeaturesAsync));
+            ReferenceResolver.EnsureOrderedMode(doc);
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             object[] featArray = ReferenceResolver.ResolveFeaturesByName(model, request.FeatureNames);
             dynamic mirrorPlane = ReferenceResolver.ResolveRefPlane(doc, request.MirrorPlane, request.PlaneOffsetMm);
@@ -420,6 +454,7 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentException("Loft requires at least 2 cross-sections.");
 
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "LoftProfiles", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
             ReferenceResolver.EnsureOrderedMode(doc);
 
             var sections = new object[request.Sections.Count];
@@ -453,7 +488,7 @@ public sealed partial class SolidEdgeBackend
             }
 
             string featName;
-            if ((int)doc.Models.Count == 0 || _pendingNewBody)
+            if ((int)doc.Models.Count == 0 || IsPendingNewBody(doc))
             {
                 if (request.IsCutout)
                     throw new InvalidOperationException("Cannot create a lofted cutout on an empty part or pending new body.");
@@ -466,7 +501,7 @@ public sealed partial class SolidEdgeBackend
                     SeConstants.IgNone, 0.0,
                     SeConstants.IgNone, 0.0)!;
                 ReferenceResolver.ValidateBaseModel(model, "LoftedProtrusion");
-                _pendingNewBody = false;
+                ClearPendingNewBody(doc);
                 featName = ComInterop.TryGetName(model, "LoftedProtrusion");
             }
             else
@@ -496,6 +531,7 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentException("Sweep path requires at least 2 points.");
 
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "SweepProfile", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
             ReferenceResolver.EnsureOrderedMode(doc);
 
             dynamic pathRefPlane = ReferenceResolver.ResolveRefPlane(doc, request.PathPlane, 0);
@@ -538,7 +574,7 @@ public sealed partial class SolidEdgeBackend
             object[] segMaps = [0];
 
             string featName;
-            if ((int)doc.Models.Count == 0 || _pendingNewBody)
+            if ((int)doc.Models.Count == 0 || IsPendingNewBody(doc))
             {
                 if (request.IsCutout)
                     throw new InvalidOperationException("Cannot create a swept cutout on an empty part or pending new body.");
@@ -546,7 +582,7 @@ public sealed partial class SolidEdgeBackend
                     1, traceCurves, traceTypes, 1, crossSections, crossTypes, origins, segMaps,
                     SeConstants.IgRight, SeConstants.IgNone, 0.0, ComInterop.NullDispatch, SeConstants.IgNone, 0.0, ComInterop.NullDispatch)!;
                 ReferenceResolver.ValidateBaseModel(model, "SweptProtrusion");
-                _pendingNewBody = false;
+                ClearPendingNewBody(doc);
                 featName = ComInterop.TryGetName(model, "SweptProtrusion");
             }
             else
@@ -569,7 +605,11 @@ public sealed partial class SolidEdgeBackend
     public Task<OperationResult> ShellBodyAsync(double wallThicknessMm, IReadOnlyList<int>? openFaceIndices = null, bool outward = false, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
-            dynamic model = ReferenceResolver.GetPrimaryModel(GetActiveDoc(), requireBody: true);
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "ShellBody", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(ShellBodyAsync));
+            ReferenceResolver.EnsureOrderedMode(doc);
+            dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             dynamic allFaces = model.Body.Faces(SeConstants.IgQueryAll);
 
             int side = outward ? SeConstants.IgOutside : SeConstants.IgInside;
@@ -599,6 +639,9 @@ public sealed partial class SolidEdgeBackend
         {
             if (faceIndices.Count == 0) throw new ArgumentException("At least one face index is required for draft.");
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "AddDraft", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(AddDraftAsync));
+            ReferenceResolver.EnsureOrderedMode(doc);
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             dynamic allFaces = model.Body.Faces(SeConstants.IgQueryAll);
             dynamic plane = ReferenceResolver.ResolveRefPlane(doc, draftPlane, 0);
@@ -624,6 +667,9 @@ public sealed partial class SolidEdgeBackend
         _session.RunOnStaAsync(() =>
         {
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "AddRib", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(AddRibAsync));
+            ReferenceResolver.EnsureOrderedMode(doc);
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, request.EffectivePlane, request.PlaneOffsetMm);
 
@@ -648,6 +694,7 @@ public sealed partial class SolidEdgeBackend
         _session.RunOnStaAsync(() =>
         {
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "CreateDatumPlane", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
             dynamic parent = ReferenceResolver.ResolveRefPlane(doc, basePlane, 0);
             dynamic created;
 

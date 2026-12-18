@@ -1,6 +1,7 @@
 using CadMcp.Core.Models;
 using CadMcp.SolidEdge.Interop;
 using CadMcp.SolidEdge.Resolution;
+using Microsoft.Extensions.Logging;
 
 namespace CadMcp.SolidEdge;
 
@@ -116,7 +117,7 @@ public sealed partial class SolidEdgeBackend
             {
                 dynamic set = ResolvePropertySet(propSets, propertySet);
                 string setName = ComInterop.TryGetName(set, propertySet);
-                CollectProperties(set, setName, results);
+                CollectProperties(set, setName, results, _logger);
                 return results;
             }
 
@@ -124,7 +125,7 @@ public sealed partial class SolidEdgeBackend
             {
                 dynamic set = propSets.Item(i);
                 string setName = ComInterop.TryGetName(set, $"Set_{i}");
-                CollectProperties(set, setName, results);
+                CollectProperties(set, setName, results, _logger);
             }
             return results;
         }, ct);
@@ -161,9 +162,10 @@ public sealed partial class SolidEdgeBackend
                 throw new KeyNotFoundException($"Property '{trimmedName}' does not exist in standard property set '{resolvedSetName}'. Use propertySet='Custom' to add new custom properties.");
             }
 
-            try { set.Save(); } catch { }
+            try { set.Save(); }
+            catch (Exception ex) { _logger.LogDebug(ex, "PropertySet.Save() failed for '{SetName}' (expected on unsaved documents).", resolvedSetName); }
 
-            string actualVal = targetProp.Value?.ToString() ?? "";
+            string actualVal = ComInterop.SanitizeBstr((object?)targetProp.Value);
             if (!string.Equals(actualVal, value, StringComparison.Ordinal))
                 throw new InvalidOperationException($"Property '{resolvedSetName}.{trimmedName}' did not persist value '{value}' (read back '{actualVal}'; property may be read-only).");
 
@@ -187,7 +189,8 @@ public sealed partial class SolidEdgeBackend
                 throw new KeyNotFoundException($"Custom property '{trimmedName}' not found.");
 
             prop.Delete();
-            try { customSet.Save(); } catch { }
+            try { customSet.Save(); }
+            catch (Exception ex) { _logger.LogDebug(ex, "Custom PropertySet.Save() failed after deleting '{Name}'.", trimmedName); }
 
             if (TryFindProperty(customSet, trimmedName) is not null)
                 throw new InvalidOperationException($"Solid Edge did not delete custom property '{trimmedName}'.");
@@ -224,8 +227,9 @@ public sealed partial class SolidEdgeBackend
             double val = Convert.ToDouble(args[2]);
             return double.IsFinite(val) ? val : null;
         }
-        catch
+        catch (Exception ex)
         {
+            _logger.LogDebug(ex, "Could not read material property index {PropIndex}.", propIndex);
             return null;
         }
     }
@@ -260,23 +264,23 @@ public sealed partial class SolidEdgeBackend
         throw new KeyNotFoundException($"Property set '{setName}' not found. Available property sets: [{string.Join(", ", available)}].");
     }
 
-    private static void CollectProperties(dynamic propSet, string setName, List<DocumentPropertyInfo> target)
+    private static void CollectProperties(dynamic propSet, string setName, List<DocumentPropertyInfo> target, ILogger logger)
     {
         // Enumerate via IEnumerable and skip empty-name tombstones left by Custom.Delete() on unsaved documents.
         foreach (dynamic prop in propSet)
         {
             string name = "";
-            try { name = (string?)prop.Name ?? ""; } catch { }
+            try { name = ComInterop.SanitizeBstr((object?)prop.Name); }
+            catch (Exception ex) { logger.LogDebug(ex, "Could not read Property.Name in set '{SetName}'.", setName); }
             if (string.IsNullOrWhiteSpace(name))
                 continue;
 
             string valStr = "";
             try
             {
-                object? rawVal = prop.Value;
-                valStr = rawVal?.ToString() ?? "";
+                valStr = ComInterop.SanitizeBstr((object?)prop.Value);
             }
-            catch { }
+            catch (Exception ex) { logger.LogDebug(ex, "Could not read Property.Value for '{SetName}.{PropName}'.", setName, name); }
 
             target.Add(new DocumentPropertyInfo(setName, name, valStr));
         }
@@ -287,7 +291,7 @@ public sealed partial class SolidEdgeBackend
         foreach (dynamic prop in propSet)
         {
             string n = "";
-            try { n = (string?)prop.Name ?? ""; } catch { }
+            try { n = ComInterop.SanitizeBstr((object?)prop.Name); } catch { }
             if (string.Equals(n, name, StringComparison.OrdinalIgnoreCase))
                 return prop;
         }

@@ -135,7 +135,7 @@ public sealed partial class SolidEdgeBackend
 
         try { wasVisible = (bool)app.Visible; } catch { }
         try { wasScreenUpdating = (bool)app.ScreenUpdating; } catch { }
-        try { hwnd = (nint)(long)app.hWnd; } catch { }
+        try { hwnd = (nint)unchecked((uint)Convert.ToInt32(app.hWnd)); } catch { }
         if (OperatingSystem.IsWindows() && hwnd != 0)
             wasIconic = IsIconic(hwnd);
 
@@ -149,7 +149,15 @@ public sealed partial class SolidEdgeBackend
 
             try { app.ScreenUpdating = true; } catch { }
 
-            dynamic? win = app.ActiveWindow;
+            dynamic? win;
+            try
+            {
+                win = app.ActiveWindow;
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException("Solid Edge has no active document window.", ex);
+            }
             if (win is null)
                 throw new InvalidOperationException("Solid Edge has no active document window.");
             try { win.Activate(); } catch { }
@@ -180,7 +188,8 @@ public sealed partial class SolidEdgeBackend
     public Task<ExportResult> ExportAsync(string outputPath, CadExportFormat format, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
-            dynamic doc = GetActiveDoc();
+            if (string.IsNullOrWhiteSpace(outputPath))
+                throw new ArgumentException("Output path cannot be empty.", nameof(outputPath));
             string ext = format switch
             {
                 CadExportFormat.ParasolidText => ".x_t",
@@ -194,6 +203,8 @@ public sealed partial class SolidEdgeBackend
                 CadExportFormat.Pdf => ".pdf",
                 _ => throw new ArgumentOutOfRangeException(nameof(format), $"Unsupported export format: {format}.")
             };
+
+            dynamic doc = GetActiveDoc();
 
             string full = Path.GetFullPath(outputPath);
             if (!full.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
@@ -218,9 +229,11 @@ public sealed partial class SolidEdgeBackend
                 throw new FileNotFoundException($"Import file not found: {full}", full);
 
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "ImportParasolidOrStep", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            ReferenceResolver.EnsureOrderedMode(doc);
             dynamic model = doc.Models.AddBodyFeature(full);
             ReferenceResolver.ValidateBaseModel(model, "ImportedBody");
-            _pendingNewBody = false;
+            ClearPendingNewBody(doc);
             ReferenceResolver.FitActiveView(doc);
             return new OperationResult(true, $"Imported geometry from '{full}' into active part.", ComInterop.TryGetName(model, "ImportedBody"));
         }, ct);
