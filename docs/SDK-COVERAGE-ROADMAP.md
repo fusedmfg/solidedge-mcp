@@ -1,0 +1,55 @@
+# Solid Edge 2026 SDK 100% Coverage Roadmap
+
+This roadmap maps every canonical **Siemens Solid Edge 2026** COM interop module (`interop.SolidEdge*Lib.dll`) to implemented MCP tools (**Tiers 1–5: 140 tools, live-verified in `v0.1.0-preview.2`**) and planned GitHub Milestones & Issues (**Tiers 6–11**) ordered by dependency and engineering value.
+
+Track live progress on GitHub:
+- **Milestones:** https://github.com/fusedmfg/solidedge-mcp/milestones
+- **Roadmap Issues:** https://github.com/fusedmfg/solidedge-mcp/issues?q=label%3Aroadmap
+
+---
+
+## Completed Foundation — Tiers 1–5 (`v0.1.0-preview.2`, 140 MCP Tools)
+
+| Tier | Issue | Primary COM Modules | Delivered Capabilities |
+| :--- | :--- | :--- | :--- |
+| **Tier 1** | [#19](https://github.com/fusedmfg/solidedge-mcp/issues/19) | `PartLib`, `FrameworkLib`, `FrameworkSupportLib`, `GeometryLib` | Session/docs, 3D parametric modeling (extrude/revolve/loft/sweep/hole/thread/gear/fillet/chamfer/shell/draft/rib/patterns/mirror/datum planes), feature lifecycle, multi-body & Booleans, body check/heal, materials, properties, CSYS, 3D sketches, PMI, variables, mass/bbox, viewport PNG, Parasolid/STEP/3MF/STL/IGES/OBJ interchange (**80 tools**) |
+| **Tier 2** | [#20](https://github.com/fusedmfg/solidedge-mcp/issues/20) | `AssemblyLib`, `DraftLib`, `PartLib` | Assembly interference (`CheckInterference2`), transforms, BOM; Draft views, dimensions, callouts, parts lists; Sheet Metal bend table, globals, hems, jogs, contour flanges; body scale/split; extruded/offset surfaces & thicken (**100 tools**) |
+| **Tier 3** | [#21](https://github.com/fusedmfg/solidedge-mcp/issues/21) | `AssemblyLib`, `PartLib`, `DraftLib` | Axial mates, linear/circular occurrence patterns, `AutoExplode`, assembly configs, grounding; Sheet Metal normal cutout, dimple, louver, unbend/rebend; revolved/copy surfaces, surface listing, delete faces; multi-sheet draft, detail & section views (**118 tools**) |
+| **Tier 4** | [#22](https://github.com/fusedmfg/solidedge-mcp/issues/22) | `PartLib`, `DraftLib` | Lofted, swept, stitched, and trimmed construction surfaces; Sheet Metal gussets, closed 2-bend corners, etches; Draft auxiliary views, center marks, center lines, general tables (**129 tools**) |
+| **Tier 5** | [#23](https://github.com/fusedmfg/solidedge-mcp/issues/23) | `PartLib`, `DraftLib`, `FrameworkSupportLib`, `AssemblyLib` | Ruled surfaces, bounded surfaces, BlueSurfs, Sheet Metal mid-surfaces; Draft broken-out sections, GD&T feature control frames, datum frames, surface finish symbols; adjustable subassemblies, Family of Assemblies, Alternate Position Assemblies (**140 tools**) |
+
+---
+
+## Planned Sprints to 100% SDK Coverage — Tiers 6–11
+
+Each tier builds directly on the prerequisites established in prior tiers.
+
+### Tier 6 — Advanced Mates, Curves & Drawing Symbols
+* [#1](https://github.com/fusedmfg/solidedge-mcp/issues/1) **`module:assembly`** — Complete 3D Mates (`Relations3d`: Angle, Tangent, Connect, Cam, Gear, Parallel, Path/Slot, CenterPlane + mate lifecycle)
+* [#2](https://github.com/fusedmfg/solidedge-mcp/issues/2) **`module:surfacing`** — Surface Editing & 3D Construction Curves (`ExtendSurfaces`, `IntersectSurfaces`, `SplitCurves`, `ProjectCurves`, `IntersectionCurves`, `WrapSketchs`, `KeyPointCurves`, `CurvesByTables`, `ContourCurves`, `CrossCurves`, `DerivedCurves`, `IsoclineCurves`, `HelicalCurves`)
+* [#3](https://github.com/fusedmfg/solidedge-mcp/issues/3) **`module:draft`** — Remaining Engineering Symbols & Specialized Tables (`WeldSymbols`, `EdgeConditionSymbols`, `DatumTargets`, `DraftBendTables`, `ToleranceTables`, `FOPTables`, `HoleTables`)
+
+### Tier 7 — Family of Parts, Sheet Metal Completeness & Synchronous Direct Editing
+* [#4](https://github.com/fusedmfg/solidedge-mcp/issues/4) **`module:part`** — Family of Parts, Part Configurations, `AdjustableDefinition` (prerequisite for Tier 8 Adjustable Parts) & Divided/Mirrored Parts
+* [#5](https://github.com/fusedmfg/solidedge-mcp/issues/5) **`module:sheet-metal`** — `LoftedFlanges`, `MultiEdgeFlanges`, `DrawnCutouts`, `BreakCorners`, `CrossBrakes`, `RipEdges`, `Bends`, `ChangeBendAngles`, `BendBulgeReliefFeatures`, `TabAndSlotFeatures`, `ConvertPartToSMCollection`, `FlatPatternModels`
+* [#6](https://github.com/fusedmfg/solidedge-mcp/issues/6) **`module:part`** — Synchronous Direct Editing (`FaceMoves`, `FaceRotates`, `FaceOffsets`, `ReplaceFaces`, `ResizeHoles`/`Rounds`/`Bends`, `SplitFaces`, `LiveSections`) & Plastic/Mold Features (`MountingBossCollection`, `Vents`, `Lips`, `EmbossFeatures`, `Enclosures`, `PartingSurfaces`/`Splits`)
+
+### Tier 8 — Assembly Features, Weldments, Fastener Systems & Virtual Components
+* [#7](https://github.com/fusedmfg/solidedge-mcp/issues/7) **`module:assembly`** — `AssemblyFeatures` (Extruded/Revolved Cutouts, Holes, Protrusions, Patterns, Mirrors, Threads) & `AssemblyBodies`
+* [#8](https://github.com/fusedmfg/solidedge-mcp/issues/8) **`module:assembly` `module:part`** — Assembly & Part Weldments (`FilletWelds`, `GrooveWelds`, `StitchWelds`, `LabelWelds`)
+* [#9](https://github.com/fusedmfg/solidedge-mcp/issues/9) **`module:assembly`** — Adjustable Parts (`MakeAdjustablePart`), `FastenerSystems`, `VirtualComponentOccurrences`, `InternalComponents`, `Zones`, `SimplifiedAssemblies`, `AssemblyGroups`
+
+### Tier 9 — Structural Frames, XpresRoute Piping/Tubing & Electrical Wire Harness
+* [#10](https://github.com/fusedmfg/solidedge-mcp/issues/10) **`module:assembly`** — Structural Frame Design (`StructuralFrames`, `EndCaps`, `GussetPlates`, `TrimExtendCollection`)
+* [#11](https://github.com/fusedmfg/solidedge-mcp/issues/11) **`module:assembly`** — XpresRoute Tubing, Piping & 3D Route Paths (`Paths`, `Pipes`, `Segments`, `SegmentRelations3d`, `TubeFeatures`, `AssemblyTrimTubes`)
+* [#12](https://github.com/fusedmfg/solidedge-mcp/issues/12) **`module:assembly` `module:draft`** — Electrical Wire Harness (`Harnesses`, `Wires`, `Cables`, `Bundles`, `WirePaths`, `WireRuns`, `Terminals`, `ConductorTables`, `ConnectorTables`)
+
+### Tier 10 — Draft 2D/Blocks, Subdivision/Mesh & Model Productivity Tools
+* [#13](https://github.com/fusedmfg/solidedge-mcp/issues/13) **`module:draft`** — 2D Blocks, Title Block / Background Sheet Editing, Layers, View Cropping & Break Lines (`Blocks`, `BlockOccurrences`, `BlockTables`, `Sheet.Background`, `SheetSetup`, `BreakLinePairs`, `CroppingBoundaryProfile`)
+* [#14](https://github.com/fusedmfg/solidedge-mcp/issues/14) **`module:surfacing`** — Subdivision Modeling, BSpline Surfaces, Mesh/Facet Conversion & Geometry Patterns (`SubdivisionFeatures`, `BSplineSurfaces`, `ConvertToMeshes`, `RecoveredBodies`, `MirrorCopyGeometries`, `PatternCopyGeometries`)
+* [#15](https://github.com/fusedmfg/solidedge-mcp/issues/15) **`module:part`** — Sensors, 3D Section Views, Decals, Named Views, Layers, Simplified Models, Solid Sweeps & User-Defined Patterns
+
+### Tier 11 — Headless PDM & Framework/Geometry Completeness (100% SDK Target)
+* [#16](https://github.com/fusedmfg/solidedge-mcp/issues/16) **`module:headless-pdm`** — Revision Manager / Design Manager (`interop.SolidEdgeRevisionManagerLib.dll`: Where-Used, Copy, Rename, Replace Links)
+* [#17](https://github.com/fusedmfg/solidedge-mcp/issues/17) **`module:headless-pdm`** — Structure Editor (`interop.SolidEdgeStructureEditorLib.dll`) & Standalone File Properties (`interop.SolidEdgePropAutoLib.dll`)
+* [#18](https://github.com/fusedmfg/solidedge-mcp/issues/18) **`module:framework`** — Application Preferences, Styles, Advanced Parasolid B-Rep Queries (`SolidEdgeGeometryLib`), `SolidEdgeInstallDataLib` & `SolidEdgeScreenCaptureLib`
