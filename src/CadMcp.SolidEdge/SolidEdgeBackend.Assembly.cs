@@ -632,7 +632,8 @@ public sealed partial class SolidEdgeBackend
             WithActiveWindow((object)app, _ =>
             {
                 ComInterop.InvokeByRef((object)assy, "AutoExplode", [3], _logger, callArgs);
-                try { app.DoIdle(); } catch { }
+                try { app.DoIdle(); }
+                catch (Exception ex) { _logger.LogDebug(ex, "app.DoIdle() threw after AutoExplode."); }
                 return true;
             });
             string statusMsg = ComInterop.SanitizeBstr(callArgs[3]);

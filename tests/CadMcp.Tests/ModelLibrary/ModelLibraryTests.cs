@@ -47,7 +47,7 @@ public sealed class ModelLibraryTests
         string outDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "output", "models"));
         Directory.CreateDirectory(outDir);
 
-        await using var backend = new SolidEdgeBackend();
+        await using var backend = LiveTestBackendFactory.Create();
         await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
         var rig = new McpToolRig(backend);
 

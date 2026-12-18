@@ -110,7 +110,7 @@ public sealed class Tier2Tests
     [Fact]
     public async Task SolidEdgeBackend_Tier2_RejectsInvalidBoundaryInputsBeforeCom()
     {
-        await using var backend = new SolidEdgeBackend();
+        await using var backend = LiveTestBackendFactory.Create();
 
         // Assembly guards
         await Assert.ThrowsAsync<ArgumentException>(() => backend.GetOccurrenceTransformAsync(""));
@@ -162,7 +162,7 @@ public sealed class Tier2Tests
 
         string tmpDir = Path.Combine(Path.GetTempPath(), $"se_tier2_assy_{Guid.NewGuid():N}");
         Directory.CreateDirectory(tmpDir);
-        await using var backend = new SolidEdgeBackend();
+        await using var backend = LiveTestBackendFactory.Create();
         try
         {
             await backend.ConnectAsync();
@@ -232,7 +232,7 @@ public sealed class Tier2Tests
 
         string tmpDir = Path.Combine(Path.GetTempPath(), $"se_tier2_draft_{Guid.NewGuid():N}");
         Directory.CreateDirectory(tmpDir);
-        await using var backend = new SolidEdgeBackend();
+        await using var backend = LiveTestBackendFactory.Create();
         try
         {
             await backend.ConnectAsync();
@@ -289,7 +289,7 @@ public sealed class Tier2Tests
         if (!string.Equals(Environment.GetEnvironmentVariable("SOLIDEDGE_LIVE_TESTS"), "1", StringComparison.Ordinal))
             return;
 
-        await using var backend = new SolidEdgeBackend();
+        await using var backend = LiveTestBackendFactory.Create();
         try
         {
             await backend.ConnectAsync();
@@ -342,7 +342,7 @@ public sealed class Tier2Tests
         if (!string.Equals(Environment.GetEnvironmentVariable("SOLIDEDGE_LIVE_TESTS"), "1", StringComparison.Ordinal))
             return;
 
-        await using var backend = new SolidEdgeBackend();
+        await using var backend = LiveTestBackendFactory.Create();
         try
         {
             await backend.ConnectAsync();

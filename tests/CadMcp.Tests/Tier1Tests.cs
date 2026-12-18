@@ -98,7 +98,7 @@ public sealed class Tier1Tests
     [Fact]
     public async Task SolidEdgeBackend_Tier1_RejectsInvalidBoundaryInputsBeforeCom()
     {
-        await using var backend = new SolidEdgeBackend();
+        await using var backend = LiveTestBackendFactory.Create();
 
         // BodyCheck & Heal guards
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => backend.CheckBodyGeometryAsync(sliverToleranceMm: 0));
@@ -129,7 +129,7 @@ public sealed class Tier1Tests
     {
         if (!IsLiveEnabled()) return;
 
-        await using var backend = new SolidEdgeBackend();
+        await using var backend = LiveTestBackendFactory.Create();
         await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
         await backend.CreateNewPartAsync();
         try
@@ -175,7 +175,7 @@ public sealed class Tier1Tests
     {
         if (!IsLiveEnabled()) return;
 
-        await using var backend = new SolidEdgeBackend();
+        await using var backend = LiveTestBackendFactory.Create();
         await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
         await backend.CreateNewPartAsync();
         try
@@ -231,7 +231,7 @@ public sealed class Tier1Tests
     {
         if (!IsLiveEnabled()) return;
 
-        await using var backend = new SolidEdgeBackend();
+        await using var backend = LiveTestBackendFactory.Create();
         await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
         await backend.CreateNewPartAsync();
         try
@@ -288,7 +288,7 @@ public sealed class Tier1Tests
     {
         if (!IsLiveEnabled()) return;
 
-        await using var backend = new SolidEdgeBackend();
+        await using var backend = LiveTestBackendFactory.Create();
         await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
         await backend.CreateNewPartAsync();
         try

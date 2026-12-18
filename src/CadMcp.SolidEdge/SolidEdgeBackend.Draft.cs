@@ -58,7 +58,8 @@ public sealed partial class SolidEdgeBackend
             int afterViews = (int)sheet.DrawingViews.Count;
             if (afterViews < beforeViews + viewCount)
                 throw new InvalidOperationException($"Expected {viewCount} drawing view(s) to be added, but DrawingViews.Count only grew from {beforeViews} to {afterViews}.");
-            try { draft.Application.DoIdle(); } catch { }
+            try { draft.Application.DoIdle(); }
+            catch (Exception ex) { _logger.LogDebug(ex, "draft.Application.DoIdle() threw after AddDrawingViews."); }
             return new OperationResult(true, $"Placed {viewCount} drawing views for '{Path.GetFileName(fullModel)}' at scale {request.Scale}:1.", null, new { ViewCount = afterViews });
         }, ct);
 

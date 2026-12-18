@@ -32,6 +32,14 @@ internal static class ComInterop
     public static object? InvokeByRef(object target, string methodName, int[] byRefIndices, params object?[] args) =>
         InvokeInternal(target, methodName, byRefIndices, logger: null, args);
 
+    public static object? GetPropertyByRef(object target, string propertyName, int[] byRefIndices, params object?[] args)
+    {
+        var pm = new ParameterModifier(args.Length);
+        foreach (int idx in byRefIndices) pm[idx] = true;
+        return target.GetType().InvokeMember(
+            propertyName, BindingFlags.GetProperty, null, target, args, [pm], null, null);
+    }
+
     private static object? InvokeInternal(object target, string methodName, int[]? byRefIndices, ILogger? logger, object?[] args)
     {
         long startTs = Stopwatch.GetTimestamp();

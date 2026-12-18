@@ -83,7 +83,7 @@ public sealed class Tier3Tests
     [Fact]
     public async Task SolidEdgeBackend_Tier3_RejectsInvalidBoundaryInputsBeforeCom()
     {
-        await using var backend = new SolidEdgeBackend();
+        await using var backend = LiveTestBackendFactory.Create();
 
         // Assembly guards
         await Assert.ThrowsAsync<ArgumentException>(() => backend.AddAxialMateAsync(new AxialMateRequest("", "occ2")));
@@ -190,7 +190,7 @@ public sealed class Tier3Tests
 
         string tmpDir = Path.Combine(Path.GetTempPath(), $"se_tier3_assy_{Guid.NewGuid():N}");
         Directory.CreateDirectory(tmpDir);
-        await using var backend = new SolidEdgeBackend();
+        await using var backend = LiveTestBackendFactory.Create();
         try
         {
             await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
@@ -266,7 +266,7 @@ public sealed class Tier3Tests
         if (!string.Equals(Environment.GetEnvironmentVariable("SOLIDEDGE_LIVE_TESTS"), "1", StringComparison.Ordinal))
             return;
 
-        await using var backend = new SolidEdgeBackend();
+        await using var backend = LiveTestBackendFactory.Create();
         try
         {
             await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
@@ -327,7 +327,7 @@ public sealed class Tier3Tests
         if (!string.Equals(Environment.GetEnvironmentVariable("SOLIDEDGE_LIVE_TESTS"), "1", StringComparison.Ordinal))
             return;
 
-        await using var backend = new SolidEdgeBackend();
+        await using var backend = LiveTestBackendFactory.Create();
         try
         {
             await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
@@ -399,7 +399,7 @@ public sealed class Tier3Tests
 
         string tmpDir = Path.Combine(Path.GetTempPath(), $"se_tier3_dft_{Guid.NewGuid():N}");
         Directory.CreateDirectory(tmpDir);
-        await using var backend = new SolidEdgeBackend();
+        await using var backend = LiveTestBackendFactory.Create();
         try
         {
             await backend.ConnectAsync(launchIfNotRunning: true, visible: true);

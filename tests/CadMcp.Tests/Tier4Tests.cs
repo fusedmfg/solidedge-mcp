@@ -81,7 +81,7 @@ public sealed class Tier4Tests
     [Fact]
     public async Task SolidEdgeBackend_Tier4_RejectsInvalidBoundaryInputsBeforeCom()
     {
-        await using var backend = new SolidEdgeBackend();
+        await using var backend = LiveTestBackendFactory.Create();
 
         // Surfacing guards
         await Assert.ThrowsAsync<ArgumentNullException>(() => backend.CreateLoftedSurfaceAsync(null!));
@@ -199,7 +199,7 @@ public sealed class Tier4Tests
     {
         if (!IsLiveEnabled()) return;
 
-        await using var backend = new SolidEdgeBackend();
+        await using var backend = LiveTestBackendFactory.Create();
         await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
         await backend.CreateNewPartAsync();
         try
@@ -270,7 +270,7 @@ public sealed class Tier4Tests
     {
         if (!IsLiveEnabled()) return;
 
-        await using var backend = new SolidEdgeBackend();
+        await using var backend = LiveTestBackendFactory.Create();
         await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
         await backend.CreateNewSheetMetalAsync(thicknessMm: 1.5, bendRadiusMm: 1.5, kFactor: 0.33);
         try
@@ -351,7 +351,7 @@ public sealed class Tier4Tests
         string partPath = Path.Combine(tmpDir, "cylinder.par");
         string pdfPath = Path.Combine(tmpDir, "tier4_drawing.pdf");
 
-        await using var backend = new SolidEdgeBackend();
+        await using var backend = LiveTestBackendFactory.Create();
         await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
         try
         {

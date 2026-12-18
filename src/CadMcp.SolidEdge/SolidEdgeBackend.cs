@@ -24,6 +24,8 @@ public sealed partial class SolidEdgeBackend : ICadBackend
     {
         _session = session ?? new SolidEdgeSession();
         _logger = logger ?? NullLogger<SolidEdgeBackend>.Instance;
+        if (logger is not null)
+            ReferenceResolver.DiagnosticsLogger = logger;
     }
 
     public IReadOnlyList<DiagnosticEntry> GetRecentDiagnostics(int maxEntries = 50) =>
@@ -34,7 +36,7 @@ public sealed partial class SolidEdgeBackend : ICadBackend
         {
             bool wasRunning = _session.TryGetCachedApplicationOnSta() is not null;
             dynamic app = _session.ConnectOnSta(launchIfNotRunning, visible);
-            var status = BuildStatus(app, _session.LaunchedBySession);
+            var status = BuildStatus(app, _session.LaunchedBySession, _logger);
             SolidEdgeLog.Connected(_logger, status.BackendVersion, wasRunning, status.OpenDocumentCount);
             return status;
         }, ct);
@@ -55,7 +57,7 @@ public sealed partial class SolidEdgeBackend : ICadBackend
                     ActiveDocumentPath: null,
                     OpenDocumentCount: 0);
             }
-            return BuildStatus(app, _session.LaunchedBySession);
+            return BuildStatus(app, _session.LaunchedBySession, _logger);
         }, ct);
 
     public Task<DocumentInfo> CreateNewPartAsync(string? templatePath = null, CancellationToken ct = default) =>
@@ -138,7 +140,7 @@ public sealed partial class SolidEdgeBackend : ICadBackend
 
     private dynamic GetActiveDoc() => ReferenceResolver.GetActiveDocument(_session.GetApplicationOnSta());
 
-    private static string GetDocumentIdentityKey(dynamic doc)
+    private string GetDocumentIdentityKey(dynamic doc)
     {
         try
         {
@@ -146,7 +148,7 @@ public sealed partial class SolidEdgeBackend : ICadBackend
             if (!string.IsNullOrEmpty(full))
                 return full;
         }
-        catch { }
+        catch (Exception ex) { _logger.LogDebug(ex, "Could not read doc.FullName for document identity key."); }
 
         string name = ComInterop.TryGetName(doc, "");
         return string.IsNullOrEmpty(name) ? "<active>" : name;
@@ -202,14 +204,16 @@ public sealed partial class SolidEdgeBackend : ICadBackend
         }
     }
 
-    private static CadSessionStatus BuildStatus(dynamic app, bool launchedBySession)
+    private static CadSessionStatus BuildStatus(dynamic app, bool launchedBySession, ILogger logger)
     {
         string version = "";
         int docCount = 0;
         string? activeName = null;
         string? activePath = null;
-        try { version = ComInterop.SanitizeBstr((object?)app.Version); } catch { }
-        try { docCount = (int)app.Documents.Count; } catch { }
+        try { version = ComInterop.SanitizeBstr((object?)app.Version); }
+        catch (Exception ex) { logger.LogDebug(ex, "Could not read app.Version."); }
+        try { docCount = (int)app.Documents.Count; }
+        catch (Exception ex) { logger.LogDebug(ex, "Could not read app.Documents.Count."); }
         if (docCount > 0)
         {
             try
@@ -218,7 +222,7 @@ public sealed partial class SolidEdgeBackend : ICadBackend
                 activeName = ComInterop.TryGetName(ad, "");
                 activePath = ComInterop.SanitizeBstr((object?)ad.FullName);
             }
-            catch { }
+            catch (Exception ex) { logger.LogDebug(ex, "Could not read active document metadata in BuildStatus."); }
         }
 
         return new CadSessionStatus(
@@ -233,28 +237,30 @@ public sealed partial class SolidEdgeBackend : ICadBackend
             LaunchedBySession: launchedBySession);
     }
 
-    private static DocumentInfo DescribeDocument(dynamic doc)
+    private DocumentInfo DescribeDocument(dynamic doc)
     {
         string name = ComInterop.TryGetName(doc, "Untitled");
         string? fullPath = null;
         string docType = "Part";
         int featCount = 0;
         int varCount = 0;
-        try { fullPath = ComInterop.SanitizeBstr((object?)doc.FullName); } catch { }
-        try { docType = doc.Type.ToString(); } catch { }
+        try { fullPath = ComInterop.SanitizeBstr((object?)doc.FullName); }
+        catch (Exception ex) { _logger.LogDebug(ex, "Could not read doc.FullName in DescribeDocument."); }
+        try { docType = doc.Type.ToString(); }
+        catch (Exception ex) { _logger.LogDebug(ex, "Could not read doc.Type in DescribeDocument."); }
         try
         {
             int modelCount = (int)doc.Models.Count;
             for (int i = 1; i <= modelCount; i++)
                 featCount += (int)doc.Models.Item(i).Features.Count;
         }
-        catch { }
+        catch (Exception ex) { _logger.LogDebug(ex, "Could not count features in DescribeDocument (normal for Assembly/Draft)."); }
         try
         {
             dynamic vl = doc.Variables.Query("*", SeConstants.SeVariableNameByBoth, SeConstants.SeVariableVarTypeBoth, false);
             varCount = (int)vl.Count;
         }
-        catch { }
+        catch (Exception ex) { _logger.LogDebug(ex, "Could not query variables in DescribeDocument."); }
 
         return new DocumentInfo(name, fullPath, docType, featCount, varCount);
     }

@@ -230,7 +230,7 @@ public sealed partial class SolidEdgeBackend
                         return cand;
                     }
                 }
-                catch { }
+                catch (Exception ex) { ReferenceResolver.DiagnosticsLogger?.LogDebug(ex, "Could not read endpoints of candidate edge #{Index} during mode-switch resolution.", i); }
             }
         }
 

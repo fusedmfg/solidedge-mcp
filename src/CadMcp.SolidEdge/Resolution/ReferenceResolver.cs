@@ -11,6 +11,8 @@ namespace CadMcp.SolidEdge.Resolution;
 /// </summary>
 internal static class ReferenceResolver
 {
+    internal static ILogger? DiagnosticsLogger { get; set; }
+
     public static dynamic GetActiveDocument(dynamic app)
     {
         if ((int)app.Documents.Count == 0)
@@ -65,7 +67,8 @@ internal static class ReferenceResolver
             {
                 dynamic candidate = doc.Models.Item(i);
                 bool isActive = false;
-                try { isActive = (bool)candidate.IsBodyActive; } catch { }
+                try { isActive = (bool)candidate.IsBodyActive; }
+                catch (Exception ex) { DiagnosticsLogger?.LogDebug(ex, "Could not read Model[{Index}].IsBodyActive.", i); }
                 if (isActive)
                 {
                     model = candidate;
@@ -157,7 +160,8 @@ internal static class ReferenceResolver
 
     public static void EnsureOrderedMode(dynamic doc)
     {
-        try { doc.ModelingMode = SeConstants.SeModelingModeOrdered; } catch { /* ignore on non-part docs */ }
+        try { doc.ModelingMode = SeConstants.SeModelingModeOrdered; }
+        catch (Exception ex) { DiagnosticsLogger?.LogDebug(ex, "Could not set ModelingMode=Ordered (normal on non-part docs)."); }
     }
 
     public static dynamic ResolveRefPlane(dynamic doc, PlaneReference planeRef, double offsetMm = 0)
@@ -378,7 +382,7 @@ internal static class ReferenceResolver
                 ValidateFeatureStatus(model.Features.Item(featCount), contextLabel);
         }
         catch (InvalidOperationException) { throw; }
-        catch { /* some imported body models do not expose Features */ }
+        catch (Exception ex) { DiagnosticsLogger?.LogDebug(ex, "ValidateBaseModel({Context}) could not inspect model.Features.", contextLabel); }
     }
 
     public static long EnsureNonEmptyFile(string fullPath, string operationName)
@@ -393,6 +397,7 @@ internal static class ReferenceResolver
 
     public static void ValidateFeatureStatus(dynamic feature, string contextLabel, ILogger? logger = null)
     {
+        ILogger? effectiveLogger = logger ?? DiagnosticsLogger;
         int status;
         string statusDesc = string.Empty;
         try
@@ -402,18 +407,20 @@ internal static class ReferenceResolver
             status = Convert.ToInt32(raw);
             statusDesc = ComInterop.SanitizeBstr(descArgs[0]);
         }
-        catch
+        catch (Exception ex1)
         {
+            effectiveLogger?.LogDebug(ex1, "ValidateFeatureStatus({Context}): GetStatusEx failed; trying Status property fallback.", contextLabel);
             try
             {
                 object?[] statusArgs = [""];
-                object? raw = ComInterop.InvokeByRef((object)feature, "Status", [0], statusArgs);
+                object? raw = ComInterop.GetPropertyByRef((object)feature, "Status", [0], statusArgs);
                 status = Convert.ToInt32(raw);
                 statusDesc = ComInterop.SanitizeBstr(statusArgs[0]);
             }
-            catch
+            catch (Exception ex2)
             {
-                return; // Some base model objects do not expose Status()/GetStatusEx()
+                effectiveLogger?.LogWarning(ex2, "ValidateFeatureStatus({Context}): neither GetStatusEx nor Status is exposed on feature object.", contextLabel);
+                return;
             }
         }
 
@@ -426,10 +433,10 @@ internal static class ReferenceResolver
             throw new InvalidOperationException($"{contextLabel} ('{name}') failed to compute geometry in Solid Edge ({detail}).");
         }
 
-        if (status == SeConstants.IgFeatureWarned && logger is not null)
+        if (status == SeConstants.IgFeatureWarned)
         {
             string name = ComInterop.TryGetName(feature, contextLabel);
-            logger.LogWarning("{Context} ('{FeatureName}') computed with warning (igFeatureWarned): {Detail}",
+            effectiveLogger?.LogWarning("{Context} ('{FeatureName}') computed with warning (igFeatureWarned): {Detail}",
                 contextLabel, name, string.IsNullOrEmpty(statusDesc) ? "<no detail>" : statusDesc);
         }
     }
@@ -454,6 +461,6 @@ internal static class ReferenceResolver
             if (win is not null)
                 win.View.Fit();
         }
-        catch { /* headless / hidden window may not have a view */ }
+        catch (Exception ex) { DiagnosticsLogger?.LogDebug(ex, "FitActiveView skipped (headless or no active view)."); }
     }
 }

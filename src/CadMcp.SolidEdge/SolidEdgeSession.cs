@@ -121,8 +121,9 @@ public sealed class SolidEdgeSession : IAsyncDisposable
                 _ = (string)_application.Version;
                 return _application;
             }
-            catch
+            catch (Exception ex)
             {
+                _logger.LogWarning(ex, "Cached SolidEdge.Application reference is stale; reconnecting.");
                 _application = null;
                 _launchedBySession = false;
             }
@@ -137,7 +138,7 @@ public sealed class SolidEdgeSession : IAsyncDisposable
             {
                 _application.DisplayAlerts = false;
             }
-            catch { /* ignore if busy */ }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not set DisplayAlerts=false on attached Solid Edge instance."); }
             return _application;
         }
 
@@ -175,8 +176,9 @@ public sealed class SolidEdgeSession : IAsyncDisposable
             _ = (string)_application.Version;
             return _application;
         }
-        catch
+        catch (Exception ex)
         {
+            _logger.LogWarning(ex, "Cached SolidEdge.Application reference failed health check; reconnecting.");
             _application = null;
             _launchedBySession = false;
             return ConnectOnSta(launchIfNotRunning: true, visible: true);
@@ -191,8 +193,9 @@ public sealed class SolidEdgeSession : IAsyncDisposable
             _ = (string)_application.Version;
             return _application;
         }
-        catch
+        catch (Exception ex)
         {
+            _logger.LogDebug(ex, "TryGetCachedApplicationOnSta health check failed; clearing cached reference.");
             _application = null;
             _launchedBySession = false;
             return null;

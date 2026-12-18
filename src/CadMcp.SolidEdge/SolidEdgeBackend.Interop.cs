@@ -3,6 +3,7 @@ using CadMcp.Core.Models;
 using CadMcp.SolidEdge.Interop;
 using CadMcp.SolidEdge.Resolution;
 using CadMcp.SolidEdge.Topology;
+using Microsoft.Extensions.Logging;
 
 namespace CadMcp.SolidEdge;
 
@@ -84,7 +85,8 @@ public sealed partial class SolidEdgeBackend
                 view.SetCamera(ex, ey, ez, 0, 0, 0, ux, uy, uz, false, 1.0);
                 view.Fit();
                 view.Update();
-                try { app.DoIdle(); } catch { }
+                try { app.DoIdle(); }
+                catch (Exception ex2) { _logger.LogDebug(ex2, "app.DoIdle() threw after SetCamera."); }
                 return new OperationResult(true, $"Camera aligned to {preset} view.");
             });
         }, ct);
@@ -103,14 +105,16 @@ public sealed partial class SolidEdgeBackend
                 dynamic view = win.View;
                 view.Fit();
                 view.Update();
-                try { app.DoIdle(); } catch { }
+                try { app.DoIdle(); }
+                catch (Exception ex) { _logger.LogDebug(ex, "app.DoIdle() threw before SaveAsImage."); }
 
                 // Give Solid Edge's OpenGL swapchain one frame to paint after un-hiding or restoring.
                 if (windowStateChanged)
                 {
                     Thread.Sleep(150);
                     view.Update();
-                    try { app.DoIdle(); } catch { }
+                    try { app.DoIdle(); }
+                    catch (Exception ex) { _logger.LogDebug(ex, "app.DoIdle() threw after window restore in CaptureViewport."); }
                 }
 
                 string full = Path.GetFullPath(outputPath);
@@ -122,10 +126,10 @@ public sealed partial class SolidEdgeBackend
             });
         }, ct);
 
-    private static T WithActiveWindow<T>(object appObj, Func<dynamic, T> action) =>
+    private T WithActiveWindow<T>(object appObj, Func<dynamic, T> action) =>
         WithActiveWindow(appObj, (win, _) => action(win));
 
-    private static T WithActiveWindow<T>(object appObj, Func<dynamic, bool, T> action)
+    private T WithActiveWindow<T>(object appObj, Func<dynamic, bool, T> action)
     {
         dynamic app = appObj;
         bool wasVisible = true;
@@ -133,9 +137,12 @@ public sealed partial class SolidEdgeBackend
         bool wasScreenUpdating = true;
         nint hwnd = 0;
 
-        try { wasVisible = (bool)app.Visible; } catch { }
-        try { wasScreenUpdating = (bool)app.ScreenUpdating; } catch { }
-        try { hwnd = (nint)unchecked((uint)Convert.ToInt32(app.hWnd)); } catch { }
+        try { wasVisible = (bool)app.Visible; }
+        catch (Exception ex) { _logger.LogDebug(ex, "Could not read app.Visible in WithActiveWindow."); }
+        try { wasScreenUpdating = (bool)app.ScreenUpdating; }
+        catch (Exception ex) { _logger.LogDebug(ex, "Could not read app.ScreenUpdating in WithActiveWindow."); }
+        try { hwnd = (nint)unchecked((uint)Convert.ToInt32(app.hWnd)); }
+        catch (Exception ex) { _logger.LogDebug(ex, "Could not read app.hWnd in WithActiveWindow."); }
         if (OperatingSystem.IsWindows() && hwnd != 0)
             wasIconic = IsIconic(hwnd);
 
@@ -147,7 +154,8 @@ public sealed partial class SolidEdgeBackend
             if (OperatingSystem.IsWindows() && hwnd != 0 && windowStateChanged)
                 ShowWindow(hwnd, SwShowNoActivate);
 
-            try { app.ScreenUpdating = true; } catch { }
+            try { app.ScreenUpdating = true; }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not enable app.ScreenUpdating in WithActiveWindow."); }
 
             dynamic? win;
             try
@@ -160,19 +168,23 @@ public sealed partial class SolidEdgeBackend
             }
             if (win is null)
                 throw new InvalidOperationException("Solid Edge has no active document window.");
-            try { win.Activate(); } catch { }
-            try { app.DoIdle(); } catch { }
+            try { win.Activate(); }
+            catch (Exception ex) { _logger.LogDebug(ex, "win.Activate() threw in WithActiveWindow."); }
+            try { app.DoIdle(); }
+            catch (Exception ex) { _logger.LogDebug(ex, "app.DoIdle() threw in WithActiveWindow."); }
 
             return action(win, windowStateChanged);
         }
         finally
         {
             if (!wasScreenUpdating)
-                try { app.ScreenUpdating = false; } catch { }
+                try { app.ScreenUpdating = false; }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not restore app.ScreenUpdating=false in WithActiveWindow."); }
             if (wasIconic && OperatingSystem.IsWindows() && hwnd != 0)
                 ShowWindow(hwnd, SwShowMinNoActive);
             if (!wasVisible)
-                try { app.Visible = false; } catch { }
+                try { app.Visible = false; }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not restore app.Visible=false in WithActiveWindow."); }
         }
     }
 

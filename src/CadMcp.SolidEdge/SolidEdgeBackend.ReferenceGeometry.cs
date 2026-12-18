@@ -1,6 +1,7 @@
 using CadMcp.Core.Models;
 using CadMcp.SolidEdge.Interop;
 using CadMcp.SolidEdge.Resolution;
+using Microsoft.Extensions.Logging;
 
 namespace CadMcp.SolidEdge;
 
@@ -82,7 +83,7 @@ public sealed partial class SolidEdgeBackend
                     ry = SeConstants.RadToDeg(Convert.ToDouble(args[4]));
                     rz = SeConstants.RadToDeg(Convert.ToDouble(args[5]));
                 }
-                catch { /* Base coordinate system may not expose non-zero offsets */ }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not read origin/orientation for CoordinateSystem '{Name}' (normal for Base CS).", csName); }
 
                 list.Add(new CoordinateSystemInfo(
                     i,
@@ -275,7 +276,8 @@ public sealed partial class SolidEdgeBackend
             bool actualDims = (bool)pmi.ShowDimensions;
             bool actualAnnots = (bool)pmi.ShowAnnotations;
             int pmiDimCount = 0;
-            try { pmiDimCount = (int)pmi.Dimensions.Count; } catch { }
+            try { pmiDimCount = (int)pmi.Dimensions.Count; }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not read PMI.Dimensions.Count in SetPmiVisibility."); }
             // Solid Edge keeps PMI.Show == false when the document has 0 PMI dimensions/annotations;
             // enforce read-back strictly for Show=false or when PMI dimensions exist, and always for ShowDimensions/ShowAnnotations.
             if (show.HasValue && actualShow != show.Value && (!show.Value || pmiDimCount > 0))

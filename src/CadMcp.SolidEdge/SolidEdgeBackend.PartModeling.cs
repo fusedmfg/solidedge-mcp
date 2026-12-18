@@ -4,6 +4,7 @@ using CadMcp.SolidEdge.Interop;
 using CadMcp.SolidEdge.Resolution;
 using CadMcp.SolidEdge.Sketching;
 using CadMcp.SolidEdge.Topology;
+using Microsoft.Extensions.Logging;
 
 namespace CadMcp.SolidEdge;
 
@@ -184,15 +185,20 @@ public sealed partial class SolidEdgeBackend
                 // Solid Edge zeroes HoleDiameter and corrupts the HoleData record, so recreate cleanly without it.
                 ComInterop.TrySetProperty((object)holeData, "ThreadDataByDescription", seThreadKey);
                 bool matched = false;
-                try { matched = Convert.ToDouble(holeData.HoleDiameter) > 0; } catch { }
+                try { matched = Convert.ToDouble(holeData.HoleDiameter) > 0; }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not read HoleDiameter after setting ThreadDataByDescription='{Key}'.", seThreadKey); }
                 if (!matched && !string.Equals(seThreadKey, request.ThreadDesignation!.Trim(), StringComparison.OrdinalIgnoreCase))
                 {
+                    _logger.LogDebug("ThreadDataByDescription='{Key}' did not match hole table; retrying with raw '{Raw}'.", seThreadKey, request.ThreadDesignation.Trim());
                     ComInterop.TrySetProperty((object)holeData, "ThreadDataByDescription", request.ThreadDesignation.Trim());
-                    try { matched = Convert.ToDouble(holeData.HoleDiameter) > 0; } catch { }
+                    try { matched = Convert.ToDouble(holeData.HoleDiameter) > 0; }
+                    catch (Exception ex) { _logger.LogDebug(ex, "Could not read HoleDiameter after raw ThreadDataByDescription='{Raw}'.", request.ThreadDesignation.Trim()); }
                 }
                 if (!matched)
                 {
-                    try { holeData.Delete(); } catch { }
+                    _logger.LogWarning("Thread '{Thread}' not found in Solid Edge hole table; recreating HoleData without ThreadDataByDescription.", request.ThreadDesignation);
+                    try { holeData.Delete(); }
+                    catch (Exception delEx) { _logger.LogDebug(delEx, "Could not delete unmatched HoleData before recreation."); }
                     holeData = ComInterop.Invoke((object)doc.HoleDataCollection, "Add", _logger,
                         holeType, SeConstants.MmToM(diaMm), cbDia, cbDepth, csDia, csAngle,
                         Type.Missing, Type.Missing, Type.Missing, Type.Missing,
@@ -273,8 +279,10 @@ public sealed partial class SolidEdgeBackend
                 string name = ComInterop.TryGetName(f, $"Feature_{i}");
                 string ftype = "";
                 bool suppressed = false;
-                try { ftype = f.Type.ToString(); } catch { }
-                try { suppressed = Convert.ToBoolean(f.Suppress); } catch { }
+                try { ftype = f.Type.ToString(); }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not read Feature[{Index}].Type.", i); }
+                try { suppressed = Convert.ToBoolean(f.Suppress); }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not read Feature[{Index}].Suppress.", i); }
                 list.Add(new FeatureInfo(i, name, ftype, suppressed));
             }
             return list;
@@ -721,7 +729,11 @@ public sealed partial class SolidEdgeBackend
                         lastEx = null;
                         break;
                     }
-                    catch (Exception ex) { lastEx = ex; }
+                    catch (Exception ex)
+                    {
+                        _logger.LogDebug(ex, "AddAngularByAngle pivot RefPlane #{Pivot} failed; trying next candidate.", pivotIdx);
+                        lastEx = ex;
+                    }
                 }
                 if (lastEx is not null || created is null)
                     throw new InvalidOperationException($"Failed to create angled datum plane ({angleDegrees.Value:F2}°) from {basePlane}.", lastEx);

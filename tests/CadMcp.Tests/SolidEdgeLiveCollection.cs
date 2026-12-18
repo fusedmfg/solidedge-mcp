@@ -1,4 +1,7 @@
+using System.Runtime.CompilerServices;
+using CadMcp.Server.Diagnostics;
 using CadMcp.SolidEdge;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace CadMcp.Tests;
@@ -6,6 +9,36 @@ namespace CadMcp.Tests;
 [CollectionDefinition("SolidEdgeLive", DisableParallelization = true)]
 public sealed class SolidEdgeLiveCollectionDefinition
 {
+}
+
+internal static class LiveTestBackendFactory
+{
+    private static readonly Lazy<ILoggerFactory> LoggerFactoryInstance = new(() =>
+    {
+        string logDir = Environment.GetEnvironmentVariable("SOLIDEDGE_LIVE_TEST_LOG_DIR")
+            ?? Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "SolidEdgeMcp",
+                "logs",
+                "live-tests");
+
+        var provider = new RollingFileLoggerProvider(logDir, LogLevel.Debug);
+        return LoggerFactory.Create(builder =>
+        {
+            builder.SetMinimumLevel(LogLevel.Debug);
+            builder.AddProvider(provider);
+        });
+    });
+
+    public static SolidEdgeBackend Create([CallerMemberName] string testName = "")
+    {
+        var factory = LoggerFactoryInstance.Value;
+        var sessionLogger = factory.CreateLogger<SolidEdgeSession>();
+        var backendLogger = factory.CreateLogger<SolidEdgeBackend>();
+        backendLogger.LogInformation("=== LIVE TEST START: {TestName} ===", testName);
+        var session = new SolidEdgeSession(sessionLogger);
+        return new SolidEdgeBackend(session, backendLogger);
+    }
 }
 
 internal static class LiveTestCleanup
