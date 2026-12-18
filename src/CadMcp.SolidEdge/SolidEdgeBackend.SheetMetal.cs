@@ -732,6 +732,375 @@ public sealed partial class SolidEdgeBackend
                 new { ResolvedFaceIndex = resolvedFaceIdx, ResolvedFromUnbendFeature = !unbentFaceIndex.HasValue, RebendCount = afterCount });
         }, ct);
 
+    // === Tier 4: Sheet Metal Forming II (Gussets, Close Corners, Etches) ===
+
+    public Task<OperationResult> AddSheetMetalGussetAsync(SheetMetalGussetRequest request, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (request is null)
+                throw new ArgumentNullException(nameof(request));
+            if (request.BendFaceIndex.HasValue && request.BendFaceIndex.Value < 1)
+                throw new ArgumentOutOfRangeException(nameof(request), "BendFaceIndex must be a 1-based positive integer.");
+            if (request.BendEdgeIndex.HasValue && request.BendEdgeIndex.Value < 1)
+                throw new ArgumentOutOfRangeException(nameof(request), "BendEdgeIndex must be a 1-based positive integer.");
+            if (!double.IsFinite(request.DistanceFromEdgeMm) || request.DistanceFromEdgeMm < 0)
+                throw new ArgumentOutOfRangeException(nameof(request), "DistanceFromEdgeMm must be a finite non-negative number.");
+            if (!double.IsFinite(request.DepthMm) || request.DepthMm <= 0)
+                throw new ArgumentOutOfRangeException(nameof(request), "DepthMm must be a finite positive number.");
+            if (!double.IsFinite(request.WidthMm) || request.WidthMm <= 0)
+                throw new ArgumentOutOfRangeException(nameof(request), "WidthMm must be a finite positive number.");
+            if (!double.IsFinite(request.TaperAngleDeg) || request.TaperAngleDeg < 0 || request.TaperAngleDeg >= 89.0)
+                throw new ArgumentOutOfRangeException(nameof(request), "TaperAngleDeg must be in [0, 89) degrees.");
+            if (!double.IsFinite(request.FormedRadiusMm) || request.FormedRadiusMm <= 0)
+                throw new ArgumentOutOfRangeException(nameof(request), "FormedRadiusMm must be a finite positive number.");
+            if (request.IncludeRounding)
+            {
+                if (!double.IsFinite(request.PunchRadiusMm) || request.PunchRadiusMm <= 0)
+                    throw new ArgumentOutOfRangeException(nameof(request), "PunchRadiusMm must be a finite positive number when IncludeRounding is true.");
+                if (!double.IsFinite(request.DieRadiusMm) || request.DieRadiusMm <= 0)
+                    throw new ArgumentOutOfRangeException(nameof(request), "DieRadiusMm must be a finite positive number when IncludeRounding is true.");
+            }
+            else
+            {
+                if (!double.IsFinite(request.PunchRadiusMm) || request.PunchRadiusMm < 0)
+                    throw new ArgumentOutOfRangeException(nameof(request), "PunchRadiusMm must be a finite non-negative number.");
+                if (!double.IsFinite(request.DieRadiusMm) || request.DieRadiusMm < 0)
+                    throw new ArgumentOutOfRangeException(nameof(request), "DieRadiusMm must be a finite non-negative number.");
+            }
+
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.EnsureOrderedMode(doc);
+            dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
+            dynamic faces = model.Body.Faces(SeConstants.IgQueryAll);
+            int faceCount = (int)faces.Count;
+
+            int shapeConst = request.RoundShape ? SeConstants.IgRoundShape : SeConstants.IgSquareShape;
+            int roundConst = request.IncludeRounding ? SeConstants.IgIncludeRounding : SeConstants.IgGussetNone;
+
+            dynamic? feat = null;
+            int resolvedFaceIdx = 0;
+            int resolvedEdgeIdx = 0;
+
+            if (request.BendFaceIndex.HasValue)
+            {
+                if (request.BendFaceIndex.Value > faceCount)
+                    throw new ArgumentOutOfRangeException(nameof(request), $"BendFaceIndex {request.BendFaceIndex.Value} is out of range (1..{faceCount}).");
+                dynamic bendFace = faces.Item(request.BendFaceIndex.Value);
+                if (Convert.ToInt32(bendFace.Geometry.Type) != SeConstants.GntCylinder)
+                    throw new ArgumentException($"Face #{request.BendFaceIndex.Value} is not a cylindrical bend face.", nameof(request));
+                resolvedFaceIdx = request.BendFaceIndex.Value;
+
+                dynamic bendEdges = bendFace.Edges;
+                int bendEdgeCount = (int)bendEdges.Count;
+                if (bendEdgeCount == 0)
+                    throw new InvalidOperationException($"Cylindrical bend face #{resolvedFaceIdx} has no edges.");
+
+                if (request.BendEdgeIndex.HasValue)
+                {
+                    if (request.BendEdgeIndex.Value > bendEdgeCount)
+                        throw new ArgumentOutOfRangeException(nameof(request), $"BendEdgeIndex {request.BendEdgeIndex.Value} is out of range (1..{bendEdgeCount}) on bend face #{resolvedFaceIdx}.");
+                    int iterBefore = (int)model.Gussets.Count;
+                    dynamic edge = bendEdges.Item(request.BendEdgeIndex.Value);
+                    feat = model.Gussets.AddByBend(
+                        bendFace, edge,
+                        SeConstants.MmToM(request.DistanceFromEdgeMm),
+                        SeConstants.MmToM(request.DepthMm),
+                        SeConstants.MmToM(request.WidthMm),
+                        SeConstants.DegToRad(request.TaperAngleDeg),
+                        shapeConst,
+                        SeConstants.MmToM(request.FormedRadiusMm),
+                        roundConst,
+                        SeConstants.MmToM(request.PunchRadiusMm),
+                        SeConstants.MmToM(request.DieRadiusMm),
+                        SeConstants.IgGussetNone, 1, 0.0);
+                    if ((int)model.Gussets.Count <= iterBefore)
+                        feat = null;
+                    resolvedEdgeIdx = request.BendEdgeIndex.Value;
+                }
+                else
+                {
+                    feat = TryAddGussetOnBendFaceEdges(model, bendFace, resolvedFaceIdx, request, shapeConst, roundConst, out resolvedEdgeIdx);
+                }
+            }
+            else
+            {
+                // Auto-resolve across ALL cylindrical faces (so an earlier circular hole does not block a downstream bend face)
+                var cylIndices = new List<int>();
+                for (int i = 1; i <= faceCount; i++)
+                {
+                    dynamic f = faces.Item(i);
+                    if (Convert.ToInt32(f.Geometry.Type) == SeConstants.GntCylinder)
+                        cylIndices.Add(i);
+                }
+                if (cylIndices.Count == 0)
+                    throw new InvalidOperationException("No cylindrical bend face found on the active sheet metal body.");
+
+                foreach (int fi in cylIndices)
+                {
+                    dynamic bendFace = model.Body.Faces(SeConstants.IgQueryAll).Item(fi);
+                    feat = TryAddGussetOnBendFaceEdges(model, bendFace, fi, request, shapeConst, roundConst, out int ei);
+                    if (feat is not null)
+                    {
+                        resolvedFaceIdx = fi;
+                        resolvedEdgeIdx = ei;
+                        break;
+                    }
+                }
+            }
+
+            if (feat is null)
+                throw new InvalidOperationException($"Solid Edge failed to create a sheet metal gusset on any cylindrical bend face (last checked #{resolvedFaceIdx}).");
+
+            ReferenceResolver.ValidateFeatureStatus(feat, "Gusset");
+            ReferenceResolver.FitActiveView(doc);
+            int afterCount = (int)model.Gussets.Count;
+            return new OperationResult(
+                true,
+                $"Added {(request.RoundShape ? "round" : "square")} sheet metal gusset (depth {request.DepthMm:F2} mm, width {request.WidthMm:F2} mm) on bend face #{resolvedFaceIdx}.",
+                ComInterop.TryGetName(feat, $"Gusset_{afterCount}"),
+                new { BendFaceIndex = resolvedFaceIdx, BendEdgeIndex = resolvedEdgeIdx, GussetCount = afterCount });
+        }, ct);
+
+    private dynamic? TryAddGussetOnBendFaceEdges(
+        dynamic model,
+        dynamic bendFace,
+        int faceIndex,
+        SheetMetalGussetRequest request,
+        int shapeConst,
+        int roundConst,
+        out int resolvedEdgeIdx)
+    {
+        resolvedEdgeIdx = 0;
+        dynamic bendEdges = bendFace.Edges;
+        int bendEdgeCount = (int)bendEdges.Count;
+        for (int ei = 1; ei <= bendEdgeCount; ei++)
+        {
+            int iterBefore = (int)model.Gussets.Count;
+            try
+            {
+                dynamic edge = bendFace.Edges.Item(ei);
+                dynamic? candidate = model.Gussets.AddByBend(
+                    bendFace, edge,
+                    SeConstants.MmToM(request.DistanceFromEdgeMm),
+                    SeConstants.MmToM(request.DepthMm),
+                    SeConstants.MmToM(request.WidthMm),
+                    SeConstants.DegToRad(request.TaperAngleDeg),
+                    shapeConst,
+                    SeConstants.MmToM(request.FormedRadiusMm),
+                    roundConst,
+                    SeConstants.MmToM(request.PunchRadiusMm),
+                    SeConstants.MmToM(request.DieRadiusMm),
+                    SeConstants.IgGussetNone, 1, 0.0);
+                if (candidate is not null && (int)model.Gussets.Count > iterBefore)
+                {
+                    try
+                    {
+                        ReferenceResolver.ValidateFeatureStatus(candidate, "Gusset");
+                        resolvedEdgeIdx = ei;
+                        return candidate;
+                    }
+                    catch (Exception valEx)
+                    {
+                        _logger.LogDebug(valEx, "Candidate Gusset on bend face #{Face} edge #{Edge} failed status check; deleting.", faceIndex, ei);
+                        try { candidate.Delete(); }
+                        catch (Exception delEx) { _logger.LogWarning(delEx, "Could not delete failed Gusset candidate on face #{Face} edge #{Edge}.", faceIndex, ei); }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Gusset candidate on bend face #{Face} edge #{Edge} threw.", faceIndex, ei);
+            }
+        }
+        return null;
+    }
+
+    public Task<OperationResult> AddSheetMetalCloseCornerAsync(SheetMetalCloseCornerRequest request, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (request is null)
+                throw new ArgumentNullException(nameof(request));
+            if (request.EdgeIndex.HasValue && request.EdgeIndex.Value < 1)
+                throw new ArgumentOutOfRangeException(nameof(request), "EdgeIndex must be a 1-based positive integer.");
+            if (!Enum.IsDefined(request.ClosureType))
+                throw new ArgumentOutOfRangeException(nameof(request), $"Unsupported CloseCornerClosureType: {request.ClosureType}.");
+            if (!Enum.IsDefined(request.TreatmentType))
+                throw new ArgumentOutOfRangeException(nameof(request), $"Unsupported CloseCornerTreatmentType: {request.TreatmentType}.");
+            bool requiresDiameter = request.TreatmentType is CloseCornerTreatmentType.CircularCutout
+                or CloseCornerTreatmentType.UCutout
+                or CloseCornerTreatmentType.VCutout
+                or CloseCornerTreatmentType.SquareCutout;
+            if (requiresDiameter && (!double.IsFinite(request.TreatmentDiameterMm) || request.TreatmentDiameterMm <= 0))
+                throw new ArgumentOutOfRangeException(nameof(request), "TreatmentDiameterMm must be a finite positive number for cutout treatments.");
+            if (!requiresDiameter && (!double.IsFinite(request.TreatmentDiameterMm) || request.TreatmentDiameterMm < 0))
+                throw new ArgumentOutOfRangeException(nameof(request), "TreatmentDiameterMm must be a finite non-negative number.");
+            if (!double.IsFinite(request.CornerGapMm) || request.CornerGapMm < 0)
+                throw new ArgumentOutOfRangeException(nameof(request), "CornerGapMm must be a finite non-negative number.");
+            if (!double.IsFinite(request.OverlapRatio) || request.OverlapRatio < 0 || request.OverlapRatio > 1.0)
+                throw new ArgumentOutOfRangeException(nameof(request), "OverlapRatio must be in [0, 1].");
+
+            int closureConst = request.ClosureType == CloseCornerClosureType.OverlapFaces
+                ? SeConstants.SeCloseCornerOverlapFaces
+                : SeConstants.SeCloseCornerCloseFaces;
+            int treatmentConst = request.TreatmentType switch
+            {
+                CloseCornerTreatmentType.Off => SeConstants.SeCloseCornerTreatmentOff,
+                CloseCornerTreatmentType.Intersect => SeConstants.SeCloseCornerTreatmentIntersect,
+                CloseCornerTreatmentType.CircularCutout => SeConstants.SeCloseCornerTreatmentCircularCutout,
+                CloseCornerTreatmentType.UCutout => SeConstants.SeCloseCornerTreatmentUCutout,
+                CloseCornerTreatmentType.VCutout => SeConstants.SeCloseCornerTreatmentVCutout,
+                CloseCornerTreatmentType.SquareCutout => SeConstants.SeCloseCornerTreatmentSquareCutout,
+                CloseCornerTreatmentType.Miter => SeConstants.SeCloseCornerTreatmentMiter,
+                _ => throw new ArgumentOutOfRangeException(nameof(request), $"Unsupported CloseCornerTreatmentType: {request.TreatmentType}.")
+            };
+
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.EnsureOrderedMode(doc);
+            dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
+            int beforeCount = (int)model.CloseCorners.Count;
+
+            dynamic? feat = null;
+            int resolvedEdgeIdx = 0;
+
+            if (request.EdgeIndex.HasValue)
+            {
+                dynamic allEdges = model.Body.Edges(SeConstants.IgQueryAll);
+                int edgeCount = (int)allEdges.Count;
+                if (request.EdgeIndex.Value > edgeCount)
+                    throw new ArgumentOutOfRangeException(nameof(request), $"EdgeIndex {request.EdgeIndex.Value} is out of range (1..{edgeCount}).");
+                dynamic edge = allEdges.Item(request.EdgeIndex.Value);
+                feat = ComInterop.Invoke(
+                    (object)model.CloseCorners, "Add", _logger,
+                    (object)edge,
+                    closureConst,
+                    treatmentConst,
+                    SeConstants.MmToM(request.TreatmentDiameterMm),
+                    SeConstants.MmToM(request.CornerGapMm),
+                    request.OverlapRatio);
+                if ((int)model.CloseCorners.Count <= beforeCount)
+                    feat = null;
+                resolvedEdgeIdx = request.EdgeIndex.Value;
+            }
+            else
+            {
+                // Auto-resolve a valid 2-bend corner edge (re-fetching Edges & Count each iteration in case candidate deletion mutates topology)
+                int initialEdgeCount = (int)model.Body.Edges(SeConstants.IgQueryAll).Count;
+                Exception? lastEx = null;
+                for (int ei = 1; ei <= initialEdgeCount; ei++)
+                {
+                    dynamic currentEdges = model.Body.Edges(SeConstants.IgQueryAll);
+                    if (ei > (int)currentEdges.Count)
+                        break;
+                    int iterBefore = (int)model.CloseCorners.Count;
+                    try
+                    {
+                        dynamic edge = currentEdges.Item(ei);
+                        dynamic? candidate = ComInterop.Invoke(
+                            (object)model.CloseCorners, "Add", _logger,
+                            (object)edge,
+                            closureConst,
+                            treatmentConst,
+                            SeConstants.MmToM(request.TreatmentDiameterMm),
+                            SeConstants.MmToM(request.CornerGapMm),
+                            request.OverlapRatio);
+                        if (candidate is not null && (int)model.CloseCorners.Count > iterBefore)
+                        {
+                            try
+                            {
+                                ReferenceResolver.ValidateFeatureStatus(candidate, "CloseCorner");
+                                feat = candidate;
+                                resolvedEdgeIdx = ei;
+                                break;
+                            }
+                            catch (Exception valEx)
+                            {
+                                lastEx = valEx;
+                                _logger.LogDebug(valEx, "Candidate CloseCorner on edge #{Edge} failed status check; deleting.", ei);
+                                try { candidate.Delete(); }
+                                catch (Exception delEx) { _logger.LogWarning(delEx, "Could not delete failed CloseCorner candidate on edge #{Edge}.", ei); }
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        lastEx = ex;
+                        _logger.LogDebug(ex, "CloseCorner candidate on edge #{Edge} threw.", ei);
+                    }
+                }
+                if (feat is null && lastEx is not null)
+                    _logger.LogWarning(lastEx, "Auto-resolve CloseCorner exhausted {Count} body edges.", initialEdgeCount);
+            }
+
+            if (feat is null)
+                throw new InvalidOperationException("Solid Edge could not create a Close 2-Bend Corner feature (verify the sheet metal part has two adjacent flanges meeting at a corner).");
+
+            ReferenceResolver.ValidateFeatureStatus(feat, "CloseCorner");
+            ReferenceResolver.FitActiveView(doc);
+            int afterCount = (int)model.CloseCorners.Count;
+            return new OperationResult(
+                true,
+                $"Closed 2-bend corner on edge #{resolvedEdgeIdx} ({request.ClosureType}, treatment {request.TreatmentType}, gap {request.CornerGapMm:F2} mm).",
+                ComInterop.TryGetName(feat, $"CloseCorner_{afterCount}"),
+                new { EdgeIndex = resolvedEdgeIdx, CloseCornerCount = afterCount });
+        }, ct);
+
+    public Task<OperationResult> AddSheetMetalEtchAsync(SheetMetalEtchRequest request, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (request is null)
+                throw new ArgumentNullException(nameof(request));
+            int minPts = request.ClosedProfile ? 3 : 2;
+            if (request.PathPointsMm is null || request.PathPointsMm.Count < minPts)
+                throw new ArgumentException($"Sheet metal etch requires at least {minPts} points.", nameof(request));
+            if (!double.IsFinite(request.PlaneOffsetMm))
+                throw new ArgumentOutOfRangeException(nameof(request), "PlaneOffsetMm must be finite.");
+
+            for (int i = 0; i < request.PathPointsMm.Count; i++)
+            {
+                var pt = request.PathPointsMm[i];
+                if (pt is null)
+                    throw new ArgumentException($"Etch point at index {i} cannot be null.", nameof(request));
+                if (!double.IsFinite(pt.X) || !double.IsFinite(pt.Y))
+                    throw new ArgumentOutOfRangeException(nameof(request), $"Etch point at index {i} must have finite coordinates.");
+            }
+            int segCount = request.ClosedProfile ? request.PathPointsMm.Count : request.PathPointsMm.Count - 1;
+            for (int i = 0; i < segCount; i++)
+            {
+                var p1 = request.PathPointsMm[i];
+                var p2 = request.PathPointsMm[(i + 1) % request.PathPointsMm.Count];
+                if (double.Hypot(p2.X - p1.X, p2.Y - p1.Y) < 1e-4)
+                    throw new ArgumentException($"Etch path segment {i} has zero length.", nameof(request));
+            }
+
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.EnsureOrderedMode(doc);
+            dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
+            dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, request.Plane, request.PlaneOffsetMm);
+
+            var builder = SketchProfileBuilder.Begin((object)doc, (object)refPlane, _logger);
+            BuiltProfile built = request.ClosedProfile
+                ? builder.AddClosedPolygon(request.PathPointsMm).CompleteClosed("SheetMetalEtch")
+                : builder.AddOpenPolyline(request.PathPointsMm).CompleteOpen("SheetMetalEtch");
+
+            int beforeCount = (int)model.Etches.Count;
+            dynamic? feat = ComInterop.Invoke((object)model.Etches, "Add", _logger, (object)built.Profile);
+            if (feat is null)
+                throw new InvalidOperationException("Solid Edge failed to create the sheet metal etch feature.");
+
+            ReferenceResolver.ValidateFeatureStatus(feat, "Etch");
+            int afterCount = (int)model.Etches.Count;
+            if (afterCount <= beforeCount)
+                throw new InvalidOperationException($"Etches.Add did not add a feature (count remained {afterCount}).");
+
+            built.Hide();
+            ReferenceResolver.FitActiveView(doc);
+            return new OperationResult(
+                true,
+                $"Added sheet metal etch ({segCount} segment(s), {(request.ClosedProfile ? "closed" : "open")}).",
+                ComInterop.TryGetName(feat, $"Etch_{afterCount}"),
+                new { EtchCount = afterCount, SegmentCount = segCount });
+        }, ct);
+
     private static void ValidateClosedProfileShape(
         string shapeType, double cx, double cy, double? dia, double? width, double? depth, IReadOnlyList<Point2D>? poly)
     {

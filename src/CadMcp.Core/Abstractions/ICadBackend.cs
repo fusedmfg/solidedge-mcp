@@ -173,4 +173,21 @@ public interface ICadBackend : IAsyncDisposable
     Task<OperationResult> ManageDraftSheetAsync(DraftSheetAction action, string? sheetNameOrIndex = null, string? newName = null, CancellationToken ct = default);
     Task<OperationResult> AddDetailViewAsync(DetailViewRequest request, CancellationToken ct = default);
     Task<OperationResult> AddSectionViewAsync(SectionViewRequest request, CancellationToken ct = default);
+
+    // Tier 4: Advanced Surfacing (Loft, Sweep, Stitch, Trim)
+    Task<OperationResult> CreateLoftedSurfaceAsync(LoftedSurfaceRequest request, CancellationToken ct = default);
+    Task<OperationResult> CreateSweptSurfaceAsync(SweptSurfaceRequest request, CancellationToken ct = default);
+    Task<OperationResult> StitchSurfacesAsync(IReadOnlyList<SurfaceReference> surfaces, bool heal = true, double toleranceMm = 0.1, CancellationToken ct = default);
+    Task<OperationResult> TrimSurfaceAsync(TrimSurfaceRequest request, CancellationToken ct = default);
+
+    // Tier 4: Sheet Metal Forming II (Gusset, CloseCorner, Etch)
+    Task<OperationResult> AddSheetMetalGussetAsync(SheetMetalGussetRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddSheetMetalCloseCornerAsync(SheetMetalCloseCornerRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddSheetMetalEtchAsync(SheetMetalEtchRequest request, CancellationToken ct = default);
+
+    // Tier 4: 2D Draft II (Auxiliary View, Center Marks, Center Lines, Tables)
+    Task<OperationResult> AddAuxiliaryViewAsync(AuxiliaryViewRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddCenterMarkAsync(double xMm, double yMm, CancellationToken ct = default);
+    Task<OperationResult> AddCenterLineAsync(double startXMm, double startYMm, double endXMm, double endYMm, CancellationToken ct = default);
+    Task<OperationResult> AddDraftTableAsync(DraftTableRequest request, CancellationToken ct = default);
 }

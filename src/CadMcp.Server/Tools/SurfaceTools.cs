@@ -40,7 +40,7 @@ public sealed class SurfaceTools(ICadBackend cad)
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 
-    [McpServerTool(Name = "cad_thicken_surface"), Description("Thicken a construction surface (from ExtrudedSurfaces, OffsetSurfaces, or RevolvedSurfaces) into solid geometry.")]
+    [McpServerTool(Name = "cad_thicken_surface"), Description("Thicken a construction surface (from Extruded, Offset, Revolved, Lofted, Swept, Stitch, or Copy surfaces) into solid geometry.")]
     public async Task<string> ThickenSurfaceAsync(
         [Description("1-based construction surface index.")] int surfaceIndex,
         [Description("Thicken wall thickness (mm).")] double thicknessMm,
@@ -100,6 +100,59 @@ public sealed class SurfaceTools(ICadBackend cad)
         CancellationToken ct = default)
     {
         var res = await cad.DeleteFacesAsync(featureName, heal, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_create_lofted_surface"), Description("Create a construction lofted surface smoothly interpolating 2 or more closed cross-sections (Circle, Rectangle, or Polygon) on parallel offset planes.")]
+    public async Task<string> CreateLoftedSurfaceAsync(
+        [Description("JSON array of LoftSection objects: [{\"PlaneOffsetMm\":0,\"ShapeType\":\"Circle\",\"DiameterMm\":50},{\"PlaneOffsetMm\":50,\"ShapeType\":\"Circle\",\"DiameterMm\":30}].")] string sectionsJson,
+        [Description("Base reference plane: TopXY (default), FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string basePlane = "TopXY",
+        [Description("Cap the start and end of the lofted surface (default false).")] bool wantEndCaps = false,
+        CancellationToken ct = default)
+    {
+        var sections = JsonSerializer.Deserialize<List<LoftSection>>(sectionsJson, JsonOpts)
+            ?? throw new ArgumentException("Invalid sectionsJson.", nameof(sectionsJson));
+        var res = await cad.CreateLoftedSurfaceAsync(new LoftedSurfaceRequest(sections, PlaneReference.Parse(basePlane), wantEndCaps), ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_create_swept_surface"), Description("Create a construction swept surface by sweeping a circular cross-section along an open 2D polyline path.")]
+    public async Task<string> CreateSweptSurfaceAsync(
+        [Description("JSON array of 2D path points in mm, e.g. [{\"X\":0,\"Y\":0},{\"X\":0,\"Y\":60}].")] string pathPointsJson,
+        [Description("Circular cross-section diameter (mm).")] double sectionDiameterMm,
+        [Description("Path reference plane: FrontXZ (default), TopXY, RightYZ, Datum:<name>, or Face:<index>.")] string pathPlane = "FrontXZ",
+        [Description("Cap the ends of the swept surface (default false).")] bool wantEndCaps = false,
+        CancellationToken ct = default)
+    {
+        var pts = JsonSerializer.Deserialize<List<Point2D>>(pathPointsJson, JsonOpts)
+            ?? throw new ArgumentException("Invalid pathPointsJson.", nameof(pathPointsJson));
+        var res = await cad.CreateSweptSurfaceAsync(new SweptSurfaceRequest(pts, sectionDiameterMm, PlaneReference.Parse(pathPlane), wantEndCaps), ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_stitch_surfaces"), Description("Stitch 2 or more adjacent construction surfaces into a single stitched surface body.")]
+    public async Task<string> StitchSurfacesAsync(
+        [Description("JSON array of surface references: [{\"Collection\":\"Extruded\",\"Index\":1},{\"Collection\":\"Extruded\",\"Index\":2}].")] string surfacesJson,
+        [Description("Heal small gaps during stitching (default true).")] bool heal = true,
+        [Description("Stitching tolerance in mm (default 0.1).")] double toleranceMm = 0.1,
+        CancellationToken ct = default)
+    {
+        var refs = JsonSerializer.Deserialize<List<SurfaceReference>>(surfacesJson, JsonOpts)
+            ?? throw new ArgumentException("Invalid surfacesJson.", nameof(surfacesJson));
+        var res = await cad.StitchSurfacesAsync(refs, heal, toleranceMm, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_trim_surface"), Description("Trim a construction surface body using a cutting reference plane and removing the specified side (Left or Right).")]
+    public async Task<string> TrimSurfaceAsync(
+        [Description("1-based construction model index in doc.Constructions (returned as ConstructionIndex when creating surfaces).")] int constructionIndex,
+        [Description("Cutting reference plane: RightYZ (default), TopXY, FrontXZ, Datum:<name>, or Face:<index>.")] string cuttingPlane = "RightYZ",
+        [Description("Offset of the cutting plane (mm, default 0).")] double planeOffsetMm = 0,
+        [Description("Side of the surface to remove: Left (default) or Right.")] string areaSide = "Left",
+        CancellationToken ct = default)
+    {
+        var side = EnumParser.ParseStrict<TrimSurfaceSide>(areaSide, nameof(areaSide));
+        var res = await cad.TrimSurfaceAsync(new TrimSurfaceRequest(constructionIndex, PlaneReference.Parse(cuttingPlane), planeOffsetMm, side), ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 }

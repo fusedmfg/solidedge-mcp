@@ -449,6 +449,209 @@ public sealed partial class SolidEdgeBackend
                 new { ViewIndex = afterCount, ViewCount = afterCount });
         }, ct);
 
+    // === Tier 4: Auxiliary Views, Center Marks, Center Lines & General Tables ===
+
+    public Task<OperationResult> AddAuxiliaryViewAsync(AuxiliaryViewRequest request, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (request is null)
+                throw new ArgumentNullException(nameof(request));
+            if (request.SourceViewIndex < 1)
+                throw new ArgumentOutOfRangeException(nameof(request), "SourceViewIndex must be a 1-based positive integer.");
+            if (!double.IsFinite(request.FoldStartXMm) || !double.IsFinite(request.FoldStartYMm) ||
+                !double.IsFinite(request.FoldEndXMm) || !double.IsFinite(request.FoldEndYMm) ||
+                !double.IsFinite(request.TargetXMm) || !double.IsFinite(request.TargetYMm))
+                throw new ArgumentOutOfRangeException(nameof(request), "Auxiliary view coordinates must be finite numbers.");
+            if (double.Hypot(request.FoldEndXMm - request.FoldStartXMm, request.FoldEndYMm - request.FoldStartYMm) < 1e-3)
+                throw new ArgumentException("Auxiliary fold line start and end points must be distinct.", nameof(request));
+
+            dynamic draft = GetActiveDoc();
+            dynamic sheet = draft.ActiveSheet;
+            dynamic views = sheet.DrawingViews;
+            int beforeCount = (int)views.Count;
+            if (request.SourceViewIndex > beforeCount)
+                throw new ArgumentOutOfRangeException(nameof(request), $"SourceViewIndex {request.SourceViewIndex} is out of range (1..{beforeCount}).");
+
+            dynamic parentView = views.Item(request.SourceViewIndex);
+            parentView.Update();
+
+            dynamic? auxView = views.AddByAuxiliaryFold(
+                parentView,
+                SeConstants.MmToM(request.FoldStartXMm),
+                SeConstants.MmToM(request.FoldStartYMm),
+                SeConstants.MmToM(request.FoldEndXMm),
+                SeConstants.MmToM(request.FoldEndYMm),
+                SeConstants.MmToM(request.TargetXMm),
+                SeConstants.MmToM(request.TargetYMm));
+
+            if (auxView is null)
+                throw new InvalidOperationException($"Solid Edge failed to create auxiliary view from view #{request.SourceViewIndex}.");
+
+            int afterCount = (int)views.Count;
+            if (afterCount <= beforeCount)
+                throw new InvalidOperationException($"AddByAuxiliaryFold did not add a drawing view (count remained {afterCount}).");
+
+            try { auxView.Update(); } catch (Exception ex) { _logger.LogDebug(ex, "Could not update newly created auxiliary view."); }
+            string auxName = ComInterop.TryGetName(auxView, $"AuxiliaryView_{afterCount}");
+            return new OperationResult(
+                true,
+                $"Added auxiliary view '{auxName}' from view #{request.SourceViewIndex}.",
+                auxName,
+                new { ViewIndex = afterCount, TargetXMm = request.TargetXMm, TargetYMm = request.TargetYMm });
+        }, ct);
+
+    public Task<OperationResult> AddCenterMarkAsync(double xMm, double yMm, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (!double.IsFinite(xMm))
+                throw new ArgumentOutOfRangeException(nameof(xMm), "Center mark X coordinate must be a finite number.");
+            if (!double.IsFinite(yMm))
+                throw new ArgumentOutOfRangeException(nameof(yMm), "Center mark Y coordinate must be a finite number.");
+
+            dynamic draft = GetActiveDoc();
+            dynamic sheet = draft.ActiveSheet;
+            int beforeCount = (int)sheet.CenterMarks.Count;
+
+            dynamic? cm = sheet.CenterMarks.Add(SeConstants.MmToM(xMm), SeConstants.MmToM(yMm), 0.0);
+            if (cm is null)
+                throw new InvalidOperationException("Solid Edge returned null when adding center mark.");
+
+            int afterCount = (int)sheet.CenterMarks.Count;
+            if (afterCount <= beforeCount)
+                throw new InvalidOperationException($"CenterMarks.Add did not add a center mark (count remained {afterCount}).");
+
+            return new OperationResult(
+                true,
+                $"Added center mark at ({xMm:F1}, {yMm:F1}) mm.",
+                $"CenterMark_{afterCount}",
+                new { CenterMarkCount = afterCount, XMm = xMm, YMm = yMm });
+        }, ct);
+
+    public Task<OperationResult> AddCenterLineAsync(
+        double startXMm,
+        double startYMm,
+        double endXMm,
+        double endYMm,
+        CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (!double.IsFinite(startXMm))
+                throw new ArgumentOutOfRangeException(nameof(startXMm), "Center line startXMm must be a finite number.");
+            if (!double.IsFinite(startYMm))
+                throw new ArgumentOutOfRangeException(nameof(startYMm), "Center line startYMm must be a finite number.");
+            if (!double.IsFinite(endXMm))
+                throw new ArgumentOutOfRangeException(nameof(endXMm), "Center line endXMm must be a finite number.");
+            if (!double.IsFinite(endYMm))
+                throw new ArgumentOutOfRangeException(nameof(endYMm), "Center line endYMm must be a finite number.");
+            if (double.Hypot(endXMm - startXMm, endYMm - startYMm) < 1e-3)
+                throw new ArgumentException("Center line start and end points must be distinct.", nameof(endXMm));
+
+            dynamic draft = GetActiveDoc();
+            dynamic sheet = draft.ActiveSheet;
+            int beforeCount = (int)sheet.CenterLines.Count;
+
+            dynamic? cl = sheet.CenterLines.Add(
+                SeConstants.MmToM(startXMm), SeConstants.MmToM(startYMm), 0.0,
+                SeConstants.MmToM(endXMm), SeConstants.MmToM(endYMm), 0.0);
+            if (cl is null)
+                throw new InvalidOperationException("Solid Edge returned null when adding center line.");
+
+            int afterCount = (int)sheet.CenterLines.Count;
+            if (afterCount <= beforeCount)
+                throw new InvalidOperationException($"CenterLines.Add did not add a center line (count remained {afterCount}).");
+
+            return new OperationResult(
+                true,
+                $"Added center line from ({startXMm:F1}, {startYMm:F1}) mm to ({endXMm:F1}, {endYMm:F1}) mm.",
+                $"CenterLine_{afterCount}",
+                new { CenterLineCount = afterCount });
+        }, ct);
+
+    public Task<OperationResult> AddDraftTableAsync(DraftTableRequest request, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (request is null)
+                throw new ArgumentNullException(nameof(request));
+            if (request.ColumnHeaders is null || request.ColumnHeaders.Count == 0)
+                throw new ArgumentException("Draft table requires at least 1 column header.", nameof(request));
+            if (!double.IsFinite(request.OriginXMm) || !double.IsFinite(request.OriginYMm))
+                throw new ArgumentOutOfRangeException(nameof(request), "Table origin coordinates must be finite numbers.");
+            if (!double.IsFinite(request.ColumnWidthMm) || request.ColumnWidthMm <= 0)
+                throw new ArgumentOutOfRangeException(nameof(request), "ColumnWidthMm must be a finite positive number.");
+
+            int colCount = request.ColumnHeaders.Count;
+            int rowCount = request.Rows?.Count ?? 0;
+            // Pre-validate all rows before mutating Draft document state
+            if (request.Rows is not null)
+            {
+                for (int r = 0; r < request.Rows.Count; r++)
+                {
+                    var rowVals = request.Rows[r];
+                    if (rowVals is null)
+                        throw new ArgumentException($"Draft table row at index {r} cannot be null.", nameof(request));
+                    if (rowVals.Count > colCount)
+                        throw new ArgumentException($"Draft table row at index {r} has {rowVals.Count} cells, exceeding the {colCount} column header(s).", nameof(request));
+                }
+            }
+
+            dynamic draft = GetActiveDoc();
+            int beforeCount = (int)draft.Tables.Count;
+
+            dynamic? tbl = draft.Tables.Add();
+            if (tbl is null)
+                throw new InvalidOperationException("Solid Edge Tables.Add returned null.");
+
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(request.Title))
+                {
+                    dynamic title = tbl.Titles.Add();
+                    title.value = request.Title.Trim();
+                }
+
+                double colWidthM = SeConstants.MmToM(request.ColumnWidthMm);
+                for (int c = 0; c < colCount; c++)
+                {
+                    dynamic col = c == 0 ? tbl.Columns.Add(1, false) : tbl.Columns.Add(c, true);
+                    col.Header = string.IsNullOrWhiteSpace(request.ColumnHeaders[c]) ? $"Col{c + 1}" : request.ColumnHeaders[c];
+                    col.Width = colWidthM;
+                }
+
+                for (int r = 0; r < rowCount; r++)
+                {
+                    dynamic row = r == 0 ? tbl.Rows.Add(1, false) : tbl.Rows.Add(r, true);
+                    var rowVals = request.Rows![r];
+                    for (int c = 0; c < rowVals.Count; c++)
+                        tbl.Cell(r + 1, c + 1).value = rowVals[c] ?? "";
+                }
+
+                tbl.SetOrigin(SeConstants.MmToM(request.OriginXMm), SeConstants.MmToM(request.OriginYMm));
+                tbl.Update();
+
+                int afterCount = (int)draft.Tables.Count;
+                if (afterCount <= beforeCount)
+                    throw new InvalidOperationException($"Tables.Add did not add a table (count remained {afterCount}).");
+
+                int actualCols = (int)tbl.Columns.Count;
+                int actualRows = (int)tbl.Rows.Count;
+                if (actualCols != colCount || actualRows != rowCount)
+                    throw new InvalidOperationException($"Draft table dimensions mismatch: expected {colCount}x{rowCount}, got {actualCols}x{actualRows}.");
+
+                string tblName = ComInterop.TryGetName(tbl, $"Table_{afterCount}");
+                return new OperationResult(
+                    true,
+                    $"Added draft table '{tblName}' ({actualCols} col(s) × {actualRows} row(s)) at ({request.OriginXMm:F1}, {request.OriginYMm:F1}) mm.",
+                    tblName,
+                    new { TableIndex = afterCount, ColumnCount = actualCols, RowCount = actualRows });
+            }
+            catch
+            {
+                try { tbl.Delete(); }
+                catch (Exception delEx) { _logger.LogWarning(delEx, "Could not delete partially populated draft table after failure."); }
+                throw;
+            }
+        }, ct);
+
     private static List<DraftSheetInfo> EnumerateWorkingSheets(dynamic draft, ILogger logger)
     {
         dynamic sheets = draft.Sheets;

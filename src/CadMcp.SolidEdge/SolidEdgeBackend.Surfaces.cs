@@ -1,6 +1,7 @@
 using CadMcp.Core.Models;
 using CadMcp.SolidEdge.Interop;
 using CadMcp.SolidEdge.Resolution;
+using CadMcp.SolidEdge.Sketching;
 using Microsoft.Extensions.Logging;
 
 namespace CadMcp.SolidEdge;
@@ -103,7 +104,7 @@ public sealed partial class SolidEdgeBackend
                 true,
                 $"Created construction extruded surface ({segCount} segment(s), depth {depthMm:F2} mm).",
                 ComInterop.TryGetName(surf, $"ExtrudedSurface_{total}"),
-                new { SurfaceIndex = total });
+                new { SurfaceIndex = total, ConstructionIndex = (int)doc.Constructions.Count });
         }, ct);
 
     public Task<OperationResult> CreateOffsetSurfaceAsync(
@@ -140,7 +141,7 @@ public sealed partial class SolidEdgeBackend
                 true,
                 $"Created construction offset surface ({offsetMm:F2} mm) from face #{faceIndex}.",
                 ComInterop.TryGetName(surf, $"OffsetSurface_{total}"),
-                new { SurfaceIndex = total });
+                new { SurfaceIndex = total, ConstructionIndex = (int)doc.Constructions.Count });
         }, ct);
 
     public Task<OperationResult> ThickenSurfaceAsync(
@@ -169,34 +170,12 @@ public sealed partial class SolidEdgeBackend
                 ? (fromOffsetSurfaces ? "Offset" : "Extruded")
                 : surfaceCollection.Trim();
 
-            string collName = resolvedColl.ToLowerInvariant() switch
-            {
-                "extruded" or "extrudedsurfaces" => "ExtrudedSurfaces",
-                "offset" or "offsetsurfaces" => "OffsetSurfaces",
-                "revolved" or "revolvedsurfaces" => "RevolvedSurfaces",
-                "lofted" or "loftedsurfaces" => "LoftedSurfaces",
-                "swept" or "sweptsurfaces" => "SweptSurfaces",
-                "stitch" or "stitchsurfaces" => "StitchSurfaces",
-                "copy" or "copysurfaces" => "CopySurfaces",
-                _ => throw new ArgumentException(
-                    $"Unsupported surfaceCollection '{resolvedColl}'. Expected Extruded, Offset, Revolved, Lofted, Swept, Stitch, or Copy.",
-                    nameof(surfaceCollection))
-            };
+            string collName = NormalizeSurfaceCollectionName(resolvedColl, nameof(surfaceCollection));
 
             dynamic doc = GetActiveDoc();
             ReferenceResolver.EnsureOrderedMode(doc);
 
-            dynamic collection = collName switch
-            {
-                "ExtrudedSurfaces" => doc.Constructions.ExtrudedSurfaces,
-                "OffsetSurfaces" => doc.Constructions.OffsetSurfaces,
-                "RevolvedSurfaces" => doc.Constructions.RevolvedSurfaces,
-                "LoftedSurfaces" => doc.Constructions.LoftedSurfaces,
-                "SweptSurfaces" => doc.Constructions.SweptSurfaces,
-                "StitchSurfaces" => doc.Constructions.StitchSurfaces,
-                "CopySurfaces" => doc.Constructions.CopySurfaces,
-                _ => throw new InvalidOperationException($"Unhandled surface collection '{collName}'.")
-            };
+            dynamic collection = GetSurfaceCollection(doc, collName);
 
             int surfCount = (int)collection.Count;
             if (surfaceIndex < 1 || surfaceIndex > surfCount)
@@ -342,7 +321,7 @@ public sealed partial class SolidEdgeBackend
                 true,
                 $"Created construction revolved surface ({segCount} segment(s), {angleDeg:F1}°).",
                 ComInterop.TryGetName(surf, $"RevolvedSurface_{total}"),
-                new { SurfaceIndex = total, Collection = "RevolvedSurfaces" });
+                new { SurfaceIndex = total, Collection = "RevolvedSurfaces", ConstructionIndex = (int)doc.Constructions.Count });
         }, ct);
 
     public Task<OperationResult> CreateCopySurfaceAsync(int faceIndex, CancellationToken ct = default) =>
@@ -419,4 +398,415 @@ public sealed partial class SolidEdgeBackend
                 ComInterop.TryGetName(feat, "DeleteFace"),
                 new { DeletedFaceCount = deletedCount, Healed = heal });
         }, ct);
+
+    // === Tier 4: Lofted Surfaces, Swept Surfaces, Stitch Surfaces & Trim Surfaces ===
+
+    public Task<OperationResult> CreateLoftedSurfaceAsync(LoftedSurfaceRequest request, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (request is null)
+                throw new ArgumentNullException(nameof(request));
+            if (request.Sections is null || request.Sections.Count < 2)
+                throw new ArgumentException("Lofted surface requires at least 2 cross-section profiles.", nameof(request));
+
+            // Pre-validate all sections before mutating document state
+            for (int i = 0; i < request.Sections.Count; i++)
+            {
+                var s = request.Sections[i];
+                if (s is null)
+                    throw new ArgumentException($"Loft surface section at index {i} cannot be null.", nameof(request));
+                if (string.IsNullOrWhiteSpace(s.ShapeType))
+                    throw new ArgumentException($"Loft surface section #{i + 1} requires a non-empty ShapeType.", nameof(request));
+                if (!double.IsFinite(s.PlaneOffsetMm) || !double.IsFinite(s.CenterXMm) || !double.IsFinite(s.CenterYMm))
+                    throw new ArgumentOutOfRangeException(nameof(request), $"Loft surface section #{i + 1} has non-finite offset or center coordinates.");
+                if (i > 0 && Math.Abs(s.PlaneOffsetMm - request.Sections[i - 1].PlaneOffsetMm) < 1e-4)
+                    throw new ArgumentException($"Loft surface sections #{i} and #{i + 1} lie on coincident planes (PlaneOffsetMm={s.PlaneOffsetMm}).", nameof(request));
+                if (s.ShapeType.Equals("Circle", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!s.DiameterMm.HasValue || !double.IsFinite(s.DiameterMm.Value) || s.DiameterMm.Value <= 0)
+                        throw new ArgumentOutOfRangeException(nameof(request), $"Circle loft surface section #{i + 1} requires a finite positive DiameterMm.");
+                }
+                else if (s.ShapeType.Equals("Rectangle", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!s.WidthMm.HasValue || !double.IsFinite(s.WidthMm.Value) || s.WidthMm.Value <= 0 ||
+                        !s.DepthMm.HasValue || !double.IsFinite(s.DepthMm.Value) || s.DepthMm.Value <= 0)
+                        throw new ArgumentOutOfRangeException(nameof(request), $"Rectangle loft surface section #{i + 1} requires finite positive WidthMm and DepthMm.");
+                }
+                else if (s.ShapeType.Equals("Polygon", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (s.PolygonPointsMm is null || s.PolygonPointsMm.Count < 3)
+                        throw new ArgumentException($"Polygon loft surface section #{i + 1} requires at least 3 points.", nameof(request));
+                    for (int pi = 0; pi < s.PolygonPointsMm.Count; pi++)
+                    {
+                        var pt = s.PolygonPointsMm[pi];
+                        if (pt is null)
+                            throw new ArgumentException($"Polygon loft surface section #{i + 1} point at index {pi} cannot be null.", nameof(request));
+                        if (!double.IsFinite(pt.X) || !double.IsFinite(pt.Y))
+                            throw new ArgumentOutOfRangeException(nameof(request), $"Polygon loft surface section #{i + 1} contains non-finite coordinates.");
+                    }
+                    for (int pi = 0; pi < s.PolygonPointsMm.Count; pi++)
+                    {
+                        var p1 = s.PolygonPointsMm[pi];
+                        var p2 = s.PolygonPointsMm[(pi + 1) % s.PolygonPointsMm.Count];
+                        if (double.Hypot(p2.X - p1.X, p2.Y - p1.Y) < 1e-4)
+                            throw new ArgumentException($"Polygon loft surface section #{i + 1} segment {pi} has zero length.", nameof(request));
+                    }
+                }
+                else
+                {
+                    throw new ArgumentException($"Unsupported loft surface section ShapeType '{s.ShapeType}'. Expected Circle, Rectangle, or Polygon.", nameof(request));
+                }
+            }
+
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.EnsureOrderedMode(doc);
+
+            int n = request.Sections.Count;
+            var sectionObjs = new object[n];
+            var secTypes = new int[n];
+            var origins = new object[n];
+            var builtProfiles = new List<BuiltProfile>(n);
+
+            for (int i = 0; i < n; i++)
+            {
+                var s = request.Sections[i];
+                dynamic rp = ReferenceResolver.ResolveRefPlane(doc, request.BasePlane, s.PlaneOffsetMm);
+                var builder = SketchProfileBuilder.Begin(doc, rp, _logger);
+
+                if (s.ShapeType.Equals("Circle", StringComparison.OrdinalIgnoreCase))
+                    builder.AddCircle(s.CenterXMm, s.CenterYMm, s.DiameterMm!.Value);
+                else if (s.ShapeType.Equals("Rectangle", StringComparison.OrdinalIgnoreCase))
+                    builder.AddRectangle(s.CenterXMm, s.CenterYMm, s.WidthMm!.Value, s.DepthMm!.Value);
+                else
+                    builder.AddClosedPolygon(s.PolygonPointsMm!);
+
+                var built = builder.CompleteClosed($"LoftSurfSection_{i + 1}");
+                builtProfiles.Add(built);
+                sectionObjs[i] = (object)built.Profile;
+                secTypes[i] = SeConstants.IgProfileBasedCrossSection;
+                origins[i] = built.OriginOnCurveM;
+            }
+
+            int beforeCount = (int)doc.Constructions.LoftedSurfaces.Count;
+            dynamic? surf = ComInterop.Invoke(
+                (object)doc.Constructions.LoftedSurfaces,
+                "Add",
+                _logger,
+                n,
+                ComInterop.ToDispatchArray(sectionObjs),
+                secTypes,
+                origins,
+                SeConstants.IgNone,
+                SeConstants.IgNone,
+                SeConstants.IgNone,
+                0.0,
+                SeConstants.IgNone,
+                0.0,
+                Type.Missing,
+                Type.Missing,
+                request.WantEndCaps);
+
+            if (surf is null)
+                throw new InvalidOperationException("Solid Edge failed to create the construction lofted surface.");
+
+            ReferenceResolver.ValidateFeatureStatus(surf, "LoftedSurface");
+            int afterCount = (int)doc.Constructions.LoftedSurfaces.Count;
+            if (afterCount <= beforeCount)
+                throw new InvalidOperationException($"LoftedSurfaces.Add did not add a surface (count remained {afterCount}).");
+
+            foreach (var bp in builtProfiles) bp.Hide();
+            ReferenceResolver.FitActiveView(doc);
+
+            int faceCount = (int)surf.Faces(SeConstants.IgQueryAll).Count;
+            if (faceCount == 0)
+                throw new InvalidOperationException("LoftedSurfaces.Add produced a construction surface with 0 faces.");
+
+            return new OperationResult(
+                true,
+                $"Created {n}-section construction lofted surface ({faceCount} face(s)).",
+                ComInterop.TryGetName(surf, $"LoftedSurface_{afterCount}"),
+                new { SurfaceIndex = afterCount, Collection = "LoftedSurfaces", FaceCount = faceCount, ConstructionIndex = (int)doc.Constructions.Count });
+        }, ct);
+
+    public Task<OperationResult> CreateSweptSurfaceAsync(SweptSurfaceRequest request, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (request is null)
+                throw new ArgumentNullException(nameof(request));
+            if (request.PathPointsMm is null || request.PathPointsMm.Count < 2)
+                throw new ArgumentException("Swept surface path requires at least 2 points.", nameof(request));
+            if (!double.IsFinite(request.SectionDiameterMm) || request.SectionDiameterMm <= 0)
+                throw new ArgumentOutOfRangeException(nameof(request), "SectionDiameterMm must be a finite positive number.");
+
+            for (int i = 0; i < request.PathPointsMm.Count; i++)
+            {
+                var pt = request.PathPointsMm[i];
+                if (pt is null)
+                    throw new ArgumentException($"Swept surface path point at index {i} cannot be null.", nameof(request));
+                if (!double.IsFinite(pt.X) || !double.IsFinite(pt.Y))
+                    throw new ArgumentOutOfRangeException(nameof(request), $"Swept surface path point at index {i} must have finite coordinates.");
+            }
+            for (int i = 0; i < request.PathPointsMm.Count - 1; i++)
+            {
+                var a = request.PathPointsMm[i];
+                var b = request.PathPointsMm[i + 1];
+                if (double.Hypot(b.X - a.X, b.Y - a.Y) < 1e-4)
+                    throw new ArgumentException($"Swept surface path segment {i} has zero length.", nameof(request));
+            }
+
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.EnsureOrderedMode(doc);
+
+            dynamic pathRefPlane = ReferenceResolver.ResolveRefPlane(doc, request.PathPlane, 0);
+            var p0 = request.PathPointsMm[0];
+            var p1 = request.PathPointsMm[1];
+            bool axisAlignedOnStandard = request.PathPlane.Kind == PlaneReferenceKind.Standard
+                && (Math.Abs(p1.X - p0.X) < 1e-4 || Math.Abs(p1.Y - p0.Y) < 1e-4);
+
+            BuiltProfile pathBuilt;
+            object secRefPlane;
+            double secCenterXMm = 0, secCenterYMm = 0;
+            if (axisAlignedOnStandard)
+            {
+                pathBuilt = SketchProfileBuilder.Begin(doc, pathRefPlane, _logger)
+                    .AddOpenPolyline(request.PathPointsMm)
+                    .CompleteOpen("SweptSurfPath");
+                (secRefPlane, secCenterXMm, secCenterYMm) = ReferenceResolver.ResolveSweepSectionPlane(
+                    (object)doc, request.PathPlane.Standard, p0, p1);
+            }
+            else
+            {
+                pathBuilt = SketchProfileBuilder.BeginInSketch(doc, pathRefPlane, _logger)
+                    .AddOpenPolyline(request.PathPointsMm)
+                    .CompleteOpen("SweptSurfPath");
+                if (pathBuilt.FirstCurve is null)
+                    throw new ArgumentException("Sweep path collapsed to zero non-degenerate segments.");
+                secRefPlane = ReferenceResolver.ResolveNormalToCurvePlane(
+                    (object)doc, pathBuilt.FirstCurve, (object)pathRefPlane);
+            }
+
+            var secBuilt = SketchProfileBuilder.Begin((object)doc, secRefPlane, _logger)
+                .AddCircle(secCenterXMm, secCenterYMm, request.SectionDiameterMm)
+                .CompleteClosed("SweptSurfSection");
+
+            int beforeCount = (int)doc.Constructions.SweptSurfaces.Count;
+            object[] origins = [secBuilt.OriginOnCurveM];
+            int origRef = 0;
+            object?[] callArgs =
+            [
+                1,
+                ComInterop.ToDispatchArray((object)pathBuilt.Profile),
+                SeConstants.IgProfileBasedCrossSection,
+                1,
+                ComInterop.ToDispatchArray((object)secBuilt.Profile),
+                SeConstants.IgProfileBasedCrossSection,
+                origins,
+                origRef,
+                SeConstants.IgNone,
+                SeConstants.IgNone,
+                request.WantEndCaps
+            ];
+            dynamic? surf = ComInterop.InvokeByRef((object)doc.Constructions.SweptSurfaces, "AddEx", [1, 4, 7], _logger, callArgs);
+            if (surf is null)
+                throw new InvalidOperationException("Solid Edge failed to create the construction swept surface.");
+
+            ReferenceResolver.ValidateFeatureStatus(surf, "SweptSurface");
+            int afterCount = (int)doc.Constructions.SweptSurfaces.Count;
+            if (afterCount <= beforeCount)
+                throw new InvalidOperationException($"SweptSurfaces.AddEx did not add a surface (count remained {afterCount}).");
+
+            pathBuilt.Hide();
+            secBuilt.Hide();
+            ReferenceResolver.FitActiveView(doc);
+
+            int faceCount = (int)surf.Faces(SeConstants.IgQueryAll).Count;
+            if (faceCount == 0)
+                throw new InvalidOperationException("SweptSurfaces.AddEx produced a construction surface with 0 faces.");
+
+            return new OperationResult(
+                true,
+                $"Created construction swept surface (Ø{request.SectionDiameterMm:F2} mm along {request.PathPointsMm.Count}-point path, {faceCount} face(s)).",
+                ComInterop.TryGetName(surf, $"SweptSurface_{afterCount}"),
+                new { SurfaceIndex = afterCount, Collection = "SweptSurfaces", FaceCount = faceCount, ConstructionIndex = (int)doc.Constructions.Count });
+        }, ct);
+
+    public Task<OperationResult> StitchSurfacesAsync(
+        IReadOnlyList<SurfaceReference> surfaces,
+        bool heal = true,
+        double toleranceMm = 0.1,
+        CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (surfaces is null || surfaces.Count < 2)
+                throw new ArgumentException("Stitching requires at least 2 construction surface references.", nameof(surfaces));
+            if (!double.IsFinite(toleranceMm) || toleranceMm <= 0)
+                throw new ArgumentOutOfRangeException(nameof(toleranceMm), "Stitch tolerance must be a finite positive number.");
+
+            var normalizedRefs = new List<(string CollName, int Index)>(surfaces.Count);
+            var seenRefs = new HashSet<(string CollName, int Index)>();
+            for (int i = 0; i < surfaces.Count; i++)
+            {
+                var sref = surfaces[i];
+                if (sref is null)
+                    throw new ArgumentException($"Surface reference at index {i} cannot be null.", nameof(surfaces));
+                if (sref.Index < 1)
+                    throw new ArgumentOutOfRangeException(nameof(surfaces), $"Surface index at position {i} must be a 1-based positive integer.");
+                string collName = NormalizeSurfaceCollectionName(sref.Collection, nameof(surfaces));
+                if (!seenRefs.Add((collName, sref.Index)))
+                    throw new ArgumentException($"Duplicate surface reference ({collName}[{sref.Index}]) cannot be stitched with itself.", nameof(surfaces));
+                normalizedRefs.Add((collName, sref.Index));
+            }
+
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.EnsureOrderedMode(doc);
+
+            var surfObjs = new object[normalizedRefs.Count];
+            for (int i = 0; i < normalizedRefs.Count; i++)
+            {
+                var (collName, idx) = normalizedRefs[i];
+                dynamic coll = GetSurfaceCollection(doc, collName);
+                int count = (int)coll.Count;
+                if (idx > count)
+                    throw new ArgumentOutOfRangeException(nameof(surfaces), $"Surface index {idx} is out of range (1..{count}) in {collName}.");
+                surfObjs[i] = (object)coll.Item(idx);
+            }
+
+            int beforeCount = (int)doc.Constructions.StitchSurfaces.Count;
+            object?[] callArgs =
+            [
+                surfObjs.Length,
+                ComInterop.ToDispatchArray(surfObjs),
+                heal,
+                SeConstants.MmToM(toleranceMm)
+            ];
+            dynamic? stitched = ComInterop.InvokeByRef((object)doc.Constructions.StitchSurfaces, "Add", [1], _logger, callArgs);
+            if (stitched is null)
+                throw new InvalidOperationException("Solid Edge failed to stitch the specified construction surfaces.");
+
+            ReferenceResolver.ValidateFeatureStatus(stitched, "StitchSurface");
+            int afterCount = (int)doc.Constructions.StitchSurfaces.Count;
+            if (afterCount <= beforeCount)
+                throw new InvalidOperationException($"StitchSurfaces.Add did not add a stitched surface (count remained {afterCount}).");
+
+            ReferenceResolver.FitActiveView(doc);
+            int faceCount = (int)stitched.Faces(SeConstants.IgQueryAll).Count;
+            if (faceCount == 0)
+                throw new InvalidOperationException("StitchSurfaces.Add produced a stitched surface with 0 faces.");
+
+            return new OperationResult(
+                true,
+                $"Stitched {surfObjs.Length} construction surfaces into '{ComInterop.TryGetName(stitched, $"StitchedSurface_{afterCount}")}' ({faceCount} face(s), tolerance {toleranceMm:F3} mm).",
+                ComInterop.TryGetName(stitched, $"StitchedSurface_{afterCount}"),
+                new { SurfaceIndex = afterCount, Collection = "StitchSurfaces", FaceCount = faceCount, ConstructionIndex = (int)doc.Constructions.Count });
+        }, ct);
+
+    public Task<OperationResult> TrimSurfaceAsync(TrimSurfaceRequest request, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (request is null)
+                throw new ArgumentNullException(nameof(request));
+            if (request.ConstructionIndex < 1)
+                throw new ArgumentOutOfRangeException(nameof(request), "ConstructionIndex must be a 1-based positive integer.");
+            if (!double.IsFinite(request.PlaneOffsetMm))
+                throw new ArgumentOutOfRangeException(nameof(request), "PlaneOffsetMm must be finite.");
+            if (!Enum.IsDefined(request.AreaSide))
+                throw new ArgumentOutOfRangeException(nameof(request), $"Unsupported TrimSurfaceSide: {request.AreaSide}.");
+
+            int sideConst = request.AreaSide == TrimSurfaceSide.Right ? SeConstants.IgTSRight : SeConstants.IgTSLeft;
+
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.EnsureOrderedMode(doc);
+
+            int cmCount = (int)doc.Constructions.Count;
+            if (request.ConstructionIndex > cmCount)
+                throw new ArgumentOutOfRangeException(nameof(request), $"ConstructionIndex {request.ConstructionIndex} is out of range (1..{cmCount}).");
+
+            dynamic cmTarget = doc.Constructions.Item(request.ConstructionIndex);
+            double areaBeforeMm2 = TryComputeConstructionAreaMm2(cmTarget, _logger);
+            dynamic cutPlane = ReferenceResolver.ResolveRefPlane(doc, request.CuttingPlane, request.PlaneOffsetMm);
+
+            int beforeCount = (int)cmTarget.TrimSurfaces.Count;
+            object?[] callArgs =
+            [
+                1,
+                ComInterop.ToDispatchArray((object)cutPlane),
+                sideConst
+            ];
+            dynamic? trim = ComInterop.InvokeByRef((object)cmTarget.TrimSurfaces, "Add", [1], _logger, callArgs);
+            if (trim is null)
+                throw new InvalidOperationException($"Solid Edge failed to trim construction surface #{request.ConstructionIndex}.");
+
+            ReferenceResolver.ValidateFeatureStatus(trim, "TrimSurface");
+            int afterCount = (int)cmTarget.TrimSurfaces.Count;
+            if (afterCount <= beforeCount)
+                throw new InvalidOperationException($"TrimSurfaces.Add did not add a trim feature (count remained {afterCount}).");
+
+            double areaAfterMm2 = TryComputeConstructionAreaMm2(cmTarget, _logger);
+            if (areaBeforeMm2 > 0 && areaAfterMm2 <= 0)
+                throw new InvalidOperationException($"TrimSurface removed all faces of construction model #{request.ConstructionIndex} (remaining area 0 mm²).");
+
+            ReferenceResolver.FitActiveView(doc);
+            return new OperationResult(
+                true,
+                $"Trimmed construction model #{request.ConstructionIndex} with {request.CuttingPlane} (offset {request.PlaneOffsetMm:F2} mm, side {request.AreaSide}).",
+                ComInterop.TryGetName(trim, $"TrimSurface_{afterCount}"),
+                new
+                {
+                    ConstructionIndex = request.ConstructionIndex,
+                    TrimCount = afterCount,
+                    AreaSide = request.AreaSide.ToString(),
+                    AreaBeforeMm2 = Math.Round(areaBeforeMm2, 4),
+                    AreaAfterMm2 = Math.Round(areaAfterMm2, 4)
+                });
+        }, ct);
+
+    private static double TryComputeConstructionAreaMm2(dynamic constructionModel, ILogger logger)
+    {
+        try
+        {
+            dynamic faces = constructionModel.Body.Faces(SeConstants.IgQueryAll);
+            int fc = (int)faces.Count;
+            double totalM2 = 0.0;
+            for (int i = 1; i <= fc; i++)
+                totalM2 += Convert.ToDouble(faces.Item(i).Area);
+            return totalM2 * 1e6;
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "Could not compute construction model surface area.");
+            return -1.0;
+        }
+    }
+
+    private static string NormalizeSurfaceCollectionName(string? collection, string paramName)
+    {
+        if (string.IsNullOrWhiteSpace(collection))
+            throw new ArgumentException("Surface collection name cannot be empty.", paramName);
+        return collection.Trim().ToLowerInvariant() switch
+        {
+            "extruded" or "extrudedsurfaces" => "ExtrudedSurfaces",
+            "offset" or "offsetsurfaces" => "OffsetSurfaces",
+            "revolved" or "revolvedsurfaces" => "RevolvedSurfaces",
+            "lofted" or "loftedsurfaces" => "LoftedSurfaces",
+            "swept" or "sweptsurfaces" => "SweptSurfaces",
+            "stitch" or "stitchsurfaces" => "StitchSurfaces",
+            "copy" or "copysurfaces" => "CopySurfaces",
+            _ => throw new ArgumentException(
+                $"Unsupported surface collection '{collection}'. Expected Extruded, Offset, Revolved, Lofted, Swept, Stitch, or Copy.",
+                paramName)
+        };
+    }
+
+    private static dynamic GetSurfaceCollection(dynamic doc, string canonicalName) =>
+        canonicalName switch
+        {
+            "ExtrudedSurfaces" => doc.Constructions.ExtrudedSurfaces,
+            "OffsetSurfaces" => doc.Constructions.OffsetSurfaces,
+            "RevolvedSurfaces" => doc.Constructions.RevolvedSurfaces,
+            "LoftedSurfaces" => doc.Constructions.LoftedSurfaces,
+            "SweptSurfaces" => doc.Constructions.SweptSurfaces,
+            "StitchSurfaces" => doc.Constructions.StitchSurfaces,
+            "CopySurfaces" => doc.Constructions.CopySurfaces,
+            _ => throw new InvalidOperationException($"Unhandled surface collection '{canonicalName}'.")
+        };
 }

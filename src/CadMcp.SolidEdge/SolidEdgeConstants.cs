@@ -193,6 +193,27 @@ internal static class SeConstants
     // Tier 3: Draft SheetSectionTypeConstants
     public const int IgWorkingSection = 0;
 
+    // Tier 4: TrimSurfaceAreaSideConstants
+    public const int IgTSLeft = 1;
+    public const int IgTSRight = 2;
+
+    // Tier 4: GussetConstants
+    public const int IgGussetNone = 0;
+    public const int IgRoundShape = 3;
+    public const int IgSquareShape = 4;
+    public const int IgIncludeRounding = 5;
+
+    // Tier 4: CloseCornerFeatureConstants
+    public const int SeCloseCornerCloseFaces = 1;
+    public const int SeCloseCornerOverlapFaces = 2;
+    public const int SeCloseCornerTreatmentOff = 3;
+    public const int SeCloseCornerTreatmentIntersect = 4;
+    public const int SeCloseCornerTreatmentCircularCutout = 5;
+    public const int SeCloseCornerTreatmentUCutout = 6;
+    public const int SeCloseCornerTreatmentVCutout = 7;
+    public const int SeCloseCornerTreatmentSquareCutout = 8;
+    public const int SeCloseCornerTreatmentMiter = 9;
+
     // GNTTypePropertyConstants (verified via Solid Edge 2026 live topology)
     public const int GntPlane = -1909484335;
     public const int GntCylinder = -114972029;

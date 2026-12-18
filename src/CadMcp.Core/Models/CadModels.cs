@@ -726,3 +726,93 @@ public sealed record SectionViewRequest(
     double LineEndYMm,
     double TargetXMm,
     double TargetYMm);
+
+// === Tier 4: Advanced Surfacing (Loft, Sweep, Stitch, Trim), Sheet Metal Forming II (Gusset, CloseCorner, Etch) & Draft II (AuxiliaryView, CenterMarks, CenterLines, Tables) ===
+
+public sealed record LoftedSurfaceRequest(
+    IReadOnlyList<LoftSection> Sections,
+    PlaneReference BasePlane = default,
+    bool WantEndCaps = false);
+
+public sealed record SweptSurfaceRequest(
+    IReadOnlyList<Point2D> PathPointsMm,
+    double SectionDiameterMm,
+    PlaneReference PathPlane = default,
+    bool WantEndCaps = false);
+
+public sealed record SurfaceReference(
+    string Collection,
+    int Index);
+
+public enum TrimSurfaceSide
+{
+    Left,
+    Right
+}
+
+public sealed record TrimSurfaceRequest(
+    int ConstructionIndex,
+    PlaneReference CuttingPlane = default,
+    double PlaneOffsetMm = 0,
+    TrimSurfaceSide AreaSide = TrimSurfaceSide.Left);
+
+public sealed record SheetMetalGussetRequest(
+    int? BendFaceIndex = null,
+    int? BendEdgeIndex = null,
+    double DistanceFromEdgeMm = 20.0,
+    double DepthMm = 6.0,
+    double WidthMm = 6.0,
+    double TaperAngleDeg = 0.0,
+    bool RoundShape = true,
+    double FormedRadiusMm = 1.0,
+    bool IncludeRounding = true,
+    double PunchRadiusMm = 1.0,
+    double DieRadiusMm = 1.0);
+
+public enum CloseCornerClosureType
+{
+    CloseFaces,
+    OverlapFaces
+}
+
+public enum CloseCornerTreatmentType
+{
+    Off,
+    Intersect,
+    CircularCutout,
+    UCutout,
+    VCutout,
+    SquareCutout,
+    Miter
+}
+
+public sealed record SheetMetalCloseCornerRequest(
+    int? EdgeIndex = null,
+    CloseCornerClosureType ClosureType = CloseCornerClosureType.CloseFaces,
+    CloseCornerTreatmentType TreatmentType = CloseCornerTreatmentType.Off,
+    double TreatmentDiameterMm = 2.0,
+    double CornerGapMm = 0.5,
+    double OverlapRatio = 0.0);
+
+public sealed record SheetMetalEtchRequest(
+    IReadOnlyList<Point2D> PathPointsMm,
+    bool ClosedProfile = false,
+    PlaneReference Plane = default,
+    double PlaneOffsetMm = 0);
+
+public sealed record AuxiliaryViewRequest(
+    int SourceViewIndex,
+    double FoldStartXMm,
+    double FoldStartYMm,
+    double FoldEndXMm,
+    double FoldEndYMm,
+    double TargetXMm,
+    double TargetYMm);
+
+public sealed record DraftTableRequest(
+    IReadOnlyList<string> ColumnHeaders,
+    IReadOnlyList<IReadOnlyList<string>>? Rows = null,
+    string? Title = null,
+    double OriginXMm = 50.0,
+    double OriginYMm = 250.0,
+    double ColumnWidthMm = 40.0);

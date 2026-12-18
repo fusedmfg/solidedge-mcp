@@ -112,4 +112,63 @@ public sealed class DraftTools(ICadBackend cad)
         var res = await cad.AddSectionViewAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
+
+    [McpServerTool(Name = "cad_add_auxiliary_view"), Description("Add an auxiliary projected drawing view folded from an existing parent drawing view along a 2D fold line on the active Draft (.dft) sheet.")]
+    public async Task<string> AddAuxiliaryViewAsync(
+        [Description("1-based parent drawing view index (from cad_list_drawing_views).")] int sourceViewIndex,
+        [Description("Fold line start X on sheet (mm).")] double foldStartXMm,
+        [Description("Fold line start Y on sheet (mm).")] double foldStartYMm,
+        [Description("Fold line end X on sheet (mm).")] double foldEndXMm,
+        [Description("Fold line end Y on sheet (mm).")] double foldEndYMm,
+        [Description("Target auxiliary view placement X on sheet (mm).")] double targetXMm,
+        [Description("Target auxiliary view placement Y on sheet (mm).")] double targetYMm,
+        CancellationToken ct = default)
+    {
+        var req = new AuxiliaryViewRequest(sourceViewIndex, foldStartXMm, foldStartYMm, foldEndXMm, foldEndYMm, targetXMm, targetYMm);
+        var res = await cad.AddAuxiliaryViewAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_center_mark"), Description("Place a 2D center mark annotation at (xMm, yMm) on the active sheet of a Draft (.dft) document.")]
+    public async Task<string> AddCenterMarkAsync(
+        [Description("Sheet X coordinate (mm).")] double xMm,
+        [Description("Sheet Y coordinate (mm).")] double yMm,
+        CancellationToken ct = default)
+    {
+        var res = await cad.AddCenterMarkAsync(xMm, yMm, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_center_line"), Description("Place a 2D center line annotation between (startXMm, startYMm) and (endXMm, endYMm) on the active sheet of a Draft (.dft) document.")]
+    public async Task<string> AddCenterLineAsync(
+        [Description("Center line start X on sheet (mm).")] double startXMm,
+        [Description("Center line start Y on sheet (mm).")] double startYMm,
+        [Description("Center line end X on sheet (mm).")] double endXMm,
+        [Description("Center line end Y on sheet (mm).")] double endYMm,
+        CancellationToken ct = default)
+    {
+        var res = await cad.AddCenterLineAsync(startXMm, startYMm, endXMm, endYMm, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_draft_table"), Description("Add a general 2D drawing table (e.g. revision block, inspection table, tolerance schedule) to the active Draft (.dft) document.")]
+    public async Task<string> AddDraftTableAsync(
+        [Description("JSON array of column header strings, e.g. [\"Rev\",\"Date\",\"Description\"].")] string columnHeadersJson,
+        [Description("Optional JSON 2D array of row cell values, e.g. [[\"A\",\"2026-12-17\",\"Initial release\"]].")] string? rowsJson = null,
+        [Description("Optional table title banner.")] string? title = null,
+        [Description("Table anchor X on sheet (mm, default 50).")] double originXMm = 50.0,
+        [Description("Table anchor Y on sheet (mm, default 250).")] double originYMm = 250.0,
+        [Description("Uniform column width (mm, default 40).")] double columnWidthMm = 40.0,
+        CancellationToken ct = default)
+    {
+        var headers = JsonSerializer.Deserialize<List<string>>(columnHeadersJson, JsonOpts)
+            ?? throw new ArgumentException("Invalid columnHeadersJson.", nameof(columnHeadersJson));
+        IReadOnlyList<IReadOnlyList<string>>? rows = string.IsNullOrWhiteSpace(rowsJson)
+            ? null
+            : JsonSerializer.Deserialize<List<List<string>>>(rowsJson, JsonOpts)
+                ?? throw new ArgumentException("Invalid rowsJson.", nameof(rowsJson));
+        var req = new DraftTableRequest(headers, rows, title, originXMm, originYMm, columnWidthMm);
+        var res = await cad.AddDraftTableAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
 }

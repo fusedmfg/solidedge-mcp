@@ -181,4 +181,58 @@ public sealed class SheetMetalTools(ICadBackend cad)
         var res = await cad.RebendSheetMetalAsync(unbentFaceIndex, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
+
+    [McpServerTool(Name = "cad_add_sheet_metal_gusset"), Description("Add a stamped stiffening gusset across a cylindrical sheet metal bend. Omit bendFaceIndex/bendEdgeIndex to auto-resolve the first cylindrical bend.")]
+    public async Task<string> AddSheetMetalGussetAsync(
+        [Description("Optional 1-based cylindrical bend face index (omit to auto-select first cylindrical bend).")] int? bendFaceIndex = null,
+        [Description("Optional 1-based edge index on the bend face (omit to auto-resolve).")] int? bendEdgeIndex = null,
+        [Description("Distance from bend edge to gusset center (mm, default 20).")] double distanceFromEdgeMm = 20.0,
+        [Description("Gusset depth (mm, default 6).")] double depthMm = 6.0,
+        [Description("Gusset width (mm, default 6).")] double widthMm = 6.0,
+        [Description("Sidewall taper angle in degrees [0, 89), default 0.")] double taperAngleDeg = 0.0,
+        [Description("True for round gusset shape (default), false for square.")] bool roundShape = true,
+        [Description("Formed radius (mm, default 1.0).")] double formedRadiusMm = 1.0,
+        [Description("Include punch/die rounding (default true).")] bool includeRounding = true,
+        [Description("Punch radius (mm, default 1.0).")] double punchRadiusMm = 1.0,
+        [Description("Die radius (mm, default 1.0).")] double dieRadiusMm = 1.0,
+        CancellationToken ct = default)
+    {
+        var req = new SheetMetalGussetRequest(
+            bendFaceIndex, bendEdgeIndex, distanceFromEdgeMm, depthMm, widthMm,
+            taperAngleDeg, roundShape, formedRadiusMm, includeRounding, punchRadiusMm, dieRadiusMm);
+        var res = await cad.AddSheetMetalGussetAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_sheet_metal_close_corner"), Description("Close a 2-bend corner where two adjacent sheet metal flanges meet. Omit edgeIndex to auto-resolve a valid corner edge.")]
+    public async Task<string> AddSheetMetalCloseCornerAsync(
+        [Description("Optional 1-based corner edge index from cad_query_edges (omit to auto-resolve).")] int? edgeIndex = null,
+        [Description("Closure type: CloseFaces (default) or OverlapFaces.")] string closureType = "CloseFaces",
+        [Description("Corner treatment: Off (default), Intersect, CircularCutout, UCutout, VCutout, SquareCutout, or Miter.")] string treatmentType = "Off",
+        [Description("Treatment cutout diameter in mm (default 2.0).")] double treatmentDiameterMm = 2.0,
+        [Description("Corner gap in mm (default 0.5).")] double cornerGapMm = 0.5,
+        [Description("Overlap ratio [0, 1] when closureType=OverlapFaces (default 0.0).")] double overlapRatio = 0.0,
+        CancellationToken ct = default)
+    {
+        var parsedClosure = EnumParser.ParseStrict<CloseCornerClosureType>(closureType, nameof(closureType));
+        var parsedTreatment = EnumParser.ParseStrict<CloseCornerTreatmentType>(treatmentType, nameof(treatmentType));
+        var req = new SheetMetalCloseCornerRequest(edgeIndex, parsedClosure, parsedTreatment, treatmentDiameterMm, cornerGapMm, overlapRatio);
+        var res = await cad.AddSheetMetalCloseCornerAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_sheet_metal_etch"), Description("Add a sheet metal etch (laser/scribe marking path) from an open or closed 2D polyline profile on the active sheet metal document.")]
+    public async Task<string> AddSheetMetalEtchAsync(
+        [Description("JSON array of 2D polyline points in mm, e.g. [{\"X\":-20,\"Y\":0},{\"X\":20,\"Y\":0}].")] string pathPointsJson,
+        [Description("Close the polyline loop (default false).")] bool closedProfile = false,
+        [Description("Reference plane: TopXY (default), FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string plane = "TopXY",
+        [Description("Optional plane offset (mm).")] double planeOffsetMm = 0,
+        CancellationToken ct = default)
+    {
+        var pts = JsonSerializer.Deserialize<List<Point2D>>(pathPointsJson, JsonOpts)
+            ?? throw new ArgumentException("Invalid pathPointsJson.", nameof(pathPointsJson));
+        var req = new SheetMetalEtchRequest(pts, closedProfile, PlaneReference.Parse(plane), planeOffsetMm);
+        var res = await cad.AddSheetMetalEtchAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
 }

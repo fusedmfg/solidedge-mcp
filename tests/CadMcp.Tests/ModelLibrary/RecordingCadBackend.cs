@@ -888,6 +888,92 @@ public sealed class RecordingCadBackend : ICadBackend
         return Task.FromResult(new OperationResult(true, "SectionView", "SectionView_1"));
     }
 
+    // === Tier 4 Implementations ===
+
+    public Task<OperationResult> CreateLoftedSurfaceAsync(LoftedSurfaceRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("LoftedSurface");
+        _callLog.Add($"CreateLoftedSurface({request.Sections.Count})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> CreateSweptSurfaceAsync(SweptSurfaceRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("SweptSurface");
+        _callLog.Add($"CreateSweptSurface(D={request.SectionDiameterMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> StitchSurfacesAsync(IReadOnlyList<SurfaceReference> surfaces, bool heal = true, double toleranceMm = 0.1, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("StitchSurface");
+        _callLog.Add($"StitchSurfaces({surfaces.Count})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> TrimSurfaceAsync(TrimSurfaceRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("TrimSurface");
+        _callLog.Add($"TrimSurface({request.ConstructionIndex},{request.AreaSide})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddSheetMetalGussetAsync(SheetMetalGussetRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("Gusset");
+        _callLog.Add($"AddGusset({request.DepthMm}x{request.WidthMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddSheetMetalCloseCornerAsync(SheetMetalCloseCornerRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("CloseCorner");
+        _callLog.Add($"AddCloseCorner({request.ClosureType},{request.TreatmentType})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddSheetMetalEtchAsync(SheetMetalEtchRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("Etch");
+        _callLog.Add($"AddEtch({request.PathPointsMm.Count})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddAuxiliaryViewAsync(AuxiliaryViewRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"AddAuxiliaryView({request.SourceViewIndex})");
+        return Task.FromResult(new OperationResult(true, "AuxiliaryView", "AuxiliaryView_1"));
+    }
+
+    public Task<OperationResult> AddCenterMarkAsync(double xMm, double yMm, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"AddCenterMark({xMm},{yMm})");
+        return Task.FromResult(new OperationResult(true, "CenterMark", "CenterMark_1"));
+    }
+
+    public Task<OperationResult> AddCenterLineAsync(double startXMm, double startYMm, double endXMm, double endYMm, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"AddCenterLine({startXMm},{startYMm},{endXMm},{endYMm})");
+        return Task.FromResult(new OperationResult(true, "CenterLine", "CenterLine_1"));
+    }
+
+    public Task<OperationResult> AddDraftTableAsync(DraftTableRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"AddDraftTable({request.ColumnHeaders.Count})");
+        return Task.FromResult(new OperationResult(true, "Table", "Table_1"));
+    }
+
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     private void EnsureActiveDoc()
