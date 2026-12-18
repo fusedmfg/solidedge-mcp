@@ -114,7 +114,7 @@ For step-by-step setup with **Claude Desktop, Cursor, VS Code Copilot, Gemini CL
 
 ---
 
-## Roadmap (`0.1.0-preview.1`)
+## Roadmap (`0.1.0-preview.2`)
 
 SolidEdge-MCP is in active pre-release development. **Tiers 1–5** (including ruled, bounded, BlueSurf, and Sheet Metal mid-surfaces; draft broken-out sections, GD&T feature control frames, datum frames, and surface finish symbols; and adjustable subassemblies, family of assemblies, and alternate position assemblies) are now live-verified across **140 MCP tools** and **158/158 automated tests**. Upcoming milestones focus on:
 * Release packaging (`v0.1.0-preview.2` Windows Installer rebuild & GitHub Release)

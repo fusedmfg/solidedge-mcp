@@ -1,6 +1,6 @@
 # Distribution, Installation & Upgrade Strategy
 
-`solidedge-mcp` is currently in pre-release (`0.1.0-preview.1`). This document defines the packaging and upgrade paths planned for end-user distribution once we cut `v1.0.0`.
+`solidedge-mcp` is currently in pre-release (`0.1.0-preview.2`). This document defines the packaging and upgrade paths planned for end-user distribution once we cut `v1.0.0`.
 
 ## 1. Distribution Channels
 

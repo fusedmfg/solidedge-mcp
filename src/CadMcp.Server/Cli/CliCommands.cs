@@ -36,7 +36,7 @@ internal static class CliCommands
         Assembly.GetExecutingAssembly()
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
         ?? Assembly.GetExecutingAssembly().GetName().Version?.ToString()
-        ?? "0.1.0-preview.1";
+        ?? "0.1.0-preview.2";
 
     private static int PrintVersion()
     {

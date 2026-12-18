@@ -2,7 +2,7 @@
 ; Supports seamless in-place upgrades via fixed AppId GUID without touching AI client MCP configs.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.0-preview.1"
+  #define MyAppVersion "0.1.0-preview.2"
 #endif
 
 #ifndef PublishDir
