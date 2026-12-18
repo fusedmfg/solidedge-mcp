@@ -36,11 +36,13 @@ Before implementing any new Solid Edge COM surface, inspect the installed intero
   - `StitchSurfaces.Add` takes `InvokeByRef` on `[1]` with `ToDispatchArray(surfaceFeatures)`. `TrimSurfaces.Add` lives on `ConstructionModel` (`doc.Constructions.Item(index).TrimSurfaces`) — note `ConstructionModel` has no `.Name` property, and `Add(1, ref ToDisp(refPlane), igTSLeft=1 / igTSRight=2)` trims cleanly with a `RefPlane`.
   - `CloseCorners.Add` uses `CloseCornerFeatureConstants` (`seCloseCornerCloseFaces = 1`, `seCloseCornerTreatmentOff = 3..9`), NOT `FeaturePropertyConstants`; `Etches.Add(profile)` stores features in `model.Etches` (not `model.Features`); `Model.Beads.Add` consistently returns `E_FAIL (0x80004005)` over late-bound COM in Solid Edge 2026 (falsified dead end).
   - `DraftDocument.Tables.Add()` populates via `Columns.Add(1, false)` / `Columns.Add(c, true)`, `Rows.Add(1, false)` / `Rows.Add(r, true)`, `Cell(r, c).value`, `SetOrigin(xM, yM)`, and `Update()`.
+- **COM BSTR out-params & UI-coupled calls**: Sanitize all COM `ref string` / BSTR out-params with `ComInterop.SanitizeBstr` (strips `\0` and control chars that bypass `string.IsNullOrWhiteSpace`). Wrap UI/window-focus-coupled COM calls (`AutoExplode`, `SetCamera`, `PMIModelViews.Add`, `SaveAsImage`) in `WithActiveWindow` + `app.DoIdle()`.
 
 ## 3. Live Test & Verification Hygiene
 - Every live Solid Edge test class MUST be decorated with `[Collection("SolidEdgeLive")]` so xUnit never runs concurrent tests against the singleton Solid Edge COM process.
 - Assert physical post-conditions (`Body != null`, `VolumeCubicMm > 0`, bounding-box deltas, PNG `FileSizeBytes > 8000`) — never rely solely on "no exception thrown".
 - Do not mask failed topology/feature queries with silent hardcoded fallback indices in live tests.
+- Always hoist `await using var backend = new SolidEdgeBackend();` above `try` and close open docs via `LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend)` in `finally` before `LiveTestCleanup.DeleteDirectoryBestEffort(tmpDir)` so cleanup never masks real failures or leaks open docs into subsequent tests.
 
 ## 4. Architecture & Hygiene
 - Keep `stdout` strictly pure JSON-RPC; route all logging to `stderr` + `RollingFileLoggerProvider`.
