@@ -118,7 +118,7 @@ For step-by-step setup with **Claude Desktop, Cursor, VS Code Copilot, Gemini CL
 
 SolidEdge-MCP is in active pre-release development with a public roadmap toward **100% Siemens Solid Edge 2026 COM SDK coverage**. **Tiers 1–5** are live-verified across **140 MCP tools** and **158/158 automated tests** in [`v0.1.0-preview.2`](https://github.com/fusedmfg/solidedge-mcp/releases/tag/v0.1.0-preview.2).
 
-See **[docs/SDK-COVERAGE-ROADMAP.md](docs/SDK-COVERAGE-ROADMAP.md)** and our **[GitHub Milestones](https://github.com/fusedmfg/solidedge-mcp/milestones)** / **[Roadmap Issues](https://github.com/fusedmfg/solidedge-mcp/issues?q=label%3Aroadmap)** for the full module-by-module plan across **Tiers 6–11** (Advanced 3D Mates & 3D Curves → Family of Parts, Sheet Metal II & Synchronous → Assembly Features & Weldments → Structural Frames, Piping & Wire Harness → Draft Blocks & Subdivision/Mesh → Headless Revision Manager, Structure Editor & Framework/Geometry completeness).
+See **[docs/SDK-COVERAGE-ROADMAP.md](docs/SDK-COVERAGE-ROADMAP.md)**, the live **[GitHub Project Board](https://github.com/users/fusedmfg/projects/3)**, and our **[GitHub Milestones](https://github.com/fusedmfg/solidedge-mcp/milestones)** / **[Roadmap Issues](https://github.com/fusedmfg/solidedge-mcp/issues?q=label%3Aroadmap)** for the full module-by-module plan across **Tiers 6–11** (Advanced 3D Mates & 3D Curves → Family of Parts, Sheet Metal II & Synchronous → Assembly Features & Weldments → Structural Frames, Piping & Wire Harness → Draft Blocks & Subdivision/Mesh → Headless Revision Manager, Structure Editor & Framework/Geometry completeness).
 
 Contributions are welcome—see [CONTRIBUTING.md](CONTRIBUTING.md).
 

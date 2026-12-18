@@ -3,6 +3,7 @@
 This roadmap maps every canonical **Siemens Solid Edge 2026** COM interop module (`interop.SolidEdge*Lib.dll`) to implemented MCP tools (**Tiers 1–5: 140 tools, live-verified in `v0.1.0-preview.2`**) and planned GitHub Milestones & Issues (**Tiers 6–11**) ordered by dependency and engineering value.
 
 Track live progress on GitHub:
+- **Project Board:** https://github.com/users/fusedmfg/projects/3
 - **Milestones:** https://github.com/fusedmfg/solidedge-mcp/milestones
 - **Roadmap Issues:** https://github.com/fusedmfg/solidedge-mcp/issues?q=label%3Aroadmap
 
