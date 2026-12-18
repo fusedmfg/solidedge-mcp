@@ -1,6 +1,6 @@
 # Solid Edge 2026 SDK 100% Coverage Roadmap
 
-This roadmap maps every canonical **Siemens Solid Edge 2026** COM interop module (`interop.SolidEdge*Lib.dll`) to implemented MCP tools (**Tiers 1–5: 140 tools, live-verified in `v0.1.0-preview.2`**) and planned GitHub Milestones & Issues (**Tiers 6–11**) ordered by dependency and engineering value.
+This roadmap maps every canonical **Siemens Solid Edge 2026** COM interop module (`interop.SolidEdge*Lib.dll`) to implemented MCP tools (**Tiers 1–5: 140 tools, live-verified in `v0.1.0-preview.2`**) and planned GitHub Milestones & Issues (**Tiers 6–12**) ordered by dependency and engineering value.
 
 Track live progress on GitHub:
 - **Project Board:** https://github.com/users/fusedmfg/projects/3
@@ -21,7 +21,7 @@ Track live progress on GitHub:
 
 ---
 
-## Planned Sprints to 100% SDK Coverage — Tiers 6–11
+## Planned Sprints to 100% SDK Coverage — Tiers 6–12
 
 Each tier builds directly on the prerequisites established in prior tiers.
 
@@ -50,7 +50,12 @@ Each tier builds directly on the prerequisites established in prior tiers.
 * [#14](https://github.com/fusedmfg/solidedge-mcp/issues/14) **`module:surfacing`** — Subdivision Modeling, BSpline Surfaces, Mesh/Facet Conversion & Geometry Patterns (`SubdivisionFeatures`, `BSplineSurfaces`, `ConvertToMeshes`, `RecoveredBodies`, `MirrorCopyGeometries`, `PatternCopyGeometries`)
 * [#15](https://github.com/fusedmfg/solidedge-mcp/issues/15) **`module:part`** — Sensors, 3D Section Views, Decals, Named Views, Layers, Simplified Models, Solid Sweeps & User-Defined Patterns
 
-### Tier 11 — Headless PDM & Framework/Geometry Completeness (100% SDK Target)
+### Tier 11 — Headless PDM & Framework/Geometry Completeness
 * [#16](https://github.com/fusedmfg/solidedge-mcp/issues/16) **`module:headless-pdm`** — Revision Manager / Design Manager (`interop.SolidEdgeRevisionManagerLib.dll`: Where-Used, Copy, Rename, Replace Links)
 * [#17](https://github.com/fusedmfg/solidedge-mcp/issues/17) **`module:headless-pdm`** — Structure Editor (`interop.SolidEdgeStructureEditorLib.dll`) & Standalone File Properties (`interop.SolidEdgePropAutoLib.dll`)
 * [#18](https://github.com/fusedmfg/solidedge-mcp/issues/18) **`module:framework`** — Application Preferences, Styles, Advanced Parasolid B-Rep Queries (`SolidEdgeGeometryLib`), `SolidEdgeInstallDataLib` & `SolidEdgeScreenCaptureLib`
+
+### Tier 12 — Simulation (FEA / Simcenter NASTRAN) & Generative Design (100% SDK Target)
+* [#24](https://github.com/fusedmfg/solidedge-mcp/issues/24) **`module:simulation`** — Part & Sheet Metal FEA Studies (`StudyOwner`, `Study`: Linear Static, Normal Modes, Linear Buckling, Thermal, Harmonic Response, `LoadOwner`, `ConstraintOwner`, `MeshOwner`, `Solve`, `ResultsOwner`, `CreateSimulationReport`)
+* [#25](https://github.com/fusedmfg/solidedge-mcp/issues/25) **`module:simulation` `module:assembly`** — Assembly FEA, Connectors, Rigid Links & Study Optimization (`AssemblyDocument.StudyOwner`, `AddAllComponents`, `FEAConnector`, `CreateAutoRigidLinks`/`ManualRigidLink`, `GetOptimizationOwner`, `GetEquilibriumResults`)
+* [#26](https://github.com/fusedmfg/solidedge-mcp/issues/26) **`module:simulation` `module:part`** — Generative Design & Topology Optimization (`PartDocument.GenerativeStudies`, `GenerativeStudy`, `DesignSpace`, `PreserveRegions`, `LoadCases`/`Loads`/`Constraints`, `GlobalGravityLoad`, `GlobalPlanarSymmetry`, `Solve`)
