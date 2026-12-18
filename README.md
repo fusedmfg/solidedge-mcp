@@ -13,17 +13,6 @@ Instead of generating fragile STL meshes or hallucinated macros, your AI assista
 
 ---
 
-## Live Solid Edge 2026 Kinematic Showcases
-
-*Captured directly from live Siemens Solid Edge 2026 viewports via `cad_kinematic_sweep` (`DragComponentRotation` + `CheckInterference2`):*
-
-| 3-Stage Compound Spur Gearbox (24T → 18T → 12T) | Articulated Robotic Arm & Gripper Collision Sweep |
-| :---: | :---: |
-| ![3-Stage Compound Spur Gearbox](docs/showcase/gear-train.gif) | ![Articulated Robotic Arm & Gripper Collision Sweep](docs/showcase/robotic-arm.gif) |
-| Cast-iron 4-bolt machined baseplate, stepped 316 stainless shafts, yellow-brass 24T input gear (raised hub + 6 lightening holes), 6061-T6 aluminum 18T idler, and stainless 12T pinion coupled via dual `cad_add_gear_mate` (2:1 overall ratio verified across 18 frames) | 6-bolt cast-iron flanged turret pedestal, sculpted brass lower arm, 6061-T6 aluminum forearm with integrated 2-finger parallel gripper, and 4-bolt stainless guard post swept 90° (`cad_add_axial_mate` + `cad_add_rigid_set`) with live per-step 3D interference detection |
-
----
-
 ## Why SolidEdge-MCP?
 
 | Capability | What It Delivers |
