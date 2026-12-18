@@ -17,10 +17,10 @@ Instead of generating fragile STL meshes or hallucinated macros, your AI assista
 
 *Captured directly from live Siemens Solid Edge 2026 viewports via `cad_kinematic_sweep` (`DragComponentRotation` + `CheckInterference2`):*
 
-| Synchronized 24T:12T Involute Spur Gear Train | Articulated Robotic Arm & 3D Collision Sweep |
+| 3-Stage Compound Spur Gearbox (24T → 18T → 12T) | Articulated Robotic Arm & Gripper Collision Sweep |
 | :---: | :---: |
-| ![Synchronized 24T:12T Gear Train](docs/showcase/gear-train.gif) | ![Articulated Robotic Arm Collision Sweep](docs/showcase/robotic-arm.gif) |
-| Parametric ISO module-2 involute gears (`cad_create_gear`) coupled via `cad_add_gear_mate` (2:1 counter-rotation verified across 18 frames) | Revolute-joint arm (`cad_add_axial_mate` with `fixedRotate: false`) swept 90° with live per-step 3D interference detection against obstacle post |
+| ![3-Stage Compound Spur Gearbox](docs/showcase/gear-train.gif) | ![Articulated Robotic Arm & Gripper Collision Sweep](docs/showcase/robotic-arm.gif) |
+| Cast-iron 4-bolt machined baseplate, stepped 316 stainless shafts, yellow-brass 24T input gear (raised hub + 6 lightening holes), 6061-T6 aluminum 18T idler, and stainless 12T pinion coupled via dual `cad_add_gear_mate` (2:1 overall ratio verified across 18 frames) | 6-bolt cast-iron flanged turret pedestal, sculpted brass lower arm, 6061-T6 aluminum forearm with integrated 2-finger parallel gripper, and 4-bolt stainless guard post swept 90° (`cad_add_axial_mate` + `cad_add_rigid_set`) with live per-step 3D interference detection |
 
 ---
 

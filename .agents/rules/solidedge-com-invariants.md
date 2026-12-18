@@ -56,6 +56,7 @@ Before implementing any new Solid Edge COM surface, inspect the installed intero
 - Assert physical post-conditions (`Body != null`, `VolumeCubicMm > 0`, bounding-box deltas, PNG `FileSizeBytes > 8000`) — never rely solely on "no exception thrown".
 - Do not mask failed topology/feature queries with silent hardcoded fallback indices in live tests.
 - Always hoist `await using var backend = new SolidEdgeBackend();` above `try` and close open docs via `LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend)` in `finally` before `LiveTestCleanup.DeleteDirectoryBestEffort(tmpDir)` so cleanup never masks real failures or leaks open docs into subsequent tests.
+- **Flagship Showcase & Complexity Quality Bar**: Never use toy primitives (bare rectangular sticks, floating bare gears on plain pins, uniform default gray parts) for flagship showcases or README media. Follow the Siemens Solid Edge official tutorials standard (`https://solidedge.siemens.com/en/tutorials/`): engineered multi-feature assemblies (machined baseplates/housings with mounting bosses, lightening pockets/slots, chamfers/fillets, stepped shafts, multi-stage gear trains, multi-link articulated arms with clevises/wrist/gripper), distinct realistic engineering materials (`SetMaterialAsync`), hidden reference triads/planes during renders, and crisp high-res framing.
 
 ## 4. Architecture & Hygiene
 - Keep `stdout` strictly pure JSON-RPC; route all logging to `stderr` + `RollingFileLoggerProvider`.

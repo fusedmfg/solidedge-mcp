@@ -142,60 +142,107 @@ public sealed class Tier6Tests
 
         try
         {
-            // 1. Create a 24-tooth spur gear (m=2mm -> pitch dia 48mm) and a 12-tooth spur pinion (m=2mm -> pitch dia 24mm)
-            //    Center distance = (48 + 24) / 2 = 36 mm
-            string gear24Path = Path.Combine(tmpDir, "gear24.par");
-            string gear12Path = Path.Combine(tmpDir, "gear12.par");
-            string pinPath = Path.Combine(tmpDir, "pin.par");
+            // 3-Stage Compound Spur Gearbox Assembly (ISO m=2.0):
+            //   Gear 1 (24T, D=48mm) at X=-42mm -> Gear 2 (18T, D=36mm) at X=0mm -> Gear 3 (12T, D=24mm) at X=+30mm
+            //   Center distances: (48+36)/2 = 42mm, (36+24)/2 = 30mm
+            string basePath = Path.Combine(tmpDir, "gearbox_baseplate.par");
+            string shaftPath = Path.Combine(tmpDir, "stepped_shaft.par");
+            string gear24Path = Path.Combine(tmpDir, "gear_24T_brass.par");
+            string gear18Path = Path.Combine(tmpDir, "gear_18T_alum.par");
+            string gear12Path = Path.Combine(tmpDir, "gear_12T_steel.par");
 
+            // 1. Machined Cast-Iron Gearbox Baseplate (140x84x10mm + 3 raised bearing bosses + 4 corner M6 bolt holes + shaft bores)
             await backend.CreateNewPartAsync();
-            await backend.CreateGearFeatureAsync(new GearFeatureRequest("ISO", Teeth: 24, ModuleOrDP: 2.0, FaceWidthMm: 10.0, BoreDiameterMm: 8.0));
+            await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(WidthMm: 140.0, DepthMm: 84.0, HeightMm: 10.0, CenterXMm: -6.0, CenterYMm: 0.0));
+            foreach (double sx in new[] { -42.0, 0.0, 30.0 })
+            {
+                await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(DiameterMm: 22.0, HeightMm: 6.0, CenterXMm: sx, CenterYMm: 0.0, PlaneOffsetMm: 10.0));
+                await backend.CreateHoleAsync(new HoleRequest(CenterXMm: sx, CenterYMm: 0.0, DiameterMm: 10.0, DepthMm: 20.0, ThroughAll: true));
+            }
+            foreach (var (bx, by) in new[] { (-64.0, -30.0), (-64.0, 30.0), (52.0, -30.0), (52.0, 30.0) })
+                await backend.CreateHoleAsync(new HoleRequest(CenterXMm: bx, CenterYMm: by, DiameterMm: 6.6, DepthMm: 12.0, ThroughAll: true));
+            await backend.SetMaterialAsync("Iron, grey cast type 40");
+            await backend.SaveDocumentAsync(basePath);
+            await backend.CloseDocumentAsync(false);
+
+            // 2. Stepped Hardened Steel Shaft (flanged collar + precision Ø10mm journal)
+            await backend.CreateNewPartAsync();
+            await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(DiameterMm: 16.0, HeightMm: 6.0));
+            await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(DiameterMm: 10.0, HeightMm: 34.0, PlaneOffsetMm: 6.0));
+            await backend.SetMaterialAsync("Stainless Steel, 316");
+            await backend.SaveDocumentAsync(shaftPath);
+            await backend.CloseDocumentAsync(false);
+
+            // 3. 24T Input Spur Gear (Yellow Brass, raised hub boss + 6 circularly patterned lightening holes)
+            await backend.CreateNewPartAsync();
+            await backend.CreateGearFeatureAsync(new GearFeatureRequest("ISO", Teeth: 24, ModuleOrDP: 2.0, FaceWidthMm: 12.0, BoreDiameterMm: 10.0));
+            await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(DiameterMm: 20.0, HeightMm: 4.0, PlaneOffsetMm: 12.0));
+            await backend.CreateHoleAsync(new HoleRequest(CenterXMm: 0.0, CenterYMm: 0.0, DiameterMm: 10.0, DepthMm: 20.0, ThroughAll: true));
+            for (int k = 0; k < 6; k++)
+            {
+                double rad = k * Math.PI / 3.0;
+                await backend.CreateHoleAsync(new HoleRequest(
+                    CenterXMm: Math.Round(15.5 * Math.Cos(rad), 3),
+                    CenterYMm: Math.Round(15.5 * Math.Sin(rad), 3),
+                    DiameterMm: 5.5, DepthMm: 14.0, ThroughAll: true));
+            }
+            await backend.SetMaterialAsync("Brass, yellow brass");
             await backend.SaveDocumentAsync(gear24Path);
             await backend.CloseDocumentAsync(false);
 
+            // 4. 18T Idler Spur Gear (6061-T6 Aluminum, raised hub boss)
             await backend.CreateNewPartAsync();
-            await backend.CreateGearFeatureAsync(new GearFeatureRequest("ISO", Teeth: 12, ModuleOrDP: 2.0, FaceWidthMm: 10.0, BoreDiameterMm: 8.0));
+            await backend.CreateGearFeatureAsync(new GearFeatureRequest("ISO", Teeth: 18, ModuleOrDP: 2.0, FaceWidthMm: 12.0, BoreDiameterMm: 10.0));
+            await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(DiameterMm: 18.0, HeightMm: 4.0, PlaneOffsetMm: 12.0));
+            await backend.CreateHoleAsync(new HoleRequest(CenterXMm: 0.0, CenterYMm: 0.0, DiameterMm: 10.0, DepthMm: 20.0, ThroughAll: true));
+            await backend.SetMaterialAsync("Aluminum, 6061-T6");
+            await backend.SaveDocumentAsync(gear18Path);
+            await backend.CloseDocumentAsync(false);
+
+            // 5. 12T Output Spur Pinion (316 Stainless Steel, raised hub boss)
+            await backend.CreateNewPartAsync();
+            await backend.CreateGearFeatureAsync(new GearFeatureRequest("ISO", Teeth: 12, ModuleOrDP: 2.0, FaceWidthMm: 12.0, BoreDiameterMm: 10.0));
+            await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(DiameterMm: 15.0, HeightMm: 4.0, PlaneOffsetMm: 12.0));
+            await backend.CreateHoleAsync(new HoleRequest(CenterXMm: 0.0, CenterYMm: 0.0, DiameterMm: 10.0, DepthMm: 20.0, ThroughAll: true));
+            await backend.SetMaterialAsync("Stainless Steel, 316");
             await backend.SaveDocumentAsync(gear12Path);
             await backend.CloseDocumentAsync(false);
 
-            await backend.CreateNewPartAsync();
-            await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(DiameterMm: 8.0, HeightMm: 24.0));
-            await backend.SaveDocumentAsync(pinPath);
-            await backend.CloseDocumentAsync(false);
-
-            // 2. Assemble grounded mounting pins at (0,0,0) and (36,0,0) and mount both gears
+            // 6. Assemble Gearbox: grounded baseplate + 3 grounded stepped shafts + 3 meshing gears seated at Z=16mm
             await backend.CreateNewAssemblyAsync();
-            var pin1 = await backend.AddAssemblyOccurrenceAsync(pinPath, 0, 0, 0);
-            var pin2 = await backend.AddAssemblyOccurrenceAsync(pinPath, 36.0, 0, 0);
-            var g24 = await backend.AddAssemblyOccurrenceAsync(gear24Path, 15.0, 15.0, 6.0);
-            var g12 = await backend.AddAssemblyOccurrenceAsync(gear12Path, 50.0, 15.0, 6.0);
+            var basePlate = await backend.AddAssemblyOccurrenceAsync(basePath, 0, 0, 0);
+            var shaft1 = await backend.AddAssemblyOccurrenceAsync(shaftPath, -42.0, 0, 4.0);
+            var shaft2 = await backend.AddAssemblyOccurrenceAsync(shaftPath, 0.0, 0, 4.0);
+            var shaft3 = await backend.AddAssemblyOccurrenceAsync(shaftPath, 30.0, 0, 4.0);
+            var g24 = await backend.AddAssemblyOccurrenceAsync(gear24Path, -25.0, 20.0, 16.0);
+            var g18 = await backend.AddAssemblyOccurrenceAsync(gear18Path, 15.0, 20.0, 16.0);
+            var g12 = await backend.AddAssemblyOccurrenceAsync(gear12Path, 45.0, 20.0, 16.0);
 
-            // Mate gears axially (FixedRotate=false, UngroundSecond=true) + planar Z=0
-            await backend.AddAxialMateAsync(new AxialMateRequest(pin1.Name, g24.Name, 0, 0, false, UngroundSecond: true, FixedRotate: false));
-            await backend.AddAxialMateAsync(new AxialMateRequest(pin2.Name, g12.Name, 0, 0, false, UngroundSecond: true, FixedRotate: false));
-            await backend.AddAssemblyMateAsync(new AssemblyMateRequest(pin1.Name, g24.Name, "Planar", 1, 1, false));
-            await backend.AddAssemblyMateAsync(new AssemblyMateRequest(pin2.Name, g12.Name, "Planar", 1, 1, false));
+            // Axial mates (FixedRotate=false) onto the 3 stepped shafts + planar Z alignment at Z=16mm
+            await backend.AddAxialMateAsync(new AxialMateRequest(shaft1.Name, g24.Name, 0, 0, false, UngroundSecond: true, FixedRotate: false));
+            await backend.AddAxialMateAsync(new AxialMateRequest(shaft2.Name, g18.Name, 0, 0, false, UngroundSecond: true, FixedRotate: false));
+            await backend.AddAxialMateAsync(new AxialMateRequest(shaft3.Name, g12.Name, 0, 0, false, UngroundSecond: true, FixedRotate: false));
 
-            // Add 24:12 Gear Mate (Flip=true for external meshing counter-rotation)
-            var gearRes = await backend.AddGearMateAsync(new GearMateRequest(
-                g24.Name, g12.Name,
-                Ratio1: 24.0, Ratio2: 12.0,
-                Flip: true, UnlockAxialRotation: true));
-            Assert.True(gearRes.Success);
+            // Dual coupled gear mates: 24T -> 18T (4:3 counter-rotation) and 18T -> 12T (3:2 counter-rotation => overall 2:1!)
+            var gm1 = await backend.AddGearMateAsync(new GearMateRequest(g24.Name, g18.Name, Ratio1: 24.0, Ratio2: 18.0, Flip: true, UnlockAxialRotation: true));
+            var gm2 = await backend.AddGearMateAsync(new GearMateRequest(g18.Name, g12.Name, Ratio1: 18.0, Ratio2: 12.0, Flip: true, UnlockAxialRotation: true));
+            Assert.True(gm1.Success);
+            Assert.True(gm2.Success);
 
             await backend.SetCameraViewAsync(CameraPreset.Isometric);
 
             var before24 = await backend.GetOccurrenceTransformAsync(g24.Name);
+            var before18 = await backend.GetOccurrenceTransformAsync(g18.Name);
             var before12 = await backend.GetOccurrenceTransformAsync(g12.Name);
 
-            // 3. Drive the 24T gear by 30 deg (driven 12T pinion rotates 60 deg = 2 exact tooth pitches on both gears)
+            // 7. Drive the 24T brass input gear by 30 deg (18T counter-rotates 40 deg, 12T co-rotates 60 deg = 2:1 overall!)
             var sweep = await backend.KinematicSweepAsync(new KinematicSweepRequest(
                 g24.Name,
                 DragComponentMode.Rotation,
                 TotalAmount: 30.0,
                 Steps: frameSteps,
                 DirectionX: 0, DirectionY: 0, DirectionZ: 1,
-                TrackedOccurrences: [g24.Name, g12.Name],
+                TrackedOccurrences: [g24.Name, g18.Name, g12.Name],
                 DetectInterference: false,
                 StopOnCollision: false,
                 CaptureFramesDirectory: framesDir,
@@ -205,7 +252,6 @@ public sealed class Tier6Tests
             Assert.Equal(frameSteps, sweep.CompletedSteps);
             Assert.Equal(frameSteps, sweep.Steps.Count);
 
-            // Verify every captured frame PNG is non-blank (> 8 KB)
             foreach (var step in sweep.Steps)
             {
                 Assert.False(string.IsNullOrWhiteSpace(step.CapturedFramePath));
@@ -214,18 +260,21 @@ public sealed class Tier6Tests
                     $"Expected non-blank PNG frame at {step.CapturedFramePath}, got {new FileInfo(step.CapturedFramePath!).Length} bytes.");
             }
 
-            // Verify exact coupled 2:1 rotation ratio between driving 24T gear and driven 12T pinion!
+            // Verify exact 3-stage compound gear train kinematics:
+            //   24T: ~30 deg, 18T: ~40 deg (opposite sign), 12T: ~60 deg (same sign as 24T, 2:1 ratio!)
             var after24 = await backend.GetOccurrenceTransformAsync(g24.Name);
+            var after18 = await backend.GetOccurrenceTransformAsync(g18.Name);
             var after12 = await backend.GetOccurrenceTransformAsync(g12.Name);
             double dRot24 = NormalizeAngleDeltaDeg(after24.RotZDeg - before24.RotZDeg);
+            double dRot18 = NormalizeAngleDeltaDeg(after18.RotZDeg - before18.RotZDeg);
             double dRot12 = NormalizeAngleDeltaDeg(after12.RotZDeg - before12.RotZDeg);
 
             Assert.InRange(Math.Abs(dRot24), 25.0, 35.0);
+            Assert.InRange(Math.Abs(dRot18), 35.0, 45.0);
             Assert.InRange(Math.Abs(dRot12), 55.0, 65.0);
-            // Counter-rotation: opposite signs (Flip = true) and exact 2:1 ratio within tolerance
-            Assert.True(dRot24 * dRot12 < 0, $"Expected counter-rotation (opposite signs), got dRot24={dRot24:F2}, dRot12={dRot12:F2}.");
-            double ratio = Math.Abs(dRot12) / Math.Abs(dRot24);
-            Assert.InRange(ratio, 1.90, 2.10);
+            Assert.True(dRot24 * dRot18 < 0, $"Expected 24T & 18T counter-rotation, got dRot24={dRot24:F2}, dRot18={dRot18:F2}.");
+            Assert.True(dRot18 * dRot12 < 0, $"Expected 18T & 12T counter-rotation, got dRot18={dRot18:F2}, dRot12={dRot12:F2}.");
+            Assert.InRange(Math.Abs(dRot12) / Math.Abs(dRot24), 1.90, 2.10);
         }
         finally
         {
@@ -254,46 +303,116 @@ public sealed class Tier6Tests
 
         try
         {
-            string basePath = Path.Combine(tmpDir, "pedestal.par");
-            string linkPath = Path.Combine(tmpDir, "arm_link.par");
-            string obstaclePath = Path.Combine(tmpDir, "obstacle.par");
+            string basePath = Path.Combine(tmpDir, "robot_pedestal.par");
+            string lowerArmPath = Path.Combine(tmpDir, "lower_arm_link.par");
+            string forearmPath = Path.Combine(tmpDir, "forearm_gripper.par");
+            string guardPostPath = Path.Combine(tmpDir, "workcell_guard_post.par");
 
-            // Pedestal cylinder (D=16mm, H=30mm)
+            // 1. Machined Cast-Iron Robot Pedestal & Turret (Ø96mm 6-bolt base flange + Ø52mm turret + Ø20mm shoulder shaft)
             await backend.CreateNewPartAsync();
-            await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(DiameterMm: 16.0, HeightMm: 30.0));
+            await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(DiameterMm: 96.0, HeightMm: 10.0));
+            for (int k = 0; k < 6; k++)
+            {
+                double rad = k * Math.PI / 3.0;
+                await backend.CreateHoleAsync(new HoleRequest(
+                    CenterXMm: Math.Round(38.0 * Math.Cos(rad), 3),
+                    CenterYMm: Math.Round(38.0 * Math.Sin(rad), 3),
+                    DiameterMm: 8.5, DepthMm: 12.0, ThroughAll: true));
+            }
+            await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(DiameterMm: 52.0, HeightMm: 22.0, PlaneOffsetMm: 10.0));
+            await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(DiameterMm: 20.0, HeightMm: 22.0, PlaneOffsetMm: 32.0));
+            var pedCyls = await backend.QueryFacesAsync("Cylindrical");
+            int pedShaftFaceIdx = pedCyls.First(f => f.MaxMm.Z > 45.0).Index;
+            await backend.SetMaterialAsync("Iron, grey cast type 40");
             await backend.SaveDocumentAsync(basePath);
             await backend.CloseDocumentAsync(false);
 
-            // Robotic arm link: rectangular beam 100x20x10 with shoulder bore at (0,0)
+            // 2. Sculpted Lower Arm Link (Yellow Brass: dog-bone bosses Ø36/Ø32mm, lightening slot, shoulder bore + elbow pivot pin)
             await backend.CreateNewPartAsync();
-            await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(WidthMm: 100.0, DepthMm: 20.0, HeightMm: 10.0, CenterXMm: 40.0, CenterYMm: 0.0));
-            await backend.CreateHoleAsync(new HoleRequest(CenterXMm: 0.0, CenterYMm: 0.0, DiameterMm: 16.0, DepthMm: 10.0, ThroughAll: true));
-            await backend.SaveDocumentAsync(linkPath);
+            await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(DiameterMm: 36.0, HeightMm: 14.0, CenterXMm: 0.0, CenterYMm: 0.0));
+            await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(DiameterMm: 32.0, HeightMm: 14.0, CenterXMm: 85.0, CenterYMm: 0.0));
+            await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(WidthMm: 85.0, DepthMm: 24.0, HeightMm: 14.0, CenterXMm: 42.5, CenterYMm: 0.0));
+            await backend.ExtrudeSlotAsync(new ExtrudeSlotRequest(new Point2D(25.5, 0.0), new Point2D(59.5, 0.0), SlotWidthMm: 10.0, DepthMm: 16.0, IsCutout: true));
+            await backend.CreateHoleAsync(new HoleRequest(CenterXMm: 0.0, CenterYMm: 0.0, DiameterMm: 20.0, DepthMm: 16.0, ThroughAll: true));
+            await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(DiameterMm: 16.0, HeightMm: 20.0, CenterXMm: 85.0, CenterYMm: 0.0, PlaneOffsetMm: 14.0));
+            var armCyls = await backend.QueryFacesAsync("Cylindrical");
+            int armShoulderBoreFaceIdx = armCyls.First(f =>
+                Math.Abs(f.CenterMm.X) < 1.0 &&
+                Math.Abs(f.CenterMm.Y) < 1.0 &&
+                (f.MaxMm.X - f.MinMm.X) < 25.0).Index;
+            await backend.SetMaterialAsync("Brass, yellow brass");
+            await backend.SaveDocumentAsync(lowerArmPath);
             await backend.CloseDocumentAsync(false);
 
-            // Obstacle post placed at (-35, -35, 0) dead-center in the -105..-180 deg clockwise sweep path
+            // 3. Sculpted Forearm Link + Integrated 2-Finger Parallel Gripper (6061-T6 Aluminum)
             await backend.CreateNewPartAsync();
-            await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(DiameterMm: 18.0, HeightMm: 40.0));
-            await backend.SaveDocumentAsync(obstaclePath);
+            await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(DiameterMm: 28.0, HeightMm: 12.0, CenterXMm: 0.0, CenterYMm: 0.0));
+            await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(DiameterMm: 24.0, HeightMm: 12.0, CenterXMm: 65.0, CenterYMm: 0.0));
+            await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(WidthMm: 65.0, DepthMm: 18.0, HeightMm: 12.0, CenterXMm: 32.5, CenterYMm: 0.0));
+            await backend.ExtrudeSlotAsync(new ExtrudeSlotRequest(new Point2D(20.5, 0.0), new Point2D(44.5, 0.0), SlotWidthMm: 7.0, DepthMm: 14.0, IsCutout: true));
+            // Parallel 2-finger mechanical gripper jaws at wrist (X = 65..95mm, Y = ±11mm)
+            await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(WidthMm: 10.0, DepthMm: 32.0, HeightMm: 12.0, CenterXMm: 72.0, CenterYMm: 0.0));
+            await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(WidthMm: 24.0, DepthMm: 6.0, HeightMm: 10.0, CenterXMm: 88.0, CenterYMm: 11.0, PlaneOffsetMm: 1.0));
+            await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(WidthMm: 24.0, DepthMm: 6.0, HeightMm: 10.0, CenterXMm: 88.0, CenterYMm: -11.0, PlaneOffsetMm: 1.0));
+            await backend.CreateHoleAsync(new HoleRequest(CenterXMm: 0.0, CenterYMm: 0.0, DiameterMm: 16.0, DepthMm: 14.0, ThroughAll: true));
+            await backend.SetMaterialAsync("Aluminum, 6061-T6");
+            await backend.SaveDocumentAsync(forearmPath);
             await backend.CloseDocumentAsync(false);
 
+            // 4. Flanged Workcell Guard Post (316 Stainless Steel: bolted circular base + Ø22x80mm column)
+            await backend.CreateNewPartAsync();
+            await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(DiameterMm: 46.0, HeightMm: 8.0));
+            for (int k = 0; k < 4; k++)
+            {
+                double rad = k * Math.PI / 2.0 + Math.PI / 4.0;
+                await backend.CreateHoleAsync(new HoleRequest(
+                    CenterXMm: Math.Round(17.0 * Math.Cos(rad), 3),
+                    CenterYMm: Math.Round(17.0 * Math.Sin(rad), 3),
+                    DiameterMm: 5.5, DepthMm: 10.0, ThroughAll: true));
+            }
+            await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(DiameterMm: 22.0, HeightMm: 72.0, PlaneOffsetMm: 8.0));
+            await backend.SetMaterialAsync("Stainless Steel, 316");
+            await backend.SaveDocumentAsync(guardPostPath);
+            await backend.CloseDocumentAsync(false);
+
+            // 5. Assemble Multi-Joint Articulated Robot Workcell
             await backend.CreateNewAssemblyAsync();
             var pedestal = await backend.AddAssemblyOccurrenceAsync(basePath, 0, 0, 0);
-            var arm = await backend.AddAssemblyOccurrenceAsync(linkPath, 25.0, 25.0, 10.0);
-            var obstacle = await backend.AddAssemblyOccurrenceAsync(obstaclePath, -35.0, -35.0, 0);
+            var lowerArm = await backend.AddAssemblyOccurrenceAsync(lowerArmPath, 25.0, 25.0, 32.0);
+            var forearm = await backend.AddAssemblyOccurrenceAsync(forearmPath, 100.0, 25.0, 46.0);
 
-            await backend.AddAxialMateAsync(new AxialMateRequest(pedestal.Name, arm.Name, 0, 0, false, UngroundSecond: true, FixedRotate: false));
+            // Mate lower arm Ø20mm shoulder bore to pedestal Ø20mm turret shaft (revolute Z joint, FixedRotate=false)
+            await backend.AddAxialMateAsync(new AxialMateRequest(
+                pedestal.Name, lowerArm.Name, pedShaftFaceIdx, armShoulderBoreFaceIdx,
+                false, UngroundSecond: true, FixedRotate: false));
+
+            // Unground forearm+gripper, pose it at the lower arm's elbow pivot (X=85mm) with a 35-deg bend, and bind as articulated assembly!
+            await backend.SetOccurrenceGroundedAsync(forearm.Name, false);
+            var lowerT = await backend.GetOccurrenceTransformAsync(lowerArm.Name);
+            double armRad = lowerT.RotZDeg * Math.PI / 180.0;
+            double elbowX = lowerT.OriginMm.X + 85.0 * Math.Cos(armRad);
+            double elbowY = lowerT.OriginMm.Y + 85.0 * Math.Sin(armRad);
+            await backend.SetOccurrenceTransformAsync(forearm.Name, elbowX, elbowY, lowerT.OriginMm.Z + 14.0, 0, 0, lowerT.RotZDeg + 35.0);
+            await backend.AddRigidSetAsync([lowerArm.Name, forearm.Name]);
+
+            // Place flanged workcell guard post in the swept path of the forearm + gripper jaws (r = 148mm, +70 deg from start)
+            double postRad = (lowerT.RotZDeg + 70.0) * Math.PI / 180.0;
+            var guardPost = await backend.AddAssemblyOccurrenceAsync(
+                guardPostPath,
+                Math.Round(148.0 * Math.Cos(postRad), 3),
+                Math.Round(148.0 * Math.Sin(postRad), 3),
+                0.0);
 
             await backend.SetCameraViewAsync(CameraPreset.Isometric);
 
-            // Sweep arm 90 degrees with 3D interference detection + PNG frame capture
+            // 6. Sweep shoulder joint 90 deg CCW across foreground toward the guard post with live per-step 3D interference detection!
             var sweep = await backend.KinematicSweepAsync(new KinematicSweepRequest(
-                arm.Name,
+                lowerArm.Name,
                 DragComponentMode.Rotation,
-                TotalAmount: 90.0,
+                TotalAmount: -90.0,
                 Steps: frameSteps,
                 DirectionX: 0, DirectionY: 0, DirectionZ: 1,
-                TrackedOccurrences: [arm.Name, obstacle.Name],
+                TrackedOccurrences: [lowerArm.Name, forearm.Name, guardPost.Name],
                 DetectInterference: true,
                 StopOnCollision: false,
                 CaptureFramesDirectory: framesDir,
@@ -302,7 +421,7 @@ public sealed class Tier6Tests
 
             Assert.Equal(frameSteps, sweep.CompletedSteps);
             string diag = string.Join("; ", sweep.Steps.Select(s => $"s{s.StepIndex}:rz={s.TrackedTransforms[0].RotZDeg:F1},int={s.InterferenceStatus}({s.InterferenceCount})"));
-            Assert.True(sweep.AnyInterferenceDetected, $"Expected robotic arm sweep to detect collision with obstacle post. Steps: {diag}");
+            Assert.True(sweep.AnyInterferenceDetected, $"Expected articulated robotic arm sweep to detect collision with guard post. Steps: {diag}");
             Assert.NotNull(sweep.FirstCollisionStep);
             foreach (var step in sweep.Steps)
                 Assert.True(File.Exists(step.CapturedFramePath!) && new FileInfo(step.CapturedFramePath!).Length > 8000);
