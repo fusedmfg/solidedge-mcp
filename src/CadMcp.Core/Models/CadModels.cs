@@ -468,7 +468,12 @@ public sealed record PmiSummaryResult(
     bool ShowDimensions,
     bool ShowAnnotations,
     int DimensionCount,
-    IReadOnlyList<string> ModelViews);
+    IReadOnlyList<string> ModelViews,
+    int FeatureControlFrameCount = 0,
+    int DatumFrameCount = 0,
+    int BalloonCount = 0,
+    int SurfaceFinishCount = 0,
+    int WeldSymbolCount = 0);
 
 // === Tier 2: Assembly Interference/Transforms/BOM, Draft Annotations/PartsList, Sheet Metal Bends/Hem/Jog/ContourFlange, Body Scale/Split & Surfaces ===
 
@@ -553,7 +558,11 @@ public sealed record DraftAnnotationsSummary(
     int PartsListCount,
     int FeatureControlFrameCount = 0,
     int DatumFrameCount = 0,
-    int SurfaceFinishSymbolCount = 0);
+    int SurfaceFinishSymbolCount = 0,
+    int WeldSymbolCount = 0,
+    int DatumTargetCount = 0,
+    int EdgeConditionSymbolCount = 0,
+    int DraftBendTableCount = 0);
 
 public sealed record SheetMetalBendInfo(
     int Index,
@@ -615,7 +624,8 @@ public sealed record AxialMateRequest(
     int Face1Index = 0,
     int Face2Index = 0,
     bool FlipAlignment = false,
-    bool UngroundSecond = true);
+    bool UngroundSecond = true,
+    bool FixedRotate = true);
 
 public enum OccurrencePatternMode
 {
@@ -916,3 +926,364 @@ public sealed record AssemblyFamilyResult(
     string ActiveMember,
     IReadOnlyList<string> Members,
     string Message);
+
+// === Tier 6 (#1): Complete Assembly 3D Mates, Relation Lifecycle & Kinematic Articulation ===
+
+public enum GearMateType
+{
+    RotaryRotary,
+    RotaryLinear,
+    LinearLinear
+}
+
+public enum GearRatioType
+{
+    NumberOfTeeth,
+    NumberOfTurns
+}
+
+public sealed record GearMateRequest(
+    string Occurrence1Name,
+    string Occurrence2Name,
+    int Face1Index = 0,
+    int Face2Index = 0,
+    GearMateType GearType = GearMateType.RotaryRotary,
+    GearRatioType RatioType = GearRatioType.NumberOfTeeth,
+    double Ratio1 = 20.0,
+    double Ratio2 = 20.0,
+    bool Flip = true,
+    bool UnlockAxialRotation = true);
+
+public sealed record AxialOffsetMateRequest(
+    string Occurrence1Name,
+    string Occurrence2Name,
+    double OffsetMm,
+    int Face1Index = 0,
+    int Face2Index = 0,
+    bool FixedOffset = true,
+    bool FixedRotate = false,
+    bool UngroundSecond = true);
+
+public sealed record AngularMateRequest(
+    string Occurrence1Name,
+    string Occurrence2Name,
+    double AngleDeg,
+    int ReferencePlane1Index = 2,
+    int ReferencePlane2Index = 2,
+    int MeasurePlane1Index = 1,
+    bool ReverseElement1 = false,
+    bool ReverseElement2 = false,
+    bool MeasureToPositiveSide = true,
+    bool MeasureFromPositiveSide = true,
+    bool MeasureCcw = true,
+    bool UngroundSecond = true);
+
+public sealed record TangentMateRequest(
+    string Occurrence1Name,
+    string Occurrence2Name,
+    int Face1Index = 0,
+    int Face2Index = 0,
+    double OffsetMm = 0.0,
+    bool HalfSpacePositive = true,
+    bool UngroundSecond = true);
+
+public enum PointMateKeyPoint
+{
+    StartPoint,
+    MidPoint,
+    EndPoint,
+    CenterPoint
+}
+
+public sealed record PointMateRequest(
+    string Occurrence1Name,
+    string Occurrence2Name,
+    int Edge1Index = 1,
+    PointMateKeyPoint KeyPoint1 = PointMateKeyPoint.StartPoint,
+    int Edge2Index = 1,
+    PointMateKeyPoint KeyPoint2 = PointMateKeyPoint.StartPoint,
+    bool UngroundSecond = true);
+
+public sealed record CenterPlaneMateRequest(
+    string PlacementOccurrenceName,
+    int PlacementFace1Index,
+    int PlacementFace2Index,
+    string TargetOccurrenceName,
+    int TargetFace1Index,
+    int TargetFace2Index,
+    bool UngroundPlacement = true);
+
+public sealed record CoordinateSystemMateRequest(
+    string Occurrence1Name,
+    string Occurrence2Name,
+    int CoordSys1Index = 1,
+    int CoordSys2Index = 1,
+    bool UngroundSecond = true);
+
+public sealed record AssemblyRelationInfo(
+    int Index,
+    string Name,
+    string RelationType,
+    bool Solved,
+    bool Suppressed,
+    string? Occurrence1,
+    string? Occurrence2,
+    double? OffsetMm,
+    double? AngleDeg,
+    double? Ratio1,
+    double? Ratio2,
+    bool? FixedRotate);
+
+public enum AssemblyRelationAction
+{
+    Suppress,
+    Unsuppress,
+    Delete,
+    SetOffset,
+    SetAngle,
+    SetFixedRotate,
+    Flip
+}
+
+public enum DragComponentMode
+{
+    Rotation,
+    Translation
+}
+
+public sealed record DragComponentRequest(
+    string OccurrenceName,
+    DragComponentMode Mode,
+    double Amount,
+    double DirectionX = 0.0,
+    double DirectionY = 0.0,
+    double DirectionZ = 1.0,
+    bool DetectCollisions = false,
+    bool AllPartsCollision = false,
+    bool ConsiderMovingParts = true,
+    bool ConsiderInactiveParts = false,
+    bool MoveGroundedParts = false,
+    double SensitivityMm = 1.0);
+
+public sealed record DragComponentResult(
+    string OccurrenceName,
+    DragComponentMode Mode,
+    double RequestedAmount,
+    OccurrenceTransformInfo Before,
+    OccurrenceTransformInfo After,
+    Point3D DeltaOriginMm,
+    Point3D DeltaRotationDeg,
+    bool CollisionFound,
+    IReadOnlyList<string> CollidingOccurrences,
+    string Message);
+
+public sealed record KinematicSweepRequest(
+    string OccurrenceName,
+    DragComponentMode Mode,
+    double TotalAmount,
+    int Steps = 6,
+    double DirectionX = 0.0,
+    double DirectionY = 0.0,
+    double DirectionZ = 1.0,
+    IReadOnlyList<string>? TrackedOccurrences = null,
+    bool DetectInterference = true,
+    bool StopOnCollision = false,
+    string? CaptureFramesDirectory = null,
+    int FrameWidth = 1280,
+    int FrameHeight = 720);
+
+public sealed record KinematicSweepStep(
+    int StepIndex,
+    double CumulativeAmount,
+    IReadOnlyList<OccurrenceTransformInfo> TrackedTransforms,
+    InterferenceStatus InterferenceStatus,
+    int InterferenceCount,
+    bool DragCollisionFound,
+    string? CapturedFramePath);
+
+public sealed record KinematicSweepResult(
+    string OccurrenceName,
+    DragComponentMode Mode,
+    int CompletedSteps,
+    int RequestedSteps,
+    bool AnyInterferenceDetected,
+    int? FirstCollisionStep,
+    IReadOnlyList<KinematicSweepStep> Steps,
+    string Message);
+
+// === Tier 6 (#2): Surface Editing & 3D Construction Curves ===
+
+public enum ExtendSurfaceType
+{
+    Natural,
+    Linear,
+    LinearTangentContinuous,
+    LinearCurvatureContinuous,
+    Reflective,
+    ConstantRadiusArc
+}
+
+public sealed record ExtendSurfaceRequest(
+    int ConstructionIndex,
+    IReadOnlyList<int> EdgeIndices,
+    double ExtensionDistanceMm,
+    ExtendSurfaceType ExtensionType = ExtendSurfaceType.Linear);
+
+public sealed record IntersectSurfacesRequest(
+    IReadOnlyList<int> ConstructionIndices,
+    bool Invert = false,
+    bool StitchBodies = false,
+    bool HealBodies = false,
+    double StitchToleranceMm = 0.1);
+
+public sealed record SplitCurveRequest(
+    int ConstructionIndex,
+    int EdgeIndex = 1,
+    PlaneReference CuttingPlane = default,
+    double PlaneOffsetMm = 0.0);
+
+public sealed record IntersectionCurveRequest(
+    int Construction1Index,
+    int Face1Index,
+    int Construction2Index,
+    int Face2Index);
+
+public enum DerivedCurveType
+{
+    Composite,
+    Curve
+}
+
+public sealed record DerivedCurveRequest(
+    IReadOnlyList<int> EdgeIndices,
+    DerivedCurveType CurveType = DerivedCurveType.Composite,
+    int? ConstructionIndex = null);
+
+public sealed record CrossCurveRequest(
+    IReadOnlyList<Point2D> Profile1PointsMm,
+    PlaneReference Plane1,
+    IReadOnlyList<Point2D> Profile2PointsMm,
+    PlaneReference Plane2,
+    double Plane1OffsetMm = 0.0,
+    double Plane2OffsetMm = 0.0);
+
+public enum IsoclineDirection
+{
+    Left,
+    Right
+}
+
+public sealed record IsoclineCurveRequest(
+    IReadOnlyList<int> FaceIndices,
+    double AngleDeg,
+    PlaneReference ReferencePlane = default,
+    double PlaneOffsetMm = 0.0,
+    IsoclineDirection Direction = IsoclineDirection.Left);
+
+// === Tier 6 (#3): Draft Engineering Symbols & Specialized Tables ===
+
+public enum WeldSymbolType
+{
+    None,
+    Fillet,
+    Spot,
+    Seam,
+    Bevel,
+    VGroove,
+    Slot,
+    Square,
+    UGroove,
+    FlangeEdge,
+    FlangeCorner,
+    Backing,
+    JGroove,
+    FlareV,
+    FlareBevel
+}
+
+public sealed record WeldSymbolRequest(
+    double OriginXMm,
+    double OriginYMm,
+    WeldSymbolType TopType = WeldSymbolType.Fillet,
+    WeldSymbolType BottomType = WeldSymbolType.None,
+    string? TopNote = null,
+    string? BottomNote = null,
+    string? TailNote = null,
+    bool WeldAllAround = false,
+    bool WeldInField = false);
+
+public enum DatumTargetType
+{
+    Regular,
+    Movable,
+    AlignedMovable
+}
+
+public sealed record DatumTargetRequest(
+    string DatumReference,
+    double OriginXMm,
+    double OriginYMm,
+    string? DatumNumber = null,
+    string? DatumAreaSize = null,
+    DatumTargetType TargetType = DatumTargetType.Regular);
+
+public sealed record EdgeConditionSymbolRequest(
+    double OriginXMm,
+    double OriginYMm,
+    string? UpperTolerance = null,
+    string? LowerTolerance = null,
+    string? Direction1Tolerance = null,
+    string? Direction2Tolerance = null);
+
+public sealed record DraftBendTableRequest(
+    int SourceViewIndex = 1,
+    string SavedSettings = "",
+    bool AutoBalloon = true);
+
+// === Tier 6 (#27): 3D PMI & Model-Based Definition (MBD) Authoring ===
+
+public sealed record PmiLinearDimensionRequest(
+    int EdgeIndex,
+    PlaneReference Plane = default,
+    double PlaneOffsetMm = 0.0);
+
+public sealed record PmiFeatureControlFrameRequest(
+    int EdgeIndex,
+    string PrimaryFrame,
+    string? SecondaryFrame = null,
+    PlaneReference Plane = default,
+    double PlaneOffsetMm = 0.0);
+
+public sealed record PmiDatumFrameRequest(
+    int EdgeIndex,
+    string DatumText,
+    PlaneReference Plane = default,
+    double PlaneOffsetMm = 0.0);
+
+public sealed record PmiCalloutRequest(
+    int EdgeIndex,
+    string Text,
+    bool IsCallout = true,
+    PlaneReference Plane = default,
+    double PlaneOffsetMm = 0.0);
+
+public sealed record PmiSurfaceFinishRequest(
+    int EdgeIndex,
+    string RoughnessValue,
+    SurfaceFinishType SymbolType = SurfaceFinishType.Machined,
+    string? ProductionMethod = null,
+    SurfaceLayType LaySymbol = SurfaceLayType.None,
+    PlaneReference Plane = default,
+    double PlaneOffsetMm = 0.0);
+
+public sealed record PmiWeldSymbolRequest(
+    int EdgeIndex,
+    WeldSymbolType TopType = WeldSymbolType.Fillet,
+    WeldSymbolType BottomType = WeldSymbolType.None,
+    string? TopNote = null,
+    string? BottomNote = null,
+    string? TailNote = null,
+    bool WeldAllAround = false,
+    bool WeldInField = false,
+    PlaneReference Plane = default,
+    double PlaneOffsetMm = 0.0);

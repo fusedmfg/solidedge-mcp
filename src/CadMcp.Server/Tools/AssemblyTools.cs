@@ -86,9 +86,10 @@ public sealed class AssemblyTools(ICadBackend cad)
         [Description("1-based cylindrical/conical face index on occurrence 2 (0 = auto-detect first cylindrical face).")] int face2Index = 0,
         [Description("Flip axial normal alignment (default false).")] bool flipAlignment = false,
         [Description("Automatically remove GroundRelation3d from occurrence 2 before mating so it snaps coaxially (default true).")] bool ungroundSecond = true,
+        [Description("Lock rotational DOF around the shared axis (default true; pass false for revolute/gear joints).")] bool fixedRotate = true,
         CancellationToken ct = default)
     {
-        var req = new AxialMateRequest(occurrence1Name, occurrence2Name, face1Index, face2Index, flipAlignment, ungroundSecond);
+        var req = new AxialMateRequest(occurrence1Name, occurrence2Name, face1Index, face2Index, flipAlignment, ungroundSecond, fixedRotate);
         var res = await cad.AddAxialMateAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
@@ -179,6 +180,224 @@ public sealed class AssemblyTools(ICadBackend cad)
     {
         var act = EnumParser.ParseStrict<AssemblyFamilyMemberAction>(action, nameof(action));
         var res = await cad.ManageAssemblyFamilyMemberAsync(act, memberName, newName, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    // === Tier 6 (#1): Complete 3D Mates, Relation Lifecycle & Kinematic Articulation ===
+
+    [McpServerTool(Name = "cad_add_gear_mate"), Description("Add a kinematic Gear relationship (Relations3d.AddGear) coupling two occurrences by tooth count or turn ratio. Automatically unlocks Axial FixedRotate by default so DragComponentRotation drives the gear train.")]
+    public async Task<string> AddGearMateAsync(
+        [Description("First (driving) occurrence name.")] string occurrence1Name,
+        [Description("Second (driven) occurrence name.")] string occurrence2Name,
+        [Description("Tooth count or turn ratio value for occurrence 1 (default 20).")] double ratio1 = 20.0,
+        [Description("Tooth count or turn ratio value for occurrence 2 (default 20).")] double ratio2 = 20.0,
+        [Description("Gear coupling type: RotaryRotary (default), RotaryLinear, or LinearLinear.")] string gearType = "RotaryRotary",
+        [Description("Ratio interpretation: NumberOfTeeth (default) or NumberOfTurns.")] string ratioType = "NumberOfTeeth",
+        [Description("Flip relative rotation direction (default true for external meshing gears).")] bool flip = true,
+        [Description("1-based cylindrical face index on occurrence 1 (0 = auto-detect).")] int face1Index = 0,
+        [Description("1-based cylindrical face index on occurrence 2 (0 = auto-detect).")] int face2Index = 0,
+        [Description("Automatically set FixedRotate=false on existing Axial relations of both occurrences (default true).")] bool unlockAxialRotation = true,
+        CancellationToken ct = default)
+    {
+        var req = new GearMateRequest(
+            occurrence1Name, occurrence2Name, face1Index, face2Index,
+            EnumParser.ParseStrict<GearMateType>(gearType, nameof(gearType)),
+            EnumParser.ParseStrict<GearRatioType>(ratioType, nameof(ratioType)),
+            ratio1, ratio2, flip, unlockAxialRotation);
+        var res = await cad.AddGearMateAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_axial_offset_mate"), Description("Add a parallel-offset Axial mate (Relations3d.AddAxialWithParallelOffset) keeping two cylindrical axes parallel at a specified center-to-center distance (mm).")]
+    public async Task<string> AddAxialWithParallelOffsetMateAsync(
+        [Description("First (reference) occurrence name.")] string occurrence1Name,
+        [Description("Second (moving) occurrence name.")] string occurrence2Name,
+        [Description("Center-to-center parallel axis offset in mm.")] double offsetMm,
+        [Description("1-based cylindrical face index on occurrence 1 (0 = auto-detect).")] int face1Index = 0,
+        [Description("1-based cylindrical face index on occurrence 2 (0 = auto-detect).")] int face2Index = 0,
+        [Description("Keep offset fixed (default true).")] bool fixedOffset = true,
+        [Description("Lock rotational DOF around the axis (default false for shafts/gears).")] bool fixedRotate = false,
+        [Description("Unground occurrence 2 before mating (default true).")] bool ungroundSecond = true,
+        CancellationToken ct = default)
+    {
+        var req = new AxialOffsetMateRequest(occurrence1Name, occurrence2Name, offsetMm, face1Index, face2Index, fixedOffset, fixedRotate, ungroundSecond);
+        var res = await cad.AddAxialWithParallelOffsetMateAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_angular_mate"), Description("Add an Angular 3D assembly relationship (Relations3d.AddAngular) between reference planes of two occurrences at a specified angle (degrees).")]
+    public async Task<string> AddAngularMateAsync(
+        [Description("First (reference) occurrence name.")] string occurrence1Name,
+        [Description("Second (moving) occurrence name.")] string occurrence2Name,
+        [Description("Target angle in degrees.")] double angleDeg,
+        [Description("1-based RefPlane index on occurrence 1 (default 2 = Right/YZ).")] int referencePlane1Index = 2,
+        [Description("1-based RefPlane index on occurrence 2 (default 2 = Right/YZ).")] int referencePlane2Index = 2,
+        [Description("1-based RefPlane index on occurrence 1 defining the angle measurement plane (default 1 = Top/XY).")] int measurePlane1Index = 1,
+        [Description("Reverse element 1 direction (default false).")] bool reverseElement1 = false,
+        [Description("Reverse element 2 direction (default false).")] bool reverseElement2 = false,
+        [Description("Measure to positive side (default true).")] bool measureToPositiveSide = true,
+        [Description("Measure from positive side (default true).")] bool measureFromPositiveSide = true,
+        [Description("Measure counter-clockwise (default true).")] bool measureCcw = true,
+        [Description("Unground occurrence 2 before mating (default true).")] bool ungroundSecond = true,
+        CancellationToken ct = default)
+    {
+        var req = new AngularMateRequest(occurrence1Name, occurrence2Name, angleDeg, referencePlane1Index, referencePlane2Index,
+            measurePlane1Index, reverseElement1, reverseElement2, measureToPositiveSide, measureFromPositiveSide, measureCcw, ungroundSecond);
+        var res = await cad.AddAngularMateAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_tangent_mate"), Description("Add a Tangent 3D assembly relationship (Relations3d.AddTangent) between a cylindrical/curved face and a planar/curved face with an optional offset (mm).")]
+    public async Task<string> AddTangentMateAsync(
+        [Description("First (reference) occurrence name.")] string occurrence1Name,
+        [Description("Second (moving) occurrence name.")] string occurrence2Name,
+        [Description("1-based face index on occurrence 1 (0 = auto-detect cylindrical face).")] int face1Index = 0,
+        [Description("1-based face index on occurrence 2 (0 = auto-detect planar face).")] int face2Index = 0,
+        [Description("Optional tangent offset in mm (default 0).")] double offsetMm = 0.0,
+        [Description("Tangent half-space orientation (default true).")] bool halfSpacePositive = true,
+        [Description("Unground occurrence 2 before mating (default true).")] bool ungroundSecond = true,
+        CancellationToken ct = default)
+    {
+        var req = new TangentMateRequest(occurrence1Name, occurrence2Name, face1Index, face2Index, offsetMm, halfSpacePositive, ungroundSecond);
+        var res = await cad.AddTangentMateAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_point_mate"), Description("Add a Point-to-Point (Connect) 3D assembly relationship (Relations3d.AddPoint) between edge keypoints on two occurrences.")]
+    public async Task<string> AddPointMateAsync(
+        [Description("First (reference) occurrence name.")] string occurrence1Name,
+        [Description("Second (moving) occurrence name.")] string occurrence2Name,
+        [Description("1-based edge index on occurrence 1 (default 1).")] int edge1Index = 1,
+        [Description("Keypoint on edge 1: StartPoint, MidPoint, EndPoint, or CenterPoint.")] string keyPoint1 = "StartPoint",
+        [Description("1-based edge index on occurrence 2 (default 1).")] int edge2Index = 1,
+        [Description("Keypoint on edge 2: StartPoint, MidPoint, EndPoint, or CenterPoint.")] string keyPoint2 = "StartPoint",
+        [Description("Unground occurrence 2 before mating (default true).")] bool ungroundSecond = true,
+        CancellationToken ct = default)
+    {
+        var req = new PointMateRequest(
+            occurrence1Name, occurrence2Name, edge1Index,
+            EnumParser.ParseStrict<PointMateKeyPoint>(keyPoint1, nameof(keyPoint1)),
+            edge2Index,
+            EnumParser.ParseStrict<PointMateKeyPoint>(keyPoint2, nameof(keyPoint2)),
+            ungroundSecond);
+        var res = await cad.AddPointMateAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_center_plane_mate"), Description("Add a CenterPlane 3D assembly relationship (Relations3d.AddCenterPlane) centering two faces of the placement occurrence between two faces of the target occurrence.")]
+    public async Task<string> AddCenterPlaneMateAsync(
+        [Description("Placement (moving) occurrence name.")] string placementOccurrenceName,
+        [Description("1-based first face index on placement occurrence.")] int placementFace1Index,
+        [Description("1-based second face index on placement occurrence.")] int placementFace2Index,
+        [Description("Target (reference) occurrence name.")] string targetOccurrenceName,
+        [Description("1-based first face index on target occurrence.")] int targetFace1Index,
+        [Description("1-based second face index on target occurrence.")] int targetFace2Index,
+        [Description("Unground placement occurrence before mating (default true).")] bool ungroundPlacement = true,
+        CancellationToken ct = default)
+    {
+        var req = new CenterPlaneMateRequest(placementOccurrenceName, placementFace1Index, placementFace2Index,
+            targetOccurrenceName, targetFace1Index, targetFace2Index, ungroundPlacement);
+        var res = await cad.AddCenterPlaneMateAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_coordinate_system_mate"), Description("Add a CoordinateSystem 3D assembly relationship (Relations3d.AddCoordinateSystem) aligning user coordinate systems of two occurrences.")]
+    public async Task<string> AddCoordinateSystemMateAsync(
+        [Description("First (reference) occurrence name.")] string occurrence1Name,
+        [Description("Second (moving) occurrence name.")] string occurrence2Name,
+        [Description("1-based CoordinateSystem index on occurrence 1 (default 1).")] int coordSys1Index = 1,
+        [Description("1-based CoordinateSystem index on occurrence 2 (default 1).")] int coordSys2Index = 1,
+        [Description("Unground occurrence 2 before mating (default true).")] bool ungroundSecond = true,
+        CancellationToken ct = default)
+    {
+        var req = new CoordinateSystemMateRequest(occurrence1Name, occurrence2Name, coordSys1Index, coordSys2Index, ungroundSecond);
+        var res = await cad.AddCoordinateSystemMateAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_rigid_set"), Description("Bind two or more occurrences into a RigidSet relationship (Relations3d.AddRigidSet) so they move together as a single rigid body.")]
+    public async Task<string> AddRigidSetAsync(
+        [Description("JSON array of at least 2 occurrence names to bind rigidly.")] string occurrenceNamesJson,
+        CancellationToken ct = default)
+    {
+        var names = JsonSerializer.Deserialize<List<string>>(occurrenceNamesJson, JsonOpts)
+            ?? throw new ArgumentException("Invalid occurrenceNamesJson.", nameof(occurrenceNamesJson));
+        var res = await cad.AddRigidSetAsync(names, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_list_assembly_relations"), Description("List all 3D assembly relationships (Planar, Axial, Gear, Angular, Tangent, Point, CenterPlane, CoordinateSystem, RigidSet, Ground) with status, suppression, and parameters.")]
+    public async Task<string> ListAssemblyRelationsAsync(CancellationToken ct = default)
+    {
+        var res = await cad.ListAssemblyRelationsAsync(ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_manage_assembly_relation"), Description("Inspect/modify an assembly relationship by 1-based index: Suppress, Unsuppress, Delete, SetOffset (mm), SetAngle (deg), SetFixedRotate (bool), or Flip.")]
+    public async Task<string> ManageAssemblyRelationAsync(
+        [Description("1-based relation index from cad_list_assembly_relations.")] int relationIndex,
+        [Description("Action: Suppress, Unsuppress, Delete, SetOffset, SetAngle, SetFixedRotate, or Flip.")] string action,
+        [Description("Numeric value in mm (for SetOffset) or degrees (for SetAngle).")] double? value = null,
+        [Description("Boolean flag (for SetFixedRotate).")] bool? flag = null,
+        CancellationToken ct = default)
+    {
+        var act = EnumParser.ParseStrict<AssemblyRelationAction>(action, nameof(action));
+        var res = await cad.ManageAssemblyRelationAsync(relationIndex, act, value, flag, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_drag_component"), Description("Articulate an assembly occurrence via Solid Edge DragComponentRotation or DragComponentTranslation while solving coupled mates (gears, joints) and optionally detecting collisions.")]
+    public async Task<string> DragComponentAsync(
+        [Description("Occurrence name to drag.")] string occurrenceName,
+        [Description("Drag mode: Rotation (degrees) or Translation (mm).")] string mode,
+        [Description("Rotation angle in degrees (Rotation mode) or translation distance in mm (Translation mode).")] double amount,
+        [Description("Axis/direction X component (default 0).")] double directionX = 0.0,
+        [Description("Axis/direction Y component (default 0).")] double directionY = 0.0,
+        [Description("Axis/direction Z component (default 1).")] double directionZ = 1.0,
+        [Description("Enable Solid Edge real-time collision detection during drag (default false).")] bool detectCollisions = false,
+        [Description("Check collisions among all parts (true) or selected occurrence only (false, default).")] bool allPartsCollision = false,
+        [Description("Allow mated/coupled moving parts to articulate (default true).")] bool considerMovingParts = true,
+        [Description("Consider inactive parts during drag (default false).")] bool considerInactiveParts = false,
+        [Description("Allow grounded parts to move (default false).")] bool moveGroundedParts = false,
+        [Description("Collision sensitivity in mm (default 1.0).")] double sensitivityMm = 1.0,
+        CancellationToken ct = default)
+    {
+        var req = new DragComponentRequest(
+            occurrenceName,
+            EnumParser.ParseStrict<DragComponentMode>(mode, nameof(mode)),
+            amount, directionX, directionY, directionZ,
+            detectCollisions, allPartsCollision, considerMovingParts, considerInactiveParts, moveGroundedParts, sensitivityMm);
+        var res = await cad.DragComponentAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_kinematic_sweep"), Description("Drive an assembly occurrence through a stepped rotational or translational kinematic sweep, recording tracked transforms, 3D interference checks, and optional viewport PNG frames at every step.")]
+    public async Task<string> KinematicSweepAsync(
+        [Description("Occurrence name to drive.")] string occurrenceName,
+        [Description("Sweep mode: Rotation (degrees) or Translation (mm).")] string mode,
+        [Description("Total rotation angle in degrees or total translation distance in mm.")] double totalAmount,
+        [Description("Number of sweep steps (1..360, default 6).")] int steps = 6,
+        [Description("Axis/direction X component (default 0).")] double directionX = 0.0,
+        [Description("Axis/direction Y component (default 0).")] double directionY = 0.0,
+        [Description("Axis/direction Z component (default 1).")] double directionZ = 1.0,
+        [Description("Optional JSON array of occurrence names to track at each step (omit to track all occurrences).")] string? trackedOccurrencesJson = null,
+        [Description("Run 3D CheckInterference2 at every step (default true).")] bool detectInterference = true,
+        [Description("Stop sweep immediately on first detected collision/interference (default false).")] bool stopOnCollision = false,
+        [Description("Optional directory path to save viewport PNG frames (frame_001.png, ...) at each step.")] string? captureFramesDirectory = null,
+        [Description("Captured frame width in pixels (default 1280).")] int frameWidth = 1280,
+        [Description("Captured frame height in pixels (default 720).")] int frameHeight = 720,
+        CancellationToken ct = default)
+    {
+        IReadOnlyList<string>? tracked = string.IsNullOrWhiteSpace(trackedOccurrencesJson)
+            ? null
+            : JsonSerializer.Deserialize<List<string>>(trackedOccurrencesJson, JsonOpts)
+                ?? throw new ArgumentException("Invalid trackedOccurrencesJson.", nameof(trackedOccurrencesJson));
+        var req = new KinematicSweepRequest(
+            occurrenceName,
+            EnumParser.ParseStrict<DragComponentMode>(mode, nameof(mode)),
+            totalAmount, steps, directionX, directionY, directionZ,
+            tracked, detectInterference, stopOnCollision, captureFramesDirectory, frameWidth, frameHeight);
+        var res = await cad.KinematicSweepAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 }

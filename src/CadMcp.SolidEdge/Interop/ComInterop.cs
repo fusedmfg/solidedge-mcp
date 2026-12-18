@@ -28,6 +28,9 @@ internal static class ComInterop
 
     public static DispatchWrapper[] ToDispatchArray(params object[] items) =>
         Array.ConvertAll(items, static o => new DispatchWrapper(o));
+
+    public static UnknownWrapper[] ToUnknownArray(params object[] items) =>
+        Array.ConvertAll(items, static o => new UnknownWrapper(o));
 #pragma warning restore CA1416
 
     public static object? Invoke(object target, string methodName, ILogger? logger, params object?[] args) =>

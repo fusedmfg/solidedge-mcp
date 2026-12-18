@@ -207,4 +207,41 @@ public interface ICadBackend : IAsyncDisposable
     Task<OperationResult> SetSubassemblyAdjustableAsync(string occurrenceName, bool adjustable, CancellationToken ct = default);
     Task<AssemblyFamilyResult> CreateAssemblyFamilyAsync(string firstMemberName, string secondMemberName, bool isAlternatePosition = false, CancellationToken ct = default);
     Task<AssemblyFamilyResult> ManageAssemblyFamilyMemberAsync(AssemblyFamilyMemberAction action, string? memberName = null, string? newName = null, CancellationToken ct = default);
+
+    // Tier 6 (#1): Complete Assembly 3D Mates, Relation Lifecycle & Kinematic Articulation
+    Task<OperationResult> AddGearMateAsync(GearMateRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddAxialWithParallelOffsetMateAsync(AxialOffsetMateRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddAngularMateAsync(AngularMateRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddTangentMateAsync(TangentMateRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddPointMateAsync(PointMateRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddCenterPlaneMateAsync(CenterPlaneMateRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddCoordinateSystemMateAsync(CoordinateSystemMateRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddRigidSetAsync(IReadOnlyList<string> occurrenceNames, CancellationToken ct = default);
+    Task<IReadOnlyList<AssemblyRelationInfo>> ListAssemblyRelationsAsync(CancellationToken ct = default);
+    Task<OperationResult> ManageAssemblyRelationAsync(int relationIndex, AssemblyRelationAction action, double? value = null, bool? flag = null, CancellationToken ct = default);
+    Task<DragComponentResult> DragComponentAsync(DragComponentRequest request, CancellationToken ct = default);
+    Task<KinematicSweepResult> KinematicSweepAsync(KinematicSweepRequest request, CancellationToken ct = default);
+
+    // Tier 6 (#2): Surface Editing & 3D Construction Curves
+    Task<OperationResult> ExtendSurfaceAsync(ExtendSurfaceRequest request, CancellationToken ct = default);
+    Task<OperationResult> IntersectSurfacesAsync(IntersectSurfacesRequest request, CancellationToken ct = default);
+    Task<OperationResult> SplitCurveAsync(SplitCurveRequest request, CancellationToken ct = default);
+    Task<OperationResult> CreateIntersectionCurveAsync(IntersectionCurveRequest request, CancellationToken ct = default);
+    Task<OperationResult> CreateDerivedCurveAsync(DerivedCurveRequest request, CancellationToken ct = default);
+    Task<OperationResult> CreateCrossCurveAsync(CrossCurveRequest request, CancellationToken ct = default);
+    Task<OperationResult> CreateIsoclineCurveAsync(IsoclineCurveRequest request, CancellationToken ct = default);
+
+    // Tier 6 (#3): Draft Engineering Symbols & Specialized Tables
+    Task<OperationResult> AddWeldSymbolAsync(WeldSymbolRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddDatumTargetAsync(DatumTargetRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddEdgeConditionSymbolAsync(EdgeConditionSymbolRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddDraftBendTableAsync(DraftBendTableRequest request, CancellationToken ct = default);
+
+    // Tier 6 (#27): 3D PMI & Model-Based Definition (MBD) Authoring
+    Task<OperationResult> AddPmiLinearDimensionAsync(PmiLinearDimensionRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddPmiFeatureControlFrameAsync(PmiFeatureControlFrameRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddPmiDatumFrameAsync(PmiDatumFrameRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddPmiCalloutAsync(PmiCalloutRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddPmiSurfaceFinishAsync(PmiSurfaceFinishRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddPmiWeldSymbolAsync(PmiWeldSymbolRequest request, CancellationToken ct = default);
 }

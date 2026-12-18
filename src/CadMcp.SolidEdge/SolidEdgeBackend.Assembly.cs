@@ -11,6 +11,7 @@ public sealed partial class SolidEdgeBackend
         _session.RunOnStaAsync<DocumentInfo>(() =>
         {
             dynamic app = _session.GetApplicationOnSta();
+            try { app.DelayCompute = false; } catch { }
             dynamic doc = string.IsNullOrWhiteSpace(templatePath)
                 ? app.Documents.Add(SeConstants.ProgIdAssemblyDocument)
                 : app.Documents.Add(SeConstants.ProgIdAssemblyDocument, templatePath);
@@ -478,15 +479,27 @@ public sealed partial class SolidEdgeBackend
             if (rel is null)
                 throw new InvalidOperationException($"Solid Edge failed to create Axial mate between '{resolvedName1}' and '{resolvedName2}'.");
 
-            ReferenceResolver.ValidateRelationStatus(rel, "AxialMate");
+            bool actualFixedRotate;
+            try
+            {
+                rel.FixedRotate = request.FixedRotate;
+                actualFixedRotate = (bool)rel.FixedRotate;
+                ReferenceResolver.ValidateRelationStatus(rel, "AxialMate");
+            }
+            catch
+            {
+                try { rel.Delete(); }
+                catch (Exception delEx) { _logger.LogWarning(delEx, "Could not delete unsolved AxialMate after failure."); }
+                throw;
+            }
             var transformAfter = ReadOccurrenceTransform(occ2, resolvedName2);
             ReferenceResolver.FitActiveView(assy);
 
             return new OperationResult(
                 true,
-                $"Added Axial mate between '{resolvedName1}' (face #{resolvedIdx1}) and '{resolvedName2}' (face #{resolvedIdx2}).",
+                $"Added Axial mate between '{resolvedName1}' (face #{resolvedIdx1}) and '{resolvedName2}' (face #{resolvedIdx2}, FixedRotate={actualFixedRotate}).",
                 ComInterop.TryGetName(rel, "AxialMate"),
-                new { Face1Index = resolvedIdx1, Face2Index = resolvedIdx2, Occurrence2OriginMm = transformAfter.OriginMm });
+                new { Face1Index = resolvedIdx1, Face2Index = resolvedIdx2, FixedRotate = actualFixedRotate, Occurrence2OriginMm = transformAfter.OriginMm });
         }, ct);
 
     public Task<OperationResult> PatternOccurrenceAsync(OccurrencePatternRequest request, CancellationToken ct = default) =>

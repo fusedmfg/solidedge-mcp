@@ -295,14 +295,22 @@ public sealed partial class SolidEdgeBackend
             int dims = (int)sheet.Dimensions.Count;
             int balloons = (int)sheet.Balloons.Count;
             int partsLists = (int)draft.PartsLists.Count;
-            int fcfs = 0, datumFrames = 0, surfaceFinish = 0;
+            int fcfs = 0, datumFrames = 0, surfaceFinish = 0, welds = 0, datumTargets = 0, edgeConds = 0, bendTables = 0;
             try { fcfs = (int)sheet.FeatureControlFrames.Count; }
             catch (Exception ex) { _logger.LogDebug(ex, "Could not read FeatureControlFrames.Count."); }
             try { datumFrames = (int)sheet.DatumFrames.Count; }
             catch (Exception ex) { _logger.LogDebug(ex, "Could not read DatumFrames.Count."); }
             try { surfaceFinish = (int)sheet.SurfaceFinishSymbols.Count; }
             catch (Exception ex) { _logger.LogDebug(ex, "Could not read SurfaceFinishSymbols.Count."); }
-            return new DraftAnnotationsSummary(views, dims, balloons, partsLists, fcfs, datumFrames, surfaceFinish);
+            try { welds = (int)sheet.WeldSymbols.Count; }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not read WeldSymbols.Count."); }
+            try { datumTargets = (int)sheet.DatumTargets.Count; }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not read DatumTargets.Count."); }
+            try { edgeConds = (int)sheet.CornerAnnotations.Count; }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not read CornerAnnotations.Count."); }
+            try { bendTables = (int)draft.DraftBendTables.Count; }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not read DraftBendTables.Count."); }
+            return new DraftAnnotationsSummary(views, dims, balloons, partsLists, fcfs, datumFrames, surfaceFinish, welds, datumTargets, edgeConds, bendTables);
         }, ct);
 
     // === Tier 3: Multi-Sheet Management, Detail Views & Section Views ===

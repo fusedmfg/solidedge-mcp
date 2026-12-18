@@ -231,4 +231,71 @@ public sealed class DraftTools(ICadBackend cad)
             new SurfaceFinishSymbolRequest(roughnessValue, originXMm, originYMm, st, productionMethod, lay, allAround), ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
+
+    // === Tier 6 (#3): Engineering Symbols & Specialized Tables ===
+
+    [McpServerTool(Name = "cad_add_weld_symbol"), Description("Add an AWS/ISO Weld Symbol annotation (Fillet, VGroove, Bevel, Spot, Seam, etc.) with size notes, tail process note, all-around, and field-weld flags to the active Draft sheet.")]
+    public async Task<string> AddWeldSymbolAsync(
+        [Description("Symbol X position on sheet (mm).")] double originXMm,
+        [Description("Symbol Y position on sheet (mm).")] double originYMm,
+        [Description("Top (other-side) weld type: Fillet (default), None, Spot, Seam, Bevel, VGroove, Slot, Square, UGroove, FlangeEdge, FlangeCorner, Backing, JGroove, FlareV, or FlareBevel.")] string topType = "Fillet",
+        [Description("Bottom (arrow-side) weld type (default None).")] string bottomType = "None",
+        [Description("Optional top-side size/length note, e.g. '6'.")] string? topNote = null,
+        [Description("Optional bottom-side size/length note.")] string? bottomNote = null,
+        [Description("Optional weld process tail note, e.g. 'GMAW' or 'TIG'.")] string? tailNote = null,
+        [Description("Display all-around weld circle (default false).")] bool weldAllAround = false,
+        [Description("Display field-weld flag (default false).")] bool weldInField = false,
+        CancellationToken ct = default)
+    {
+        var req = new WeldSymbolRequest(
+            originXMm, originYMm,
+            EnumParser.ParseStrict<WeldSymbolType>(topType, nameof(topType)),
+            EnumParser.ParseStrict<WeldSymbolType>(bottomType, nameof(bottomType)),
+            topNote, bottomNote, tailNote, weldAllAround, weldInField);
+        var res = await cad.AddWeldSymbolAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_datum_target"), Description("Add a GD&T Datum Target symbol (e.g. 'A1', area diameter '10') to the active Draft sheet.")]
+    public async Task<string> AddDatumTargetAsync(
+        [Description("Datum letter reference, e.g. 'A'.")] string datumReference,
+        [Description("Symbol X position on sheet (mm).")] double originXMm,
+        [Description("Symbol Y position on sheet (mm).")] double originYMm,
+        [Description("Optional datum target number, e.g. '1'.")] string? datumNumber = null,
+        [Description("Optional target area size string, e.g. '10' or 'Ø10'.")] string? datumAreaSize = null,
+        [Description("Target type: Regular (default), Movable, or AlignedMovable.")] string targetType = "Regular",
+        CancellationToken ct = default)
+    {
+        var req = new DatumTargetRequest(
+            datumReference, originXMm, originYMm, datumNumber, datumAreaSize,
+            EnumParser.ParseStrict<DatumTargetType>(targetType, nameof(targetType)));
+        var res = await cad.AddDatumTargetAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_edge_condition_symbol"), Description("Add an ISO 13715 Edge Condition (Corner Annotation) symbol specifying burr/undercut tolerances on the active Draft sheet.")]
+    public async Task<string> AddEdgeConditionSymbolAsync(
+        [Description("Symbol X position on sheet (mm).")] double originXMm,
+        [Description("Symbol Y position on sheet (mm).")] double originYMm,
+        [Description("Optional upper tolerance text, e.g. '+0.3'.")] string? upperTolerance = null,
+        [Description("Optional lower tolerance text, e.g. '-0.1'.")] string? lowerTolerance = null,
+        [Description("Optional direction 1 tolerance text.")] string? direction1Tolerance = null,
+        [Description("Optional direction 2 tolerance text.")] string? direction2Tolerance = null,
+        CancellationToken ct = default)
+    {
+        var res = await cad.AddEdgeConditionSymbolAsync(
+            new EdgeConditionSymbolRequest(originXMm, originYMm, upperTolerance, lowerTolerance, direction1Tolerance, direction2Tolerance), ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_draft_bend_table"), Description("Add a Sheet Metal Bend Table (DraftBendTables.Add) linked to a 2D Sheet Metal drawing view on the active Draft document.")]
+    public async Task<string> AddDraftBendTableAsync(
+        [Description("1-based drawing view index of a Sheet Metal (.psm) view (default 1).")] int sourceViewIndex = 1,
+        [Description("Optional saved bend-table settings template name (default empty).")] string savedSettings = "",
+        [Description("Automatically place bend balloons on the drawing view (default true).")] bool autoBalloon = true,
+        CancellationToken ct = default)
+    {
+        var res = await cad.AddDraftBendTableAsync(new DraftBendTableRequest(sourceViewIndex, savedSettings, autoBalloon), ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
 }

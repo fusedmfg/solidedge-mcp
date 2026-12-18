@@ -85,4 +85,96 @@ public sealed class ReferenceGeometryTools(ICadBackend cad)
         var res = await cad.CreatePmiModelViewAsync(name, renderMode, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
+
+    // === Tier 6 (#27): 3D PMI & Model-Based Definition (MBD) Authoring ===
+
+    [McpServerTool(Name = "cad_add_pmi_dimension"), Description("Add a 3D PMI linear dimension measuring a 1-based solid body edge on the specified PMI plane (Part/SheetMetal).")]
+    public async Task<string> AddPmiLinearDimensionAsync(
+        [Description("1-based solid body edge index from cad_query_edges.")] int edgeIndex,
+        [Description("PMI annotation plane: TopXY (default), FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string plane = "TopXY",
+        [Description("Optional plane offset in mm (default 0).")] double planeOffsetMm = 0.0,
+        CancellationToken ct = default)
+    {
+        var res = await cad.AddPmiLinearDimensionAsync(new PmiLinearDimensionRequest(edgeIndex, PlaneReference.Parse(plane), planeOffsetMm), ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_pmi_feature_control_frame"), Description("Add a 3D PMI GD&T Feature Control Frame anchored to a 1-based solid body edge.")]
+    public async Task<string> AddPmiFeatureControlFrameAsync(
+        [Description("1-based solid body edge index from cad_query_edges.")] int edgeIndex,
+        [Description("Primary GD&T frame text, e.g. '%FL|0.05' or '%PL|0.02|A'.")] string primaryFrame,
+        [Description("Optional secondary composite frame text.")] string? secondaryFrame = null,
+        [Description("PMI annotation plane: TopXY (default), FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string plane = "TopXY",
+        [Description("Optional plane offset in mm (default 0).")] double planeOffsetMm = 0.0,
+        CancellationToken ct = default)
+    {
+        var res = await cad.AddPmiFeatureControlFrameAsync(new PmiFeatureControlFrameRequest(edgeIndex, primaryFrame, secondaryFrame, PlaneReference.Parse(plane), planeOffsetMm), ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_pmi_datum_frame"), Description("Add a 3D PMI GD&T Datum Frame (e.g. 'A', 'B', 'C') anchored to a 1-based solid body edge.")]
+    public async Task<string> AddPmiDatumFrameAsync(
+        [Description("1-based solid body edge index from cad_query_edges.")] int edgeIndex,
+        [Description("Datum identifier text, e.g. 'A'.")] string datumText,
+        [Description("PMI annotation plane: TopXY (default), FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string plane = "TopXY",
+        [Description("Optional plane offset in mm (default 0).")] double planeOffsetMm = 0.0,
+        CancellationToken ct = default)
+    {
+        var res = await cad.AddPmiDatumFrameAsync(new PmiDatumFrameRequest(edgeIndex, datumText, PlaneReference.Parse(plane), planeOffsetMm), ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_pmi_callout"), Description("Add a 3D PMI Callout or Balloon note anchored to a 1-based solid body edge.")]
+    public async Task<string> AddPmiCalloutAsync(
+        [Description("1-based solid body edge index from cad_query_edges.")] int edgeIndex,
+        [Description("Note/callout text, e.g. 'BREAK ALL EDGES 0.5MM'.")] string text,
+        [Description("True for callout style (default), false for circular balloon.")] bool isCallout = true,
+        [Description("PMI annotation plane: TopXY (default), FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string plane = "TopXY",
+        [Description("Optional plane offset in mm (default 0).")] double planeOffsetMm = 0.0,
+        CancellationToken ct = default)
+    {
+        var res = await cad.AddPmiCalloutAsync(new PmiCalloutRequest(edgeIndex, text, isCallout, PlaneReference.Parse(plane), planeOffsetMm), ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_pmi_surface_finish"), Description("Add a 3D PMI Surface Finish / roughness texture symbol anchored to a 1-based solid body edge.")]
+    public async Task<string> AddPmiSurfaceFinishAsync(
+        [Description("1-based solid body edge index from cad_query_edges.")] int edgeIndex,
+        [Description("Roughness specification string, e.g. 'Ra 1.6'.")] string roughnessValue,
+        [Description("Symbol type: Machined (default), Basic, or NoMaterialRemoval.")] string symbolType = "Machined",
+        [Description("Optional production method text, e.g. 'Ground'.")] string? productionMethod = null,
+        [Description("Surface lay symbol: None (default), Perpendicular, Parallel, Crossed, Circular, Radial, Particulate, or Multi.")] string laySymbol = "None",
+        [Description("PMI annotation plane: TopXY (default), FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string plane = "TopXY",
+        [Description("Optional plane offset in mm (default 0).")] double planeOffsetMm = 0.0,
+        CancellationToken ct = default)
+    {
+        var st = EnumParser.ParseStrict<SurfaceFinishType>(symbolType, nameof(symbolType));
+        var lay = EnumParser.ParseStrict<SurfaceLayType>(laySymbol, nameof(laySymbol));
+        var res = await cad.AddPmiSurfaceFinishAsync(new PmiSurfaceFinishRequest(edgeIndex, roughnessValue, st, productionMethod, lay, PlaneReference.Parse(plane), planeOffsetMm), ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_pmi_weld_symbol"), Description("Add a 3D PMI AWS/ISO Weld Symbol anchored to a 1-based solid body edge.")]
+    public async Task<string> AddPmiWeldSymbolAsync(
+        [Description("1-based solid body edge index from cad_query_edges.")] int edgeIndex,
+        [Description("Top weld type: Fillet (default), None, Spot, Seam, Bevel, VGroove, Slot, Square, UGroove, FlangeEdge, FlangeCorner, Backing, JGroove, FlareV, or FlareBevel.")] string topType = "Fillet",
+        [Description("Bottom weld type (default None).")] string bottomType = "None",
+        [Description("Optional top-side size note, e.g. '5'.")] string? topNote = null,
+        [Description("Optional bottom-side size note.")] string? bottomNote = null,
+        [Description("Optional weld process tail note, e.g. 'GMAW'.")] string? tailNote = null,
+        [Description("Display all-around weld circle (default false).")] bool weldAllAround = false,
+        [Description("Display field-weld flag (default false).")] bool weldInField = false,
+        [Description("PMI annotation plane: TopXY (default), FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string plane = "TopXY",
+        [Description("Optional plane offset in mm (default 0).")] double planeOffsetMm = 0.0,
+        CancellationToken ct = default)
+    {
+        var req = new PmiWeldSymbolRequest(
+            edgeIndex,
+            EnumParser.ParseStrict<WeldSymbolType>(topType, nameof(topType)),
+            EnumParser.ParseStrict<WeldSymbolType>(bottomType, nameof(bottomType)),
+            topNote, bottomNote, tailNote, weldAllAround, weldInField,
+            PlaneReference.Parse(plane), planeOffsetMm);
+        var res = await cad.AddPmiWeldSymbolAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
 }

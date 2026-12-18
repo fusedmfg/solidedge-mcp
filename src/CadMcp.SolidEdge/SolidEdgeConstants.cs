@@ -247,6 +247,91 @@ internal static class SeConstants
     public const int IgDimSurfaceFinishLayParticulate = 8;
     public const int IgDimSurfaceFinishLayMulti = 9;
 
+    // Tier 6 (#1): Assembly Relations3d & DragComponent Constants
+    public const int IgRelation3dGearTypeRotaryRotary = 0;
+    public const int IgRelation3dGearTypeRotaryLinear = 1;
+    public const int IgRelation3dGearTypeLinearLinear = 2;
+    public const int IgRelation3dGearRatioTypeNumberOfTurns = 0;
+    public const int IgRelation3dGearRatioTypeNumberOfTeeth = 1;
+
+    public const int IgRelation3dStartPoint = 4;
+    public const int IgRelation3dMidPoint = 5;
+    public const int IgRelation3dEndPoint = 6;
+    public const int IgRelation3dCenterPoint = 7;
+
+    public const int SeDragNoAnalysis = 0;
+    public const int SeDragDetectCollisions = 1;
+    public const int SeDragCollisionsSelectedOnly = 0;
+    public const int SeDragCollisionsAllParts = 1;
+
+    // ObjectType values for Relations3d
+    public const int IgPlanarRelation3d = -2058948880;
+    public const int IgAxialRelation3d = 1472929712;
+    public const int IgAngularRelation3d = 1290792304;
+    public const int IgTangentRelation3d = 918452310;
+    public const int IgRigidSetRelation3d = 1917428400;
+    public const int IgCamFollowerRelation3d = -1356510324;
+    public const int IgPathRelation3d = -1356510323;
+    public const int IgCoordinateSystemRelation3d = -1282956375;
+    public const int IgGearRelation3d = -1244417873;
+    public const int IgCenterPlaneRelation3d = -890093169;
+    public const int IgPointRelation3d = -31813184;
+
+    // Tier 6 (#2): Surface Editing & 3D Construction Curves
+    public const int IgESNatural = 1;
+    public const int IgESLinear = 2;
+    public const int IgESLinearTangentContinuous = 3;
+    public const int IgESLinearCurvatureContinuous = 4;
+    public const int IgESReflective = 5;
+    public const int IgESConstantRadiusArc = 6;
+
+    public const int IgDCComposite = 1;
+    public const int IgDCCurve = 2;
+
+    public const int IgIsoclineLeft = 1;
+    public const int IgIsoclineRight = 2;
+
+    // Tier 6 (#3): Draft Engineering Symbols (DimWeldTypeConstants & DimDatumTargetTypeConstants)
+    public const int IgDimWeldTypeNone = 0;
+    public const int IgDimWeldTopFillet = 1;
+    public const int IgDimWeldTopSpot = 2;
+    public const int IgDimWeldTopSeam = 3;
+    public const int IgDimWeldTopBevel = 4;
+    public const int IgDimWeldTopVGroove = 5;
+    public const int IgDimWeldTopSlot = 6;
+    public const int IgDimWeldTopSquare = 7;
+    public const int IgDimWeldTopUGroove = 8;
+    public const int IgDimWeldTopFlangeEdge = 9;
+    public const int IgDimWeldTopFlangeCorner = 10;
+    public const int IgDimWeldTopBacking = 11;
+    public const int IgDimWeldTopJGroove = 12;
+    public const int IgDimWeldTopFlareV = 13;
+    public const int IgDimWeldTopFlareBevel = 14;
+
+    public const int IgDimWeldBottomFillet = 22;
+    public const int IgDimWeldBottomSpot = 23;
+    public const int IgDimWeldBottomSeam = 24;
+    public const int IgDimWeldBottomBevel = 25;
+    public const int IgDimWeldBottomVGroove = 26;
+    public const int IgDimWeldBottomSlot = 27;
+    public const int IgDimWeldBottomSquare = 28;
+    public const int IgDimWeldBottomUGroove = 29;
+    public const int IgDimWeldBottomFlangeEdge = 30;
+    public const int IgDimWeldBottomFlangeCorner = 31;
+    public const int IgDimWeldBottomBacking = 32;
+    public const int IgDimWeldBottomJGroove = 33;
+    public const int IgDimWeldBottomFlareV = 34;
+    public const int IgDimWeldBottomFlareBevel = 35;
+
+    public const int IgDimDatumTargetRegular = 1;
+    public const int IgDimDatumTargetMovable = 2;
+    public const int IgDimDatumTargetAlignedMovable = 3;
+
+    // Tier 6 (#1/#27): Assembly Command & 3D PMI Dimension Constants
+    public const int SeAssemblyToolsSelect = 45000;
+    public const int IgDimTypeLinear = 1;
+    public const int IgDimAxisModeDefault = 1;
+
     // GNTTypePropertyConstants (verified via Solid Edge 2026 live topology)
     public const int GntPlane = -1909484335;
     public const int GntCylinder = -114972029;

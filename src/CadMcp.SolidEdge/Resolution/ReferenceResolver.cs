@@ -444,11 +444,21 @@ internal static class ReferenceResolver
     public static void ValidateRelationStatus(dynamic relation, string contextLabel)
     {
         int status = Convert.ToInt32(relation.Status);
-        if (status == SeConstants.IgRelation3dStatusUnsolved)
+        if (status != SeConstants.IgRelation3dStatusSolved)
+        {
+            // Solid Edge occasionally defers 3D mate solving (DetailedStatus=0 Unknown) until DelayCompute=false + UpdateAll/DoIdle runs.
+            try { relation.Application.DelayCompute = false; } catch { }
+            try { relation.Parent.UpdateAll(); } catch { }
+            try { relation.Application.DoIdle(); } catch { }
+            status = Convert.ToInt32(relation.Status);
+        }
+        if (status != SeConstants.IgRelation3dStatusSolved)
         {
             string name = ComInterop.TryGetName(relation, contextLabel);
+            string detail = "";
+            try { detail = $" DetailedStatus={relation.DetailedStatus}"; } catch { }
             throw new InvalidOperationException(
-                $"{contextLabel} ('{name}') could not be solved in Solid Edge (igRelation3dStatusUnsolved — check for conflicting or over-constrained mates).");
+                $"{contextLabel} ('{name}') could not be solved in Solid Edge (igRelation3dStatusUnsolved{detail} — check for conflicting or over-constrained mates).");
         }
     }
 

@@ -253,7 +253,14 @@ public sealed partial class SolidEdgeBackend
                 viewNames.Add(ComInterop.TryGetName(v, $"ModelView_{i}"));
             }
 
-            return new PmiSummaryResult(show, showDims, showAnnots, dimCount, viewNames);
+            int fcfCount = 0, dfCount = 0, blCount = 0, sfsCount = 0, wsCount = 0;
+            try { fcfCount = (int)pmi.FeatureControlFrames.Count; } catch (Exception ex) { _logger.LogDebug(ex, "Could not read PMI.FeatureControlFrames.Count."); }
+            try { dfCount = (int)pmi.DatumFrames.Count; } catch (Exception ex) { _logger.LogDebug(ex, "Could not read PMI.DatumFrames.Count."); }
+            try { blCount = (int)pmi.Balloons.Count; } catch (Exception ex) { _logger.LogDebug(ex, "Could not read PMI.Balloons.Count."); }
+            try { sfsCount = (int)pmi.SurfaceFinishSymbols.Count; } catch (Exception ex) { _logger.LogDebug(ex, "Could not read PMI.SurfaceFinishSymbols.Count."); }
+            try { wsCount = (int)pmi.WeldSymbols.Count; } catch (Exception ex) { _logger.LogDebug(ex, "Could not read PMI.WeldSymbols.Count."); }
+
+            return new PmiSummaryResult(show, showDims, showAnnots, dimCount, viewNames, fcfCount, dfCount, blCount, sfsCount, wsCount);
         }, ct);
 
     public Task<OperationResult> SetPmiVisibilityAsync(

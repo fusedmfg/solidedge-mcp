@@ -1055,6 +1055,71 @@ public sealed class RecordingCadBackend : ICadBackend
         return Task.FromResult(new AssemblyFamilyResult(true, false, memberName ?? "ConfigA", ["ConfigA", "ConfigB"], "Managed"));
     }
 
+    public Task<OperationResult> AddGearMateAsync(GearMateRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new OperationResult(true, "GearMate", "GearMate_1"));
+    public Task<OperationResult> AddAxialWithParallelOffsetMateAsync(AxialOffsetMateRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new OperationResult(true, "AxialOffsetMate", "AxialOffsetMate_1"));
+    public Task<OperationResult> AddAngularMateAsync(AngularMateRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new OperationResult(true, "AngularMate", "AngularMate_1"));
+    public Task<OperationResult> AddTangentMateAsync(TangentMateRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new OperationResult(true, "TangentMate", "TangentMate_1"));
+    public Task<OperationResult> AddPointMateAsync(PointMateRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new OperationResult(true, "PointMate", "PointMate_1"));
+    public Task<OperationResult> AddCenterPlaneMateAsync(CenterPlaneMateRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new OperationResult(true, "CenterPlaneMate", "CenterPlaneMate_1"));
+    public Task<OperationResult> AddCoordinateSystemMateAsync(CoordinateSystemMateRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new OperationResult(true, "CoordinateSystemMate", "CoordinateSystemMate_1"));
+    public Task<OperationResult> AddRigidSetAsync(IReadOnlyList<string> occurrenceNames, CancellationToken ct = default) =>
+        Task.FromResult(new OperationResult(true, "RigidSet", "RigidSet_1"));
+    public Task<IReadOnlyList<AssemblyRelationInfo>> ListAssemblyRelationsAsync(CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<AssemblyRelationInfo>>([]);
+    public Task<OperationResult> ManageAssemblyRelationAsync(int relationIndex, AssemblyRelationAction action, double? value = null, bool? flag = null, CancellationToken ct = default) =>
+        Task.FromResult(new OperationResult(true, $"Relation {action}", $"Rel_{relationIndex}"));
+    public Task<DragComponentResult> DragComponentAsync(DragComponentRequest request, CancellationToken ct = default)
+    {
+        var t = new OccurrenceTransformInfo(request.OccurrenceName, new Point3D(0, 0, 0), 0, 0, 0, true, true, false);
+        return Task.FromResult(new DragComponentResult(request.OccurrenceName, request.Mode, request.Amount, t, t, new Point3D(0, 0, 0), new Point3D(0, 0, 0), false, [], "Dragged"));
+    }
+    public Task<KinematicSweepResult> KinematicSweepAsync(KinematicSweepRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new KinematicSweepResult(request.OccurrenceName, request.Mode, request.Steps, request.Steps, false, null, [], "Sweep"));
+
+    public Task<OperationResult> ExtendSurfaceAsync(ExtendSurfaceRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new OperationResult(true, "ExtendSurface", "ExtendSurface_1"));
+    public Task<OperationResult> IntersectSurfacesAsync(IntersectSurfacesRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new OperationResult(true, "IntersectSurfaces", "IntersectSurface_1"));
+    public Task<OperationResult> SplitCurveAsync(SplitCurveRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new OperationResult(true, "SplitCurve", "SplitCurve_1"));
+    public Task<OperationResult> CreateIntersectionCurveAsync(IntersectionCurveRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new OperationResult(true, "IntersectionCurve", "IntersectionCurve_1"));
+    public Task<OperationResult> CreateDerivedCurveAsync(DerivedCurveRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new OperationResult(true, "DerivedCurve", "DerivedCurve_1"));
+    public Task<OperationResult> CreateCrossCurveAsync(CrossCurveRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new OperationResult(true, "CrossCurve", "CrossCurve_1"));
+    public Task<OperationResult> CreateIsoclineCurveAsync(IsoclineCurveRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new OperationResult(true, "IsoclineCurve", "IsoclineCurve_1"));
+
+    public Task<OperationResult> AddWeldSymbolAsync(WeldSymbolRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new OperationResult(true, "WeldSymbol", "WeldSymbol_1"));
+    public Task<OperationResult> AddDatumTargetAsync(DatumTargetRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new OperationResult(true, "DatumTarget", "DatumTarget_1"));
+    public Task<OperationResult> AddEdgeConditionSymbolAsync(EdgeConditionSymbolRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new OperationResult(true, "EdgeCondition", "EdgeCondition_1"));
+    public Task<OperationResult> AddDraftBendTableAsync(DraftBendTableRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new OperationResult(true, "DraftBendTable", "DraftBendTable_1"));
+
+    public Task<OperationResult> AddPmiLinearDimensionAsync(PmiLinearDimensionRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new OperationResult(true, "PmiDim", "PMIDim_1"));
+    public Task<OperationResult> AddPmiFeatureControlFrameAsync(PmiFeatureControlFrameRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new OperationResult(true, "PmiFCF", "PMI_FCF_1"));
+    public Task<OperationResult> AddPmiDatumFrameAsync(PmiDatumFrameRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new OperationResult(true, "PmiDatum", "PMI_Datum_1"));
+    public Task<OperationResult> AddPmiCalloutAsync(PmiCalloutRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new OperationResult(true, "PmiCallout", "PMI_Callout_1"));
+    public Task<OperationResult> AddPmiSurfaceFinishAsync(PmiSurfaceFinishRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new OperationResult(true, "PmiSurfaceFinish", "PMI_SurfaceFinish_1"));
+    public Task<OperationResult> AddPmiWeldSymbolAsync(PmiWeldSymbolRequest request, CancellationToken ct = default) =>
+        Task.FromResult(new OperationResult(true, "PmiWeld", "PMI_Weld_1"));
+
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     private void EnsureActiveDoc()
