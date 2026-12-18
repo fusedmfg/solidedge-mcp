@@ -129,8 +129,14 @@ public sealed class Tier6Tests
         if (!string.Equals(Environment.GetEnvironmentVariable("SOLIDEDGE_LIVE_TESTS"), "1", StringComparison.Ordinal))
             return;
         string tmpDir = Path.Combine(Path.GetTempPath(), $"se_t6_geartrain_{Guid.NewGuid():N}");
-        string framesDir = Path.Combine(tmpDir, "frames");
+        string? showcaseRoot = Environment.GetEnvironmentVariable("SOLIDEDGE_SHOWCASE_DIR");
+        bool isShowcase = !string.IsNullOrWhiteSpace(showcaseRoot);
+        string framesDir = isShowcase ? Path.Combine(showcaseRoot!, "gear-train") : Path.Combine(tmpDir, "frames");
+        int frameSteps = isShowcase ? 18 : 6;
+        int frameW = isShowcase ? 1280 : 800;
+        int frameH = isShowcase ? 720 : 600;
         Directory.CreateDirectory(tmpDir);
+        Directory.CreateDirectory(framesDir);
         await using var backend = LiveTestBackendFactory.Create();
         await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
 
@@ -182,22 +188,22 @@ public sealed class Tier6Tests
             var before24 = await backend.GetOccurrenceTransformAsync(g24.Name);
             var before12 = await backend.GetOccurrenceTransformAsync(g12.Name);
 
-            // 3. Drive the 24T gear by 30 deg in 6 steps (driven 12T pinion rotates 60 deg, avoiding Euler 90-deg wrap)
+            // 3. Drive the 24T gear by 30 deg (driven 12T pinion rotates 60 deg = 2 exact tooth pitches on both gears)
             var sweep = await backend.KinematicSweepAsync(new KinematicSweepRequest(
                 g24.Name,
                 DragComponentMode.Rotation,
                 TotalAmount: 30.0,
-                Steps: 6,
+                Steps: frameSteps,
                 DirectionX: 0, DirectionY: 0, DirectionZ: 1,
                 TrackedOccurrences: [g24.Name, g12.Name],
                 DetectInterference: false,
                 StopOnCollision: false,
                 CaptureFramesDirectory: framesDir,
-                FrameWidth: 800,
-                FrameHeight: 600));
+                FrameWidth: frameW,
+                FrameHeight: frameH));
 
-            Assert.Equal(6, sweep.CompletedSteps);
-            Assert.Equal(6, sweep.Steps.Count);
+            Assert.Equal(frameSteps, sweep.CompletedSteps);
+            Assert.Equal(frameSteps, sweep.Steps.Count);
 
             // Verify every captured frame PNG is non-blank (> 8 KB)
             foreach (var step in sweep.Steps)
@@ -235,8 +241,14 @@ public sealed class Tier6Tests
         if (!string.Equals(Environment.GetEnvironmentVariable("SOLIDEDGE_LIVE_TESTS"), "1", StringComparison.Ordinal))
             return;
         string tmpDir = Path.Combine(Path.GetTempPath(), $"se_t6_robotarm_{Guid.NewGuid():N}");
-        string framesDir = Path.Combine(tmpDir, "frames");
+        string? showcaseRoot = Environment.GetEnvironmentVariable("SOLIDEDGE_SHOWCASE_DIR");
+        bool isShowcase = !string.IsNullOrWhiteSpace(showcaseRoot);
+        string framesDir = isShowcase ? Path.Combine(showcaseRoot!, "robotic-arm") : Path.Combine(tmpDir, "frames");
+        int frameSteps = isShowcase ? 18 : 6;
+        int frameW = isShowcase ? 1280 : 800;
+        int frameH = isShowcase ? 720 : 600;
         Directory.CreateDirectory(tmpDir);
+        Directory.CreateDirectory(framesDir);
         await using var backend = LiveTestBackendFactory.Create();
         await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
 
@@ -274,21 +286,21 @@ public sealed class Tier6Tests
 
             await backend.SetCameraViewAsync(CameraPreset.Isometric);
 
-            // Sweep arm 90 degrees in 6 steps (15 deg/step) with 3D interference detection + PNG frame capture
+            // Sweep arm 90 degrees with 3D interference detection + PNG frame capture
             var sweep = await backend.KinematicSweepAsync(new KinematicSweepRequest(
                 arm.Name,
                 DragComponentMode.Rotation,
                 TotalAmount: 90.0,
-                Steps: 6,
+                Steps: frameSteps,
                 DirectionX: 0, DirectionY: 0, DirectionZ: 1,
                 TrackedOccurrences: [arm.Name, obstacle.Name],
                 DetectInterference: true,
                 StopOnCollision: false,
                 CaptureFramesDirectory: framesDir,
-                FrameWidth: 800,
-                FrameHeight: 600));
+                FrameWidth: frameW,
+                FrameHeight: frameH));
 
-            Assert.Equal(6, sweep.CompletedSteps);
+            Assert.Equal(frameSteps, sweep.CompletedSteps);
             string diag = string.Join("; ", sweep.Steps.Select(s => $"s{s.StepIndex}:rz={s.TrackedTransforms[0].RotZDeg:F1},int={s.InterferenceStatus}({s.InterferenceCount})"));
             Assert.True(sweep.AnyInterferenceDetected, $"Expected robotic arm sweep to detect collision with obstacle post. Steps: {diag}");
             Assert.NotNull(sweep.FirstCollisionStep);
