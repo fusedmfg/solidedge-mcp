@@ -399,7 +399,11 @@ public sealed record SheetMetalFlangeRequest(
 public sealed record DrawingViewsRequest(
     string ModelFilePath,
     double Scale = 1.0,
-    bool IncludeIsometric = true);
+    bool IncludeIsometric = true,
+    string? ConfigurationName = null,
+    string? PrimaryView = null,
+    bool SingleViewOnly = false,
+    bool ShadedWithEdges = false);
 
 public sealed record OperationResult(
     bool Success,
@@ -614,7 +618,8 @@ public sealed record ContourFlangeRequest(
     double BendRadiusMm = 1.5,
     PlaneReference Plane = default,
     bool FlipThicknessSide = false,
-    bool FlipProjectionSide = false);
+    bool FlipProjectionSide = false,
+    bool Symmetric = false);
 
 // === Tier 3: Assembly Axial/Pattern/Explode/Config, Advanced Surfaces, Sheet Metal Forming, Multi-Sheet & Detail/Section Draft ===
 
@@ -1287,3 +1292,61 @@ public sealed record PmiWeldSymbolRequest(
     bool WeldInField = false,
     PlaneReference Plane = default,
     double PlaneOffsetMm = 0.0);
+
+// === Tutorial-Driven Generalized Capabilities (#31: G1–G3) ===
+
+public sealed record ExtrudeTextRequest(
+    string Text,
+    double HeightMm,
+    double DepthMm,
+    string FontName = "Arial",
+    bool Bold = true,
+    bool Italic = false,
+    double CenterXMm = 0.0,
+    double CenterYMm = 0.0,
+    double RotationDeg = 0.0,
+    bool IsCutout = false,
+    PlaneReference Plane = default,
+    double PlaneOffsetMm = 0.0,
+    ExtrudeDirection Direction = ExtrudeDirection.Positive);
+
+public sealed record SketchSegment2D(
+    string Kind, // "Line" | "ArcCenter" | "Arc3Pt" | "Circle"
+    double X1,
+    double Y1,
+    double X2 = 0.0,
+    double Y2 = 0.0,
+    double X3 = 0.0,
+    double Y3 = 0.0,
+    double RadiusMm = 0.0);
+
+public sealed record ExtrudeSketchRequest(
+    IReadOnlyList<SketchSegment2D> Segments,
+    double DepthMm,
+    bool IsCutout = false,
+    PlaneReference Plane = default,
+    double PlaneOffsetMm = 0.0,
+    ExtrudeDirection Direction = ExtrudeDirection.Positive);
+
+public enum FaceStyleTarget
+{
+    Body,
+    Feature,
+    Faces
+}
+
+public sealed record FaceStyleInfo(
+    int Index,
+    string Name,
+    double Red,
+    double Green,
+    double Blue);
+
+public sealed record FaceStyleRequest(
+    string StyleName,
+    FaceStyleTarget Target = FaceStyleTarget.Body,
+    string? FeatureName = null,
+    IReadOnlyList<int>? FaceIndices = null,
+    double? Red = null,
+    double? Green = null,
+    double? Blue = null);

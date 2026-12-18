@@ -139,6 +139,7 @@ internal static class SeConstants
     // ProfileValidationType
     public const int IgProfileOpen = 0;
     public const int IgProfileClosed = 1;
+    public const int IgProfileAllowNested = 8192;
 
     // KeypointIndexConstants
     public const int IgLineStart = 0;

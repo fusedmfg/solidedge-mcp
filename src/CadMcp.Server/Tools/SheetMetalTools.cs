@@ -79,11 +79,12 @@ public sealed class SheetMetalTools(ICadBackend cad)
         [Description("Reference plane: TopXY, FrontXZ, RightYZ, or Datum:<name-or-index>.")] string plane = "TopXY",
         [Description("Flip material thickness side (default false).")] bool flipThicknessSide = false,
         [Description("Flip projection width direction (default false).")] bool flipProjectionSide = false,
+        [Description("Extrude contour flange symmetrically about the sketch plane (default false).")] bool symmetric = false,
         CancellationToken ct = default)
     {
         var pts = JsonSerializer.Deserialize<List<Point2D>>(pathPointsJson, JsonOpts)
             ?? throw new ArgumentException("Invalid pathPointsJson.", nameof(pathPointsJson));
-        var req = new ContourFlangeRequest(pts, widthMm, bendRadiusMm, PlaneReference.Parse(plane), flipThicknessSide, flipProjectionSide);
+        var req = new ContourFlangeRequest(pts, widthMm, bendRadiusMm, PlaneReference.Parse(plane), flipThicknessSide, flipProjectionSide, symmetric);
         var res = await cad.AddContourFlangeAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }

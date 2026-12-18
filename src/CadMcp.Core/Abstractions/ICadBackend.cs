@@ -244,4 +244,10 @@ public interface ICadBackend : IAsyncDisposable
     Task<OperationResult> AddPmiCalloutAsync(PmiCalloutRequest request, CancellationToken ct = default);
     Task<OperationResult> AddPmiSurfaceFinishAsync(PmiSurfaceFinishRequest request, CancellationToken ct = default);
     Task<OperationResult> AddPmiWeldSymbolAsync(PmiWeldSymbolRequest request, CancellationToken ct = default);
+
+    // Tutorial-Driven Generalized Capabilities (#31: G1–G3)
+    Task<OperationResult> ExtrudeTextAsync(ExtrudeTextRequest request, CancellationToken ct = default);
+    Task<OperationResult> ExtrudeSketchAsync(ExtrudeSketchRequest request, CancellationToken ct = default);
+    Task<IReadOnlyList<FaceStyleInfo>> ListFaceStylesAsync(CancellationToken ct = default);
+    Task<OperationResult> SetFaceStyleAsync(FaceStyleRequest request, CancellationToken ct = default);
 }

@@ -4,12 +4,23 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4.svg)](https://dotnet.microsoft.com/)
-[![MCP Tools: 169](https://img.shields.io/badge/MCP%20Tools-169-0ea5e9.svg)](#complete-tool-catalog-169-mcp-tools)
-[![Live Solid Edge 2026 Verified](https://img.shields.io/badge/Solid%20Edge%202026-190%2F190%20Tests%20Passing-16a34a.svg)](#live-verified-engineering-benchmark)
+[![MCP Tools: 173](https://img.shields.io/badge/MCP%20Tools-173-0ea5e9.svg)](#complete-tool-catalog-173-mcp-tools)
+[![Live Solid Edge 2026 Verified](https://img.shields.io/badge/Solid%20Edge%202026-197%2F197%20Tests%20Passing-16a34a.svg)](#live-verified-engineering-benchmark)
 
 **SolidEdge-MCP** is an open-source [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that gives AI agents—**Claude, Gemini, Cursor, VS Code Copilot, Windsurf, and OpenAI Codex**—direct, reliable control over **Siemens Solid Edge 2026**.
 
 Instead of generating fragile STL meshes or hallucinated macros, your AI assistant builds **real parametric Siemens Parasolid B-rep parts, sheet metal chassis, multi-part kinematic assemblies, 3D PMI/MBD annotations, and 2D engineering drawings**—verifying geometry, mass properties, collisions, and viewport renders at every step.
+
+---
+
+## Official Siemens Solid Edge Tutorials — Built 100% via MCP
+
+*Every model below follows the step-by-step instructions from [Siemens Solid Edge Official Tutorials](https://solidedge.siemens.com/en/tutorials/) executed end-to-end through SolidEdge-MCP tools (Beginner Tier — Issue [#31](https://github.com/fusedmfg/solidedge-mcp/issues/31)):*
+
+| #1 Design a Name Tag | #2 Create a Fidget Spinner | #3 Design a Garden Bird House |
+| :---: | :---: | :---: |
+| ![Name Tag built via SolidEdge-MCP](docs/showcase/beginner-01-nametag.png) | ![Fidget Spinner built via SolidEdge-MCP](docs/showcase/beginner-02-fidget-spinner.png) | ![Garden Bird House built via SolidEdge-MCP](docs/showcase/beginner-03-bird-house.png) |
+| Rounded 4 mm thin-wall shell, 1.5 mm rim rounds, Ø5 mm lanyard hole, raised 3D TrueType text (`cad_extrude_text`), multi-color Part Painter (`cad_set_face_style`), STL export | `C¹`-tangent 3-lobe arc profile extruded symmetrically (`cad_extrude_sketch`), 1 mm perimeter rounds, 608 bearing + 3× screws & hex jam nuts, `EXPLODE` config + 2-sheet PDF drawing with BOM | 11-component wood & sheet-metal assembly: pine + teal-painted panels, white doors, wooden perches, galvanized-steel symmetric gable roof (`cad_add_contour_flange`) + flat-pattern DXF |
 
 ---
 
@@ -91,13 +102,13 @@ For step-by-step setup with **Claude Desktop, Cursor, VS Code Copilot, Gemini CL
 
 ---
 
-## Complete Tool Catalog (169 MCP Tools)
+## Complete Tool Catalog (173 MCP Tools)
 
 <details>
-<summary><strong>Click to expand all 169 MCP tools across 13 domains</strong></summary>
+<summary><strong>Click to expand all 173 MCP tools across 13 domains</strong></summary>
 
 * **Session & Documents (7):** `cad_connect`, `cad_status`, `cad_new_part`, `cad_open_document`, `cad_save_document`, `cad_close_document`, `cad_list_documents`
-* **3D Parametric Modeling (10):** `cad_extrude_box`, `cad_extrude_cylinder`, `cad_extrude_polygon`, `cad_extrude_slot`, `cad_extrude_spline`, `cad_revolve_profile`, `cad_create_hole`, `cad_fillet_all_edges`, `cad_chamfer_all_edges`, `cad_list_features`
+* **3D Parametric Modeling (12):** `cad_extrude_box`, `cad_extrude_cylinder`, `cad_extrude_polygon`, `cad_extrude_slot`, `cad_extrude_spline`, `cad_extrude_sketch`, `cad_extrude_text`, `cad_revolve_profile`, `cad_create_hole`, `cad_fillet_all_edges`, `cad_chamfer_all_edges`, `cad_list_features`
 * **Feature Lifecycle (4):** `cad_set_feature_suppressed`, `cad_rename_feature`, `cad_reorder_feature`, `cad_delete_feature`
 * **Multi-Body, Booleans, Scaling & Splitting (6):** `cad_list_bodies`, `cad_add_body`, `cad_activate_body`, `cad_boolean_bodies`, `cad_scale_body`, `cad_split_body`
 * **Construction Surfaces, Surface Editing, 3D Curves, Face Deletion & Thicken (22):** `cad_create_extruded_surface`, `cad_create_offset_surface`, `cad_create_revolved_surface`, `cad_create_copy_surface`, `cad_create_lofted_surface`, `cad_create_swept_surface`, `cad_stitch_surfaces`, `cad_trim_surface`, `cad_extend_surface`, `cad_intersect_surfaces`, `cad_split_curve`, `cad_create_intersection_curve`, `cad_create_derived_curve`, `cad_create_cross_curve`, `cad_create_isocline_curve`, `cad_create_ruled_surface`, `cad_create_bounded_surface`, `cad_create_blue_surf`, `cad_create_mid_surface`, `cad_list_construction_surfaces`, `cad_delete_faces`, `cad_thicken_surface`
@@ -108,7 +119,7 @@ For step-by-step setup with **Claude Desktop, Cursor, VS Code Copilot, Gemini CL
 * **Sheet Metal, Forming & Bend Tables (17):** `cad_new_sheet_metal`, `cad_add_sheet_metal_tab`, `cad_add_sheet_metal_flange`, `cad_export_flat_pattern_dxf`, `cad_get_sheet_metal_bend_table`, `cad_set_sheet_metal_globals`, `cad_add_sheet_metal_hem`, `cad_add_sheet_metal_jog`, `cad_add_contour_flange`, `cad_add_normal_cutout`, `cad_add_sheet_metal_dimple`, `cad_add_sheet_metal_louver`, `cad_unbend_sheet_metal`, `cad_rebend_sheet_metal`, `cad_add_sheet_metal_gusset`, `cad_add_sheet_metal_close_corner`, `cad_add_sheet_metal_etch`
 * **2D Engineering Drawings, Multi-Sheet, Views, Engineering Symbols, GD&T & Tables (24):** `cad_new_draft`, `cad_add_drawing_views`, `cad_export_drawing_pdf`, `cad_list_drawing_views`, `cad_add_drawing_dimension`, `cad_add_drawing_callout`, `cad_add_parts_list`, `cad_list_draft_annotations`, `cad_list_draft_sheets`, `cad_manage_draft_sheet`, `cad_add_detail_view`, `cad_add_section_view`, `cad_add_auxiliary_view`, `cad_add_broken_out_section`, `cad_add_center_mark`, `cad_add_center_line`, `cad_add_feature_control_frame`, `cad_add_datum_frame`, `cad_add_surface_finish_symbol`, `cad_add_weld_symbol`, `cad_add_datum_target`, `cad_add_edge_condition_symbol`, `cad_add_draft_bend_table`, `cad_add_draft_table`
 * **Variables & Expressions (3):** `cad_list_variables`, `cad_set_variable`, `cad_add_variable`
-* **Materials, File Properties, Geometry Validation, CSYS, 3D Sketches, 3D PMI/MBD & Interchange (29):** `cad_list_materials`, `cad_get_material`, `cad_set_material`, `cad_list_properties`, `cad_set_property`, `cad_delete_custom_property`, `cad_check_body_geometry`, `cad_heal_and_optimize_body`, `cad_create_coordinate_system`, `cad_list_coordinate_systems`, `cad_create_3d_sketch_lines`, `cad_create_3d_sketch_spline`, `cad_get_pmi_summary`, `cad_set_pmi_visibility`, `cad_create_pmi_model_view`, `cad_add_pmi_dimension`, `cad_add_pmi_feature_control_frame`, `cad_add_pmi_datum_frame`, `cad_add_pmi_callout`, `cad_add_pmi_surface_finish`, `cad_add_pmi_weld_symbol`, `cad_export_parasolid`, `cad_export_model`, `cad_import_model`, `cad_get_mass_properties`, `cad_get_bounding_box`, `cad_set_camera`, `cad_capture_viewport`, `cad_get_diagnostics`
+* **Materials, Visual Styles, File Properties, Geometry Validation, CSYS, 3D Sketches, 3D PMI/MBD & Interchange (31):** `cad_list_materials`, `cad_get_material`, `cad_set_material`, `cad_list_face_styles`, `cad_set_face_style`, `cad_list_properties`, `cad_set_property`, `cad_delete_custom_property`, `cad_check_body_geometry`, `cad_heal_and_optimize_body`, `cad_create_coordinate_system`, `cad_list_coordinate_systems`, `cad_create_3d_sketch_lines`, `cad_create_3d_sketch_spline`, `cad_get_pmi_summary`, `cad_set_pmi_visibility`, `cad_create_pmi_model_view`, `cad_add_pmi_dimension`, `cad_add_pmi_feature_control_frame`, `cad_add_pmi_datum_frame`, `cad_add_pmi_callout`, `cad_add_pmi_surface_finish`, `cad_add_pmi_weld_symbol`, `cad_export_parasolid`, `cad_export_model`, `cad_import_model`, `cad_get_mass_properties`, `cad_get_bounding_box`, `cad_set_camera`, `cad_capture_viewport`, `cad_get_diagnostics`
 
 </details>
 
@@ -116,7 +127,7 @@ For step-by-step setup with **Claude Desktop, Cursor, VS Code Copilot, Gemini CL
 
 ## Roadmap
 
-SolidEdge-MCP is in active pre-release development with a public roadmap toward **100% Siemens Solid Edge 2026 COM SDK coverage**. **Tiers 1–6** are live-verified across **169 MCP tools** and **190/190 automated tests**.
+SolidEdge-MCP is in active pre-release development with a public roadmap toward **100% Siemens Solid Edge 2026 COM SDK coverage**. **Tiers 1–6** plus the **Official Siemens Beginner Tutorials (#31)** are live-verified across **173 MCP tools** and **197/197 automated tests**.
 
 See **[docs/SDK-COVERAGE-ROADMAP.md](docs/SDK-COVERAGE-ROADMAP.md)**, the live **[GitHub Project Board](https://github.com/users/fusedmfg/projects/3)**, and our **[GitHub Milestones](https://github.com/fusedmfg/solidedge-mcp/milestones)** / **[Roadmap Issues](https://github.com/fusedmfg/solidedge-mcp/issues?q=label%3Aroadmap)** for the full module-by-module plan across **Tiers 7–12** (Family of Parts, Sheet Metal II & Synchronous → Assembly Features & Weldments → Structural Frames, Piping & Wire Harness → Draft Blocks & Subdivision/Mesh → Headless PDM & Framework/Geometry → Simulation FEA/NASTRAN & Generative Design).
 

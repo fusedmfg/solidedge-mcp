@@ -21,6 +21,7 @@ public sealed partial class SolidEdgeBackend
     public Task<OperationResult> AddDrawingViewsAsync(DrawingViewsRequest request, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
+            ArgumentNullException.ThrowIfNull(request);
             if (!double.IsFinite(request.Scale) || request.Scale <= 0)
                 throw new ArgumentOutOfRangeException(nameof(request), "Drawing view scale must be a finite positive number.");
 
@@ -28,31 +29,76 @@ public sealed partial class SolidEdgeBackend
             if (!File.Exists(fullModel))
                 throw new FileNotFoundException($"3D model file not found for drawing views: {fullModel}", fullModel);
 
+            bool isAssembly = Path.GetExtension(fullModel).Equals(".asm", StringComparison.OrdinalIgnoreCase);
+            string? configName = string.IsNullOrWhiteSpace(request.ConfigurationName) ? null : request.ConfigurationName.Trim();
+            if (configName is not null && !isAssembly)
+                throw new ArgumentException($"ConfigurationName '{configName}' is only supported for assembly (.asm) documents.", nameof(request));
+
+            int primaryOrientation = string.IsNullOrWhiteSpace(request.PrimaryView)
+                ? SeConstants.IgFrontView
+                : request.PrimaryView.Trim().ToLowerInvariant() switch
+                {
+                    "front" => SeConstants.IgFrontView,
+                    "top" => SeConstants.IgTopView,
+                    "right" => SeConstants.IgRightView,
+                    "isometric" or "iso" => SeConstants.IgTopFrontRightView,
+                    _ => throw new ArgumentException($"Unsupported PrimaryView '{request.PrimaryView}'. Expected Front, Top, Right, or Isometric.", nameof(request))
+                };
+
             dynamic draft = GetActiveDoc();
             ReferenceResolver.RequireDocumentType(draft, "AddDrawingViews", SeConstants.IgDraftDocument);
             dynamic sheet = draft.ActiveSheet;
             int beforeViews = (int)sheet.DrawingViews.Count;
             dynamic link = draft.ModelLinks.Add(fullModel);
-            bool isAssembly = Path.GetExtension(fullModel).Equals(".asm", StringComparison.OrdinalIgnoreCase);
 
-            void PlaceView(int orientation, double x, double y)
+            void PlaceView(int orientation, double x, double y, bool shaded)
             {
                 dynamic? created = isAssembly
-                    ? sheet.DrawingViews.AddAssemblyView(link, orientation, request.Scale, x, y, SeConstants.SeAssemblyDesignedView)
+                    ? (configName is not null
+                        ? sheet.DrawingViews.AddAssemblyView(link, orientation, request.Scale, x, y, SeConstants.SeAssemblyDesignedView, configName)
+                        : sheet.DrawingViews.AddAssemblyView(link, orientation, request.Scale, x, y, SeConstants.SeAssemblyDesignedView))
                     : sheet.DrawingViews.AddPartView(link, orientation, request.Scale, x, y, SeConstants.SePartDesignedView);
                 if (created is null)
                     throw new InvalidOperationException($"Solid Edge failed to place drawing view (orientation {orientation}) for '{Path.GetFileName(fullModel)}'.");
+                if (shaded)
+                {
+                    created.Shading = true;
+                    created.ShadingShowVisibleEdges = true;
+                    TryUpdateDrawingView(created, "AddDrawingViews.Shaded", mandatory: false);
+                }
             }
 
-            PlaceView(SeConstants.IgFrontView, 0.12, 0.12);
-            PlaceView(SeConstants.IgTopView, 0.12, 0.22);
-            PlaceView(SeConstants.IgRightView, 0.26, 0.12);
-
-            int viewCount = 3;
-            if (request.IncludeIsometric)
+            int viewCount;
+            if (request.SingleViewOnly)
             {
-                PlaceView(SeConstants.IgTopFrontRightView, 0.26, 0.22);
-                viewCount = 4;
+                PlaceView(primaryOrientation, 0.19, 0.16, request.ShadedWithEdges);
+                viewCount = 1;
+            }
+            else
+            {
+                // Deduplicate standard orthographic layout around PrimaryView
+                int second = primaryOrientation == SeConstants.IgTopView ? SeConstants.IgFrontView : SeConstants.IgTopView;
+                int third = primaryOrientation == SeConstants.IgRightView ? SeConstants.IgFrontView : SeConstants.IgRightView;
+                if (primaryOrientation == SeConstants.IgTopFrontRightView)
+                {
+                    PlaceView(SeConstants.IgFrontView, 0.12, 0.12, shaded: false);
+                    PlaceView(SeConstants.IgTopView, 0.12, 0.22, shaded: false);
+                    PlaceView(SeConstants.IgRightView, 0.26, 0.12, shaded: false);
+                    PlaceView(SeConstants.IgTopFrontRightView, 0.26, 0.22, request.ShadedWithEdges);
+                    viewCount = 4;
+                }
+                else
+                {
+                    PlaceView(primaryOrientation, 0.12, 0.12, shaded: false);
+                    PlaceView(second, 0.12, 0.22, shaded: false);
+                    PlaceView(third, 0.26, 0.12, shaded: false);
+                    viewCount = 3;
+                    if (request.IncludeIsometric)
+                    {
+                        PlaceView(SeConstants.IgTopFrontRightView, 0.26, 0.22, request.ShadedWithEdges);
+                        viewCount = 4;
+                    }
+                }
             }
 
             int afterViews = (int)sheet.DrawingViews.Count;
@@ -60,7 +106,8 @@ public sealed partial class SolidEdgeBackend
                 throw new InvalidOperationException($"Expected {viewCount} drawing view(s) to be added, but DrawingViews.Count only grew from {beforeViews} to {afterViews}.");
             try { draft.Application.DoIdle(); }
             catch (Exception ex) { _logger.LogDebug(ex, "draft.Application.DoIdle() threw after AddDrawingViews."); }
-            return new OperationResult(true, $"Placed {viewCount} drawing views for '{Path.GetFileName(fullModel)}' at scale {request.Scale}:1.", null, new { ViewCount = afterViews });
+            string viewWord = viewCount == 1 ? "view" : "views";
+            return new OperationResult(true, $"Placed {viewCount} drawing {viewWord} for '{Path.GetFileName(fullModel)}' at scale {request.Scale}:1.", null, new { ViewCount = afterViews });
         }, ct);
 
     public Task<ExportResult> ExportDrawingPdfAsync(string outputPath, CancellationToken ct = default) =>

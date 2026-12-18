@@ -115,14 +115,18 @@ public sealed class MultiDocTools(ICadBackend cad)
         return JsonSerializer.Serialize(doc, JsonOpts);
     }
 
-    [McpServerTool(Name = "cad_add_drawing_views"), Description("Place standard third-angle orthographic views (Front, Top, Right, and optional Isometric) of a .par/.asm/.psm model onto the active drawing sheet.")]
+    [McpServerTool(Name = "cad_add_drawing_views"), Description("Place standard third-angle orthographic views (or a single configured/shaded view) of a .par/.asm/.psm model onto the active drawing sheet.")]
     public async Task<string> AddDrawingViewsAsync(
         [Description("Full path to the .par, .asm, or .psm model file.")] string modelFilePath,
         [Description("View scale factor (e.g. 1.0 for 1:1, 0.5 for 1:2).")] double scale = 1.0,
-        [Description("Include an isometric view (default true).")] bool includeIsometric = true,
+        [Description("Include an isometric view when placing standard orthographic views (default true).")] bool includeIsometric = true,
+        [Description("Optional named assembly configuration (e.g. 'EXPLODE') when placing an assembly view.")] string? configurationName = null,
+        [Description("Optional primary view orientation: Front (default), Top, Right, or Isometric.")] string? primaryView = null,
+        [Description("Place only a single primary view centered on the sheet instead of the full orthographic layout (default false).")] bool singleViewOnly = false,
+        [Description("Render the isometric view (or single view) as shaded with visible edges (default false).")] bool shadedWithEdges = false,
         CancellationToken ct = default)
     {
-        var req = new DrawingViewsRequest(modelFilePath, scale, includeIsometric);
+        var req = new DrawingViewsRequest(modelFilePath, scale, includeIsometric, configurationName, primaryView, singleViewOnly, shadedWithEdges);
         var res = await cad.AddDrawingViewsAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }

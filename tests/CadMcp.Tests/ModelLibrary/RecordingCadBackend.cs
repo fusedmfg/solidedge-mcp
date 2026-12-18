@@ -1120,6 +1120,29 @@ public sealed class RecordingCadBackend : ICadBackend
     public Task<OperationResult> AddPmiWeldSymbolAsync(PmiWeldSymbolRequest request, CancellationToken ct = default) =>
         Task.FromResult(new OperationResult(true, "PmiWeld", "PMI_Weld_1"));
 
+    public Task<OperationResult> ExtrudeTextAsync(ExtrudeTextRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var f = AddFeature(request.IsCutout ? "TextCutout" : "TextProtrusion");
+        return Task.FromResult(new OperationResult(true, $"Extruded text '{request.Text}'.", f.Name));
+    }
+
+    public Task<OperationResult> ExtrudeSketchAsync(ExtrudeSketchRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var f = AddFeature(request.IsCutout ? "SketchCutout" : "SketchProtrusion");
+        return Task.FromResult(new OperationResult(true, $"Extruded {request.Segments.Count}-segment sketch.", f.Name));
+    }
+
+    public Task<IReadOnlyList<FaceStyleInfo>> ListFaceStylesAsync(CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<FaceStyleInfo>>([new(1, "Teal", 0.0, 0.5, 0.5), new(2, "Gold", 0.85, 0.68, 0.12)]);
+
+    public Task<OperationResult> SetFaceStyleAsync(FaceStyleRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        return Task.FromResult(new OperationResult(true, $"Applied style '{request.StyleName}' to {request.Target}.", request.FeatureName));
+    }
+
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     private void EnsureActiveDoc()

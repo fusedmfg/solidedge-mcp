@@ -407,6 +407,7 @@ public sealed partial class SolidEdgeBackend
     public Task<OperationResult> AddContourFlangeAsync(ContourFlangeRequest request, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
+            ArgumentNullException.ThrowIfNull(request);
             if (request.PathPointsMm is null || request.PathPointsMm.Count < 2)
                 throw new ArgumentException("Contour flange requires at least 2 path points.", nameof(request));
             if (!double.IsFinite(request.WidthMm) || request.WidthMm <= 0)
@@ -457,7 +458,9 @@ public sealed partial class SolidEdgeBackend
                 _logger.LogDebug("ContourFlange open profile.End returned status {Status}.", endStatus);
 
             int thickSide = request.FlipThicknessSide ? SeConstants.IgLeft : SeConstants.IgRight;
-            int projSide = request.FlipProjectionSide ? SeConstants.IgLeft : SeConstants.IgRight;
+            int projSide = request.Symmetric
+                ? SeConstants.IgSymmetric
+                : (request.FlipProjectionSide ? SeConstants.IgLeft : SeConstants.IgRight);
 
             dynamic model = doc.Models.AddBaseContourFlange(
                 profile,

@@ -340,7 +340,7 @@ public static class ModelRecipes
                 await rig.Session.CloseDocumentAsync(saveChanges: false, ct);
 
                 await rig.MultiDoc.NewDraftAsync(ct: ct);
-                await rig.MultiDoc.AddDrawingViewsAsync(Path.Combine(outDir, "01_iso_spur_gear.par"), 1.0, true, ct);
+                await rig.MultiDoc.AddDrawingViewsAsync(Path.Combine(outDir, "01_iso_spur_gear.par"), 1.0, true, ct: ct);
                 await rig.MultiDoc.ExportDrawingPdfAsync(Path.Combine(outDir, "18_gearbox_drawing.pdf"), ct);
             })
     ];

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json;
 using CadMcp.Core.Abstractions;
+using CadMcp.Core.Models;
 using ModelContextProtocol.Server;
 
 namespace CadMcp.Server.Tools;
@@ -84,6 +85,34 @@ public sealed class MetadataTools(ICadBackend cad)
         CancellationToken ct = default)
     {
         var res = await cad.HealAndOptimizeBodyAsync(heal, optimize, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_list_face_styles"), Description("List all visual FaceStyles available in the active Part or Sheet Metal document with their diffuse RGB values (0..1).")]
+    public async Task<string> ListFaceStylesAsync(CancellationToken ct = default)
+    {
+        var res = await cad.ListFaceStylesAsync(ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_set_face_style"), Description("Paint a Part or Sheet Metal body, a specific feature, or specific face indices using a named Solid Edge FaceStyle (or create a custom RGB FaceStyle if red/green/blue are provided).")]
+    public async Task<string> SetFaceStyleAsync(
+        [Description("FaceStyle name (existing style from cad_list_face_styles, or new custom style name when RGB is provided).")] string styleName,
+        [Description("Paint target: Body (default), Feature, or Faces.")] string target = "Body",
+        [Description("Feature name (required when target is Feature).")] string? featureName = null,
+        [Description("JSON array of 1-based face indices from cad_query_faces (required when target is Faces).")] string? faceIndicesJson = null,
+        [Description("Optional custom diffuse Red channel (0..1).")] double? red = null,
+        [Description("Optional custom diffuse Green channel (0..1).")] double? green = null,
+        [Description("Optional custom diffuse Blue channel (0..1).")] double? blue = null,
+        CancellationToken ct = default)
+    {
+        var parsedTarget = EnumParser.ParseStrict<FaceStyleTarget>(target, nameof(target));
+        IReadOnlyList<int>? faceIndices = string.IsNullOrWhiteSpace(faceIndicesJson)
+            ? null
+            : JsonSerializer.Deserialize<List<int>>(faceIndicesJson, JsonOpts)
+                ?? throw new ArgumentException("Invalid faceIndicesJson.", nameof(faceIndicesJson));
+        var req = new FaceStyleRequest(styleName, parsedTarget, featureName, faceIndices, red, green, blue);
+        var res = await cad.SetFaceStyleAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 }

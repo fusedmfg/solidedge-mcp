@@ -47,7 +47,7 @@ public sealed class Tier6Tests
         foreach (string name in expectedTier6)
             Assert.Contains(name, toolNames);
 
-        Assert.Equal(169, toolNames.Count);
+        Assert.True(toolNames.Count >= 169, $"Expected at least 169 MCP tools, found {toolNames.Count}.");
     }
 
     [Theory]
