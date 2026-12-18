@@ -26,7 +26,7 @@ Track live progress on GitHub:
 Each tier builds directly on the prerequisites established in prior tiers.
 
 ### Tier 6 — Advanced Mates, Curves, Drawing Symbols & 3D PMI / MBD
-* [#1](https://github.com/fusedmfg/solidedge-mcp/issues/1) **`module:assembly`** — Complete 3D Mates (`Relations3d`: Angle, Tangent, Connect, Cam, Gear, Parallel, Path/Slot, CenterPlane + mate lifecycle)
+* [#1](https://github.com/fusedmfg/solidedge-mcp/issues/1) **`module:assembly`** — Complete 3D Mates, Kinematic Joints & Component Articulation (`Relations3d`: `AddGear`, `AddPlanarCam`, `AddBarrelCam`, `AddPath`, `AddAngular`, `AddTangent`, `AddPoint`, `AddCenterPlane`, `AddCoordinateSystem`, `AddRigidSet`, `AddAxialWithParallelOffset` + `DragComponentRotation`, `DragComponentTranslation` & stepped kinematic collision sweep)
 * [#2](https://github.com/fusedmfg/solidedge-mcp/issues/2) **`module:surfacing`** — Surface Editing & 3D Construction Curves (`ExtendSurfaces`, `IntersectSurfaces`, `SplitCurves`, `ProjectCurves`, `IntersectionCurves`, `WrapSketchs`, `KeyPointCurves`, `CurvesByTables`, `ContourCurves`, `CrossCurves`, `DerivedCurves`, `IsoclineCurves`, `HelicalCurves`)
 * [#3](https://github.com/fusedmfg/solidedge-mcp/issues/3) **`module:draft`** — Remaining Engineering Symbols & Specialized Tables (`WeldSymbols`, `GostWeldSymbols`, `ModelWelds`, `EdgeConditionSymbols`, `DatumTargets`, `DraftBendTables`, `ToleranceTables`, `FOPTables`, `HoleTables`)
 * [#27](https://github.com/fusedmfg/solidedge-mcp/issues/27) **`module:part` `module:assembly`** — 3D PMI & Model-Based Definition (MBD) Authoring (`PMI`: 3D Dimensions, 3D GD&T FCF/Datum/SurfaceFinish, `SymbolicPMI`, `SymbolicPMIGroup`)
