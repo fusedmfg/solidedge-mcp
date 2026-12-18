@@ -166,7 +166,7 @@ public sealed class Tier1Tests
         }
         finally
         {
-            await backend.CloseDocumentAsync(saveChanges: false);
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
         }
     }
 
@@ -222,7 +222,7 @@ public sealed class Tier1Tests
         }
         finally
         {
-            await backend.CloseDocumentAsync(saveChanges: false);
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
         }
     }
 
@@ -279,7 +279,7 @@ public sealed class Tier1Tests
         }
         finally
         {
-            await backend.CloseDocumentAsync(saveChanges: false);
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
         }
     }
 
@@ -345,7 +345,7 @@ public sealed class Tier1Tests
         }
         finally
         {
-            await backend.CloseDocumentAsync(saveChanges: false);
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
         }
     }
 

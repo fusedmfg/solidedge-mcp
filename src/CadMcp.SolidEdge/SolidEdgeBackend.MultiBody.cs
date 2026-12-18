@@ -129,8 +129,8 @@ public sealed partial class SolidEdgeBackend
 
             ReferenceResolver.ValidateFeatureStatus(feat, $"Boolean{operation}");
 
-            // Re-fetch target model from doc.Models after boolean mutation (SE COM refs can invalidate)
-            dynamic refreshedTarget = doc.Models.Item(targetIdx);
+            // Re-fetch active target model after boolean mutation (SE COM refs and model indices can shift if a lower-indexed tool body was consumed)
+            dynamic refreshedTarget = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             if (refreshedTarget.Body is null)
                 throw new InvalidOperationException($"Boolean {operation} produced a null solid body on target '{targetBody}'.");
 

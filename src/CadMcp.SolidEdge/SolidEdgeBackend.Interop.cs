@@ -11,8 +11,8 @@ public sealed partial class SolidEdgeBackend
     public Task<MassPropertiesResult> GetMassPropertiesAsync(double densityGramsPerCm3 = 7.85, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
-            if (densityGramsPerCm3 <= 0)
-                throw new ArgumentOutOfRangeException(nameof(densityGramsPerCm3), "Density must be positive.");
+            if (!double.IsFinite(densityGramsPerCm3) || densityGramsPerCm3 <= 0)
+                throw new ArgumentOutOfRangeException(nameof(densityGramsPerCm3), "Density must be a finite positive number.");
 
             dynamic model = ReferenceResolver.GetPrimaryModel(GetActiveDoc(), requireBody: true);
             double densityKgM3 = densityGramsPerCm3 * 1000.0;
@@ -64,52 +64,42 @@ public sealed partial class SolidEdgeBackend
     public Task<OperationResult> SetCameraViewAsync(CameraPreset preset, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
+            if (!Enum.IsDefined(preset))
+                throw new ArgumentOutOfRangeException(nameof(preset), $"Unsupported camera preset: {preset}.");
+
             dynamic app = _session.GetApplicationOnSta();
-            dynamic view = app.ActiveWindow.View;
-            (double ex, double ey, double ez, double ux, double uy, double uz) = preset switch
+            return WithActiveWindow((object)app, win =>
             {
-                CameraPreset.Front => (0, -1, 0, 0, 0, 1),
-                CameraPreset.Back => (0, 1, 0, 0, 0, 1),
-                CameraPreset.Top => (0, 0, 1, 0, 1, 0),
-                CameraPreset.Bottom => (0, 0, -1, 0, -1, 0),
-                CameraPreset.Left => (-1, 0, 0, 0, 0, 1),
-                CameraPreset.Right => (1, 0, 0, 0, 0, 1),
-                _ => (1, -1, 1, -0.408248, 0.408248, 0.816497)
-            };
-            view.SetCamera(ex, ey, ez, 0, 0, 0, ux, uy, uz, false, 1.0);
-            view.Fit();
-            view.Update();
-            return new OperationResult(true, $"Camera aligned to {preset} view.");
+                dynamic view = win.View;
+                (double ex, double ey, double ez, double ux, double uy, double uz) = preset switch
+                {
+                    CameraPreset.Front => (0, -1, 0, 0, 0, 1),
+                    CameraPreset.Back => (0, 1, 0, 0, 0, 1),
+                    CameraPreset.Top => (0, 0, 1, 0, 1, 0),
+                    CameraPreset.Bottom => (0, 0, -1, 0, -1, 0),
+                    CameraPreset.Left => (-1, 0, 0, 0, 0, 1),
+                    CameraPreset.Right => (1, 0, 0, 0, 0, 1),
+                    _ => (1, -1, 1, -0.408248, 0.408248, 0.816497)
+                };
+                view.SetCamera(ex, ey, ez, 0, 0, 0, ux, uy, uz, false, 1.0);
+                view.Fit();
+                view.Update();
+                try { app.DoIdle(); } catch { }
+                return new OperationResult(true, $"Camera aligned to {preset} view.");
+            });
         }, ct);
 
     public Task<ScreenshotResult> CaptureViewportAsync(string outputPath, int width = 1280, int height = 720, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
+            if (string.IsNullOrWhiteSpace(outputPath))
+                throw new ArgumentException("Output path cannot be empty.", nameof(outputPath));
+            if (width <= 0 || height <= 0)
+                throw new ArgumentOutOfRangeException(width <= 0 ? nameof(width) : nameof(height), "Viewport capture width and height must be positive integers.");
+
             dynamic app = _session.GetApplicationOnSta();
-            bool wasVisible = true;
-            bool wasIconic = false;
-            bool wasScreenUpdating = true;
-            nint hwnd = 0;
-
-            try { wasVisible = (bool)app.Visible; } catch { }
-            try { wasScreenUpdating = (bool)app.ScreenUpdating; } catch { }
-            try { hwnd = (nint)(long)app.hWnd; } catch { }
-            if (OperatingSystem.IsWindows() && hwnd != 0)
-                wasIconic = IsIconic(hwnd);
-
-            bool windowStateChanged = !wasVisible || wasIconic;
-            try
+            return WithActiveWindow((object)app, (win, windowStateChanged) =>
             {
-                if (!wasVisible)
-                    app.Visible = true;
-                if (OperatingSystem.IsWindows() && hwnd != 0 && windowStateChanged)
-                    ShowWindow(hwnd, SwShowNoActivate);
-
-                try { app.ScreenUpdating = true; } catch { }
-
-                dynamic win = app.ActiveWindow;
-                try { win.Activate(); } catch { }
-
                 dynamic view = win.View;
                 view.Fit();
                 view.Update();
@@ -129,17 +119,54 @@ public sealed partial class SolidEdgeBackend
                 ComInterop.Invoke((object)view, "SaveAsImage", _logger, full, width, height, Type.Missing, 1.0, 24, SeConstants.SeImageQualityHigh, false);
                 long size = ReferenceResolver.EnsureNonEmptyFile(full, "CaptureViewport");
                 return new ScreenshotResult(full, width, height, size);
-            }
-            finally
-            {
-                if (!wasScreenUpdating)
-                    try { app.ScreenUpdating = false; } catch { }
-                if (wasIconic && OperatingSystem.IsWindows() && hwnd != 0)
-                    ShowWindow(hwnd, SwShowMinNoActive);
-                if (!wasVisible)
-                    try { app.Visible = false; } catch { }
-            }
+            });
         }, ct);
+
+    private static T WithActiveWindow<T>(object appObj, Func<dynamic, T> action) =>
+        WithActiveWindow(appObj, (win, _) => action(win));
+
+    private static T WithActiveWindow<T>(object appObj, Func<dynamic, bool, T> action)
+    {
+        dynamic app = appObj;
+        bool wasVisible = true;
+        bool wasIconic = false;
+        bool wasScreenUpdating = true;
+        nint hwnd = 0;
+
+        try { wasVisible = (bool)app.Visible; } catch { }
+        try { wasScreenUpdating = (bool)app.ScreenUpdating; } catch { }
+        try { hwnd = (nint)(long)app.hWnd; } catch { }
+        if (OperatingSystem.IsWindows() && hwnd != 0)
+            wasIconic = IsIconic(hwnd);
+
+        bool windowStateChanged = !wasVisible || wasIconic;
+        try
+        {
+            if (!wasVisible)
+                app.Visible = true;
+            if (OperatingSystem.IsWindows() && hwnd != 0 && windowStateChanged)
+                ShowWindow(hwnd, SwShowNoActivate);
+
+            try { app.ScreenUpdating = true; } catch { }
+
+            dynamic? win = app.ActiveWindow;
+            if (win is null)
+                throw new InvalidOperationException("Solid Edge has no active document window.");
+            try { win.Activate(); } catch { }
+            try { app.DoIdle(); } catch { }
+
+            return action(win, windowStateChanged);
+        }
+        finally
+        {
+            if (!wasScreenUpdating)
+                try { app.ScreenUpdating = false; } catch { }
+            if (wasIconic && OperatingSystem.IsWindows() && hwnd != 0)
+                ShowWindow(hwnd, SwShowMinNoActive);
+            if (!wasVisible)
+                try { app.Visible = false; } catch { }
+        }
+    }
 
     private const int SwShowNoActivate = 4;
     private const int SwShowMinNoActive = 7;

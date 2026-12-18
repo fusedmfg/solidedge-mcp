@@ -11,10 +11,12 @@ public sealed partial class SolidEdgeBackend
     public Task<DocumentInfo> CreateNewSheetMetalAsync(double thicknessMm = 1.5, double bendRadiusMm = 1.5, double kFactor = 0.33, CancellationToken ct = default) =>
         _session.RunOnStaAsync<DocumentInfo>(() =>
         {
-            if (thicknessMm <= 0)
-                throw new ArgumentOutOfRangeException(nameof(thicknessMm), "Sheet metal thickness must be positive.");
-            if (bendRadiusMm <= 0)
-                throw new ArgumentOutOfRangeException(nameof(bendRadiusMm), "Bend radius must be positive.");
+            if (!double.IsFinite(thicknessMm) || thicknessMm <= 0)
+                throw new ArgumentOutOfRangeException(nameof(thicknessMm), "Sheet metal thickness must be a finite positive number.");
+            if (!double.IsFinite(bendRadiusMm) || bendRadiusMm <= 0)
+                throw new ArgumentOutOfRangeException(nameof(bendRadiusMm), "Bend radius must be a finite positive number.");
+            if (!double.IsFinite(kFactor) || kFactor <= 0 || kFactor > 1.0)
+                throw new ArgumentOutOfRangeException(nameof(kFactor), "K-factor must be a finite number in (0, 1].");
 
             dynamic app = _session.GetApplicationOnSta();
             dynamic doc = app.Documents.Add(SeConstants.ProgIdSheetMetalDocument);
@@ -29,8 +31,12 @@ public sealed partial class SolidEdgeBackend
     public Task<OperationResult> AddSheetMetalTabAsync(double widthMm, double depthMm, double thicknessMm = 1.5, PlaneReference plane = default, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
-            if (thicknessMm <= 0)
-                throw new ArgumentOutOfRangeException(nameof(thicknessMm), "Sheet metal thickness must be positive.");
+            if (!double.IsFinite(widthMm) || widthMm <= 0)
+                throw new ArgumentOutOfRangeException(nameof(widthMm), "Sheet metal tab width must be a finite positive number.");
+            if (!double.IsFinite(depthMm) || depthMm <= 0)
+                throw new ArgumentOutOfRangeException(nameof(depthMm), "Sheet metal tab depth must be a finite positive number.");
+            if (!double.IsFinite(thicknessMm) || thicknessMm <= 0)
+                throw new ArgumentOutOfRangeException(nameof(thicknessMm), "Sheet metal thickness must be a finite positive number.");
 
             dynamic doc = GetActiveDoc();
             doc.ModelingMode = SeConstants.SeModelingModeSynchronous;
@@ -336,6 +342,7 @@ public sealed partial class SolidEdgeBackend
                 double rM = 0, angleRad = 0, incAngleRad = 0;
                 int dirConst = 0;
                 bt.GetBendDataEx(i, ref featName, ref rM, ref angleRad, ref dirConst, ref incAngleRad);
+                featName = ComInterop.SanitizeBstr(featName);
                 string dir = dirConst switch
                 {
                     SeConstants.SeBendDirectionUp => "Up",
@@ -682,15 +689,18 @@ public sealed partial class SolidEdgeBackend
                 if (unbendCount == 0)
                     throw new InvalidOperationException("No Unbend features exist on the active sheet metal model to rebend.");
                 dynamic latestUnbend = model.Unbends.Item(unbendCount);
-                dynamic ubFaces = latestUnbend.Faces(SeConstants.IgQueryAll);
-                int ubFaceCount = (int)ubFaces.Count;
+                int ubFaceCount = (int)latestUnbend.Faces(SeConstants.IgQueryAll).Count;
                 Exception? lastEx = null;
                 for (int i = 1; i <= ubFaceCount; i++)
                 {
+                    dynamic currentUbFaces = latestUnbend.Faces(SeConstants.IgQueryAll);
+                    if (i > (int)currentUbFaces.Count)
+                        break;
+                    int iterBefore = (int)model.Rebends.Count;
                     try
                     {
-                        dynamic? candidate = model.Rebends.Add(ubFaces.Item(i));
-                        if ((int)model.Rebends.Count > beforeCount && candidate is not null)
+                        dynamic? candidate = model.Rebends.Add(currentUbFaces.Item(i));
+                        if ((int)model.Rebends.Count > iterBefore && candidate is not null)
                         {
                             try
                             {
@@ -703,7 +713,7 @@ public sealed partial class SolidEdgeBackend
                             {
                                 lastEx = valEx;
                                 _logger.LogDebug(valEx, "Candidate Rebend on Unbend face #{Index} failed status check; deleting.", i);
-                                try { candidate.Delete(); } catch (Exception delEx) { _logger.LogDebug(delEx, "Could not delete failed Rebend candidate."); }
+                                try { candidate.Delete(); } catch (Exception delEx) { _logger.LogWarning(delEx, "Could not delete failed Rebend candidate."); }
                             }
                         }
                     }

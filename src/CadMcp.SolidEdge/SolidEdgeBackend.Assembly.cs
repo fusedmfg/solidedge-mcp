@@ -21,17 +21,22 @@ public sealed partial class SolidEdgeBackend
     public Task<AssemblyOccurrenceInfo> AddAssemblyOccurrenceAsync(string filePath, double xMm = 0, double yMm = 0, double zMm = 0, CancellationToken ct = default) =>
         _session.RunOnStaAsync<AssemblyOccurrenceInfo>(() =>
         {
+            if (!double.IsFinite(xMm) || !double.IsFinite(yMm) || !double.IsFinite(zMm))
+                throw new ArgumentOutOfRangeException(nameof(xMm), "Occurrence coordinates must be finite numbers.");
             string full = Path.GetFullPath(filePath);
             if (!File.Exists(full))
                 throw new FileNotFoundException($"Part/sub-assembly file not found: {full}", full);
 
             dynamic assy = GetActiveDoc();
-            dynamic occ = assy.Occurrences.AddByFilename(full);
+            int beforeCount = (int)assy.Occurrences.Count;
+            dynamic? occ = assy.Occurrences.AddByFilename(full);
+            int idx = (int)assy.Occurrences.Count;
+            if (occ is null || idx <= beforeCount)
+                throw new InvalidOperationException($"Solid Edge failed to add occurrence '{Path.GetFileName(full)}' (Occurrences.Count remained {idx}).");
 
             if (Math.Abs(xMm) > 1e-6 || Math.Abs(yMm) > 1e-6 || Math.Abs(zMm) > 1e-6)
                 occ.PutOrigin(SeConstants.MmToM(xMm), SeConstants.MmToM(yMm), SeConstants.MmToM(zMm));
 
-            int idx = (int)assy.Occurrences.Count;
             return new AssemblyOccurrenceInfo(idx, ComInterop.TryGetName(occ, $"Occurrence_{idx}"), full, new Point3D(xMm, yMm, zMm));
         }, ct);
 
@@ -191,6 +196,8 @@ public sealed partial class SolidEdgeBackend
                 SeConstants.SeInterferenceStatusIncompleteAnalysis => InterferenceStatus.IncompleteAnalysis,
                 _ => InterferenceStatus.Unknown
             };
+            if (status == InterferenceStatus.Unknown)
+                _logger.LogWarning("CheckInterference2 returned unrecognized/null status code {RawStatus} (numInterferences={NumInt}).", rawStatus, numInt);
 
             string summary = status == InterferenceStatus.NoInterference
                 ? $"No interference detected across {set1Objs.Count} checked occurrence(s) ({effectiveMode})."
@@ -582,6 +589,7 @@ public sealed partial class SolidEdgeBackend
                 beforeOrigins[i - 1] = (ox, oy, oz);
             }
 
+            dynamic app = _session.GetApplicationOnSta();
             int technique = byIndividualPart ? SeConstants.SeByIndividualPart : SeConstants.SeBySubassemblyLevel;
             object?[] callArgs =
             [
@@ -592,8 +600,13 @@ public sealed partial class SolidEdgeBackend
                 SeConstants.MmToM(spreadDistanceMm),
                 ComInterop.NullDispatch
             ];
-            ComInterop.InvokeByRef((object)assy, "AutoExplode", [3], _logger, callArgs);
-            string statusMsg = callArgs[3]?.ToString() ?? "";
+            WithActiveWindow((object)app, _ =>
+            {
+                ComInterop.InvokeByRef((object)assy, "AutoExplode", [3], _logger, callArgs);
+                try { app.DoIdle(); } catch { }
+                return true;
+            });
+            string statusMsg = ComInterop.SanitizeBstr(callArgs[3]);
 
             int movedCount = 0;
             for (int i = 1; i <= occCount; i++)
@@ -605,8 +618,11 @@ public sealed partial class SolidEdgeBackend
                     movedCount++;
             }
 
-            if (movedCount == 0 && !string.IsNullOrWhiteSpace(statusMsg) && !statusMsg.Contains("success", StringComparison.OrdinalIgnoreCase))
+            bool reportedSuccess = statusMsg.Contains("success", StringComparison.OrdinalIgnoreCase);
+            if (!string.IsNullOrEmpty(statusMsg) && !reportedSuccess)
                 throw new InvalidOperationException($"Solid Edge AutoExplode reported error: '{statusMsg}'.");
+            if (movedCount == 0 && !reportedSuccess)
+                throw new InvalidOperationException("Solid Edge AutoExplode did not displace any occurrences and did not report success.");
 
             ReferenceResolver.FitActiveView(assy);
             return new OperationResult(

@@ -162,9 +162,9 @@ public sealed class Tier2Tests
 
         string tmpDir = Path.Combine(Path.GetTempPath(), $"se_tier2_assy_{Guid.NewGuid():N}");
         Directory.CreateDirectory(tmpDir);
+        await using var backend = new SolidEdgeBackend();
         try
         {
-            await using var backend = new SolidEdgeBackend();
             await backend.ConnectAsync();
 
             // Create and save a 40x40x40 box part
@@ -216,13 +216,11 @@ public sealed class Tier2Tests
             Assert.True(del.Success);
             var remaining = await backend.ListAssemblyOccurrencesAsync();
             Assert.Single(remaining);
-
-            await backend.CloseDocumentAsync(saveChanges: false);
         }
         finally
         {
-            if (Directory.Exists(tmpDir))
-                try { Directory.Delete(tmpDir, true); } catch { }
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
+            LiveTestCleanup.DeleteDirectoryBestEffort(tmpDir);
         }
     }
 
@@ -234,9 +232,9 @@ public sealed class Tier2Tests
 
         string tmpDir = Path.Combine(Path.GetTempPath(), $"se_tier2_draft_{Guid.NewGuid():N}");
         Directory.CreateDirectory(tmpDir);
+        await using var backend = new SolidEdgeBackend();
         try
         {
-            await using var backend = new SolidEdgeBackend();
             await backend.ConnectAsync();
 
             await backend.CreateNewPartAsync();
@@ -277,13 +275,11 @@ public sealed class Tier2Tests
             Assert.True(summary.DimensionCount >= 1);
             Assert.True(summary.BalloonCount >= 1);
             Assert.Equal(1, summary.PartsListCount);
-
-            await backend.CloseDocumentAsync(saveChanges: false);
         }
         finally
         {
-            if (Directory.Exists(tmpDir))
-                try { Directory.Delete(tmpDir, true); } catch { }
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
+            LiveTestCleanup.DeleteDirectoryBestEffort(tmpDir);
         }
     }
 
@@ -294,44 +290,50 @@ public sealed class Tier2Tests
             return;
 
         await using var backend = new SolidEdgeBackend();
-        await backend.ConnectAsync();
+        try
+        {
+            await backend.ConnectAsync();
 
-        // 1. Globals + Hem + Jog + Bend Table inspection
-        await backend.CreateNewSheetMetalAsync(thicknessMm: 1.5, bendRadiusMm: 1.5, kFactor: 0.33);
-        var globals = await backend.SetSheetMetalGlobalsAsync(thicknessMm: 2.0, bendRadiusMm: 2.0, reliefWidthMm: 2.5, reliefLengthMm: 3.5, kFactor: 0.35);
-        Assert.InRange(globals.ThicknessMm, 1.99, 2.01);
-        Assert.InRange(globals.DefaultBendRadiusMm, 1.99, 2.01);
-        Assert.InRange(globals.ReliefWidthMm, 2.49, 2.51);
-        Assert.InRange(globals.ReliefLengthMm, 3.49, 3.51);
-        Assert.InRange(globals.KFactor, 0.34, 0.36);
+            // 1. Globals + Hem + Jog + Bend Table inspection
+            await backend.CreateNewSheetMetalAsync(thicknessMm: 1.5, bendRadiusMm: 1.5, kFactor: 0.33);
+            var globals = await backend.SetSheetMetalGlobalsAsync(thicknessMm: 2.0, bendRadiusMm: 2.0, reliefWidthMm: 2.5, reliefLengthMm: 3.5, kFactor: 0.35);
+            Assert.InRange(globals.ThicknessMm, 1.99, 2.01);
+            Assert.InRange(globals.DefaultBendRadiusMm, 1.99, 2.01);
+            Assert.InRange(globals.ReliefWidthMm, 2.49, 2.51);
+            Assert.InRange(globals.ReliefLengthMm, 3.49, 3.51);
+            Assert.InRange(globals.KFactor, 0.34, 0.36);
 
-        await backend.AddSheetMetalTabAsync(100, 60, thicknessMm: 2.0);
-        var edges = await backend.QueryEdgesAsync("Line", minLengthMm: 99, maxLengthMm: 101);
-        Assert.NotEmpty(edges);
+            await backend.AddSheetMetalTabAsync(100, 60, thicknessMm: 2.0);
+            var edges = await backend.QueryEdgesAsync("Line", minLengthMm: 99, maxLengthMm: 101);
+            Assert.NotEmpty(edges);
 
-        var hemRes = await backend.AddSheetMetalHemAsync(new SheetMetalHemRequest(edges[0].Index, SheetMetalHemType.Open, BendRadiusMm: 2.0, FlangeLengthMm: 10.0));
-        Assert.True(hemRes.Success);
+            var hemRes = await backend.AddSheetMetalHemAsync(new SheetMetalHemRequest(edges[0].Index, SheetMetalHemType.Open, BendRadiusMm: 2.0, FlangeLengthMm: 10.0));
+            Assert.True(hemRes.Success);
 
-        var jogRes = await backend.AddSheetMetalJogAsync(new SheetMetalJogRequest(new Point2D(0, -30), new Point2D(0, 30), OffsetMm: 15.0));
-        Assert.True(jogRes.Success);
+            var jogRes = await backend.AddSheetMetalJogAsync(new SheetMetalJogRequest(new Point2D(0, -30), new Point2D(0, 30), OffsetMm: 15.0));
+            Assert.True(jogRes.Success);
 
-        var bendTable = await backend.GetSheetMetalBendTableAsync();
-        Assert.Equal(3, bendTable.BendCount); // 1 bend from Hem + 2 bends from Jog
-        Assert.All(bendTable.Bends, b => Assert.True(b.BendRadiusMm > 0));
-        await backend.CloseDocumentAsync(saveChanges: false);
+            var bendTable = await backend.GetSheetMetalBendTableAsync();
+            Assert.Equal(3, bendTable.BendCount); // 1 bend from Hem + 2 bends from Jog
+            Assert.All(bendTable.Bends, b => Assert.True(b.BendRadiusMm > 0));
+            await backend.CloseDocumentAsync(saveChanges: false);
 
-        // 2. Contour Flange (L-bracket profile -> 1 bend)
-        await backend.CreateNewSheetMetalAsync(thicknessMm: 2.0, bendRadiusMm: 2.0, kFactor: 0.33);
-        var cfRes = await backend.AddContourFlangeAsync(new ContourFlangeRequest(
-            [new Point2D(0, 0), new Point2D(50, 0), new Point2D(50, 30)],
-            WidthMm: 80.0,
-            BendRadiusMm: 2.0));
-        Assert.True(cfRes.Success);
-        var cfBends = await backend.GetSheetMetalBendTableAsync();
-        Assert.Equal(1, cfBends.BendCount);
-        var cfMass = await backend.GetMassPropertiesAsync();
-        Assert.True(cfMass.VolumeCubicMm > 10_000, $"Expected contour flange volume > 10,000 mm³, got {cfMass.VolumeCubicMm}.");
-        await backend.CloseDocumentAsync(saveChanges: false);
+            // 2. Contour Flange (L-bracket profile -> 1 bend)
+            await backend.CreateNewSheetMetalAsync(thicknessMm: 2.0, bendRadiusMm: 2.0, kFactor: 0.33);
+            var cfRes = await backend.AddContourFlangeAsync(new ContourFlangeRequest(
+                [new Point2D(0, 0), new Point2D(50, 0), new Point2D(50, 30)],
+                WidthMm: 80.0,
+                BendRadiusMm: 2.0));
+            Assert.True(cfRes.Success);
+            var cfBends = await backend.GetSheetMetalBendTableAsync();
+            Assert.Equal(1, cfBends.BendCount);
+            var cfMass = await backend.GetMassPropertiesAsync();
+            Assert.True(cfMass.VolumeCubicMm > 10_000, $"Expected contour flange volume > 10,000 mm³, got {cfMass.VolumeCubicMm}.");
+        }
+        finally
+        {
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
+        }
     }
 
     [Fact]
@@ -341,50 +343,55 @@ public sealed class Tier2Tests
             return;
 
         await using var backend = new SolidEdgeBackend();
-        await backend.ConnectAsync();
+        try
+        {
+            await backend.ConnectAsync();
 
-        await backend.CreateNewPartAsync();
-        await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(40, 40, 40)); // 64,000 mm³
+            await backend.CreateNewPartAsync();
+            await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(40, 40, 40)); // 64,000 mm³
 
-        // Scale 2x along X -> 128,000 mm³
-        var scaleRes = await backend.ScaleBodyAsync("1", 2.0, 1.0, 1.0);
-        Assert.True(scaleRes.Success);
-        var massScaled = await backend.GetMassPropertiesAsync();
-        Assert.InRange(massScaled.VolumeCubicMm, 127_900, 128_100);
+            // Scale 2x along X -> 128,000 mm³
+            var scaleRes = await backend.ScaleBodyAsync("1", 2.0, 1.0, 1.0);
+            Assert.True(scaleRes.Success);
+            var massScaled = await backend.GetMassPropertiesAsync();
+            Assert.InRange(massScaled.VolumeCubicMm, 127_900, 128_100);
 
-        // Split horizontally at Z = 20 mm -> 2 design bodies of ~64,000 mm³ each
-        var splitRes = await backend.SplitBodyAsync("1", PlaneReference.TopXY, planeOffsetMm: 20.0);
-        Assert.True(splitRes.Success);
-        var bodies = await backend.ListBodiesAsync();
-        Assert.Equal(2, bodies.Count);
-        Assert.All(bodies, b => Assert.InRange(b.VolumeCubicMm, 63_900, 64_100));
+            // Split horizontally at Z = 20 mm -> 2 design bodies of ~64,000 mm³ each
+            var splitRes = await backend.SplitBodyAsync("1", PlaneReference.TopXY, planeOffsetMm: 20.0);
+            Assert.True(splitRes.Success);
+            var bodies = await backend.ListBodiesAsync();
+            Assert.Equal(2, bodies.Count);
+            Assert.All(bodies, b => Assert.InRange(b.VolumeCubicMm, 63_900, 64_100));
 
-        // Construction Extruded Surface (40 x 30 mm) + Thicken (5 mm -> +6,000 mm³ solid)
-        double volBeforeThicken = (await backend.ListBodiesAsync()).Sum(b => b.VolumeCubicMm);
-        var extSurfRes = await backend.CreateExtrudedSurfaceAsync(
-            [new Point2D(100, 0), new Point2D(140, 0)],
-            depthMm: 30.0);
-        Assert.True(extSurfRes.Success);
-        using (var d = JsonDocument.Parse(JsonSerializer.Serialize(extSurfRes.Details)))
-            Assert.Equal(1, d.RootElement.GetProperty("SurfaceIndex").GetInt32());
+            // Construction Extruded Surface (40 x 30 mm) + Thicken (5 mm -> +6,000 mm³ solid)
+            double volBeforeThicken = (await backend.ListBodiesAsync()).Sum(b => b.VolumeCubicMm);
+            var extSurfRes = await backend.CreateExtrudedSurfaceAsync(
+                [new Point2D(100, 0), new Point2D(140, 0)],
+                depthMm: 30.0);
+            Assert.True(extSurfRes.Success);
+            using (var d = JsonDocument.Parse(JsonSerializer.Serialize(extSurfRes.Details)))
+                Assert.Equal(1, d.RootElement.GetProperty("SurfaceIndex").GetInt32());
 
-        var thickenRes = await backend.ThickenSurfaceAsync(1, thicknessMm: 5.0);
-        Assert.True(thickenRes.Success);
-        double volAfterThicken = (await backend.ListBodiesAsync()).Sum(b => b.VolumeCubicMm);
-        Assert.InRange(volAfterThicken - volBeforeThicken, 5_900, 6_100);
+            var thickenRes = await backend.ThickenSurfaceAsync(1, thicknessMm: 5.0);
+            Assert.True(thickenRes.Success);
+            double volAfterThicken = (await backend.ListBodiesAsync()).Sum(b => b.VolumeCubicMm);
+            Assert.InRange(volAfterThicken - volBeforeThicken, 5_900, 6_100);
 
-        // Construction Offset Surface from face #1 + Thicken from OffsetSurfaces
-        var offSurfRes = await backend.CreateOffsetSurfaceAsync(1, offsetMm: 5.0);
-        Assert.True(offSurfRes.Success);
-        using (var d = JsonDocument.Parse(JsonSerializer.Serialize(offSurfRes.Details)))
-            Assert.Equal(1, d.RootElement.GetProperty("SurfaceIndex").GetInt32());
+            // Construction Offset Surface from face #1 + Thicken from OffsetSurfaces
+            var offSurfRes = await backend.CreateOffsetSurfaceAsync(1, offsetMm: 5.0);
+            Assert.True(offSurfRes.Success);
+            using (var d = JsonDocument.Parse(JsonSerializer.Serialize(offSurfRes.Details)))
+                Assert.Equal(1, d.RootElement.GetProperty("SurfaceIndex").GetInt32());
 
-        var thickenOffsetRes = await backend.ThickenSurfaceAsync(1, thicknessMm: 2.0, fromOffsetSurfaces: true);
-        Assert.True(thickenOffsetRes.Success);
-        double volAfterOffsetThicken = (await backend.ListBodiesAsync()).Sum(b => b.VolumeCubicMm);
-        Assert.True(volAfterOffsetThicken > volAfterThicken + 1_000,
-            $"Expected thickening offset surface to add > 1,000 mm³ (delta={volAfterOffsetThicken - volAfterThicken:F2} mm³).");
-
-        await backend.CloseDocumentAsync(saveChanges: false);
+            var thickenOffsetRes = await backend.ThickenSurfaceAsync(1, thicknessMm: 2.0, fromOffsetSurfaces: true);
+            Assert.True(thickenOffsetRes.Success);
+            double volAfterOffsetThicken = (await backend.ListBodiesAsync()).Sum(b => b.VolumeCubicMm);
+            Assert.True(volAfterOffsetThicken > volAfterThicken + 1_000,
+                $"Expected thickening offset surface to add > 1,000 mm³ (delta={volAfterOffsetThicken - volAfterThicken:F2} mm³).");
+        }
+        finally
+        {
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
+        }
     }
 }

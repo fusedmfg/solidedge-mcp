@@ -83,6 +83,7 @@ public sealed partial class SolidEdgeBackend
             if (!closedProfile && endStatus != 0)
                 _logger.LogDebug("ExtrudedSurface open profile.End returned status {Status}.", endStatus);
 
+            int beforeCount = (int)doc.Constructions.ExtrudedSurfaces.Count;
             object?[] callArgs =
             [
                 1,
@@ -96,10 +97,12 @@ public sealed partial class SolidEdgeBackend
                 throw new InvalidOperationException("Solid Edge failed to create the construction extruded surface.");
 
             ReferenceResolver.ValidateFeatureStatus(surf, "ExtrudedSurface");
+            int total = (int)doc.Constructions.ExtrudedSurfaces.Count;
+            if (total <= beforeCount)
+                throw new InvalidOperationException($"ExtrudedSurfaces.AddFinite did not add a surface (count remained {total}).");
             try { profile.Visible = false; } catch { }
             ReferenceResolver.FitActiveView(doc);
 
-            int total = (int)doc.Constructions.ExtrudedSurfaces.Count;
             return new OperationResult(
                 true,
                 $"Created construction extruded surface ({segCount} segment(s), depth {depthMm:F2} mm).",
@@ -129,14 +132,17 @@ public sealed partial class SolidEdgeBackend
 
             dynamic face = allFaces.Item(faceIndex);
             int sideConst = flipSide ? SeConstants.IgLeft : SeConstants.IgRight;
+            int beforeCount = (int)doc.Constructions.OffsetSurfaces.Count;
             dynamic? surf = doc.Constructions.OffsetSurfaces.Add(sideConst, SeConstants.MmToM(offsetMm), face);
             if (surf is null)
                 throw new InvalidOperationException($"Solid Edge failed to create offset surface from face #{faceIndex}.");
 
             ReferenceResolver.ValidateFeatureStatus(surf, "OffsetSurface");
+            int total = (int)doc.Constructions.OffsetSurfaces.Count;
+            if (total <= beforeCount)
+                throw new InvalidOperationException($"OffsetSurfaces.Add did not add a surface (count remained {total}).");
             ReferenceResolver.FitActiveView(doc);
 
-            int total = (int)doc.Constructions.OffsetSurfaces.Count;
             return new OperationResult(
                 true,
                 $"Created construction offset surface ({offsetMm:F2} mm) from face #{faceIndex}.",
@@ -298,6 +304,7 @@ public sealed partial class SolidEdgeBackend
             if (!closedProfile && endStatus != 0)
                 _logger.LogDebug("RevolvedSurface open profile.End returned status {Status}.", endStatus);
 
+            int beforeCount = (int)doc.Constructions.RevolvedSurfaces.Count;
             int sideConst = flipDirection ? SeConstants.IgRight : SeConstants.IgLeft;
             object?[] callArgs =
             [
@@ -313,10 +320,12 @@ public sealed partial class SolidEdgeBackend
                 throw new InvalidOperationException("Solid Edge failed to create the construction revolved surface.");
 
             ReferenceResolver.ValidateFeatureStatus(surf, "RevolvedSurface");
+            int total = (int)doc.Constructions.RevolvedSurfaces.Count;
+            if (total <= beforeCount)
+                throw new InvalidOperationException($"RevolvedSurfaces.AddFinite did not add a surface (count remained {total}).");
             try { profile.Visible = false; } catch { }
             ReferenceResolver.FitActiveView(doc);
 
-            int total = (int)doc.Constructions.RevolvedSurfaces.Count;
             return new OperationResult(
                 true,
                 $"Created construction revolved surface ({segCount} segment(s), {angleDeg:F1}°).",
@@ -744,6 +753,8 @@ public sealed partial class SolidEdgeBackend
             double areaAfterMm2 = TryComputeConstructionAreaMm2(cmTarget, _logger);
             if (areaBeforeMm2 > 0 && areaAfterMm2 <= 0)
                 throw new InvalidOperationException($"TrimSurface removed all faces of construction model #{request.ConstructionIndex} (remaining area 0 mm²).");
+            if (areaBeforeMm2 > 0 && areaAfterMm2 >= areaBeforeMm2 - 1e-3)
+                throw new InvalidOperationException($"TrimSurface did not reduce surface area of construction model #{request.ConstructionIndex} (remained {areaAfterMm2:F2} mm² — cutting plane may not intersect the surface).");
 
             ReferenceResolver.FitActiveView(doc);
             return new OperationResult(

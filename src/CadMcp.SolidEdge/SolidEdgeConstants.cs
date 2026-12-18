@@ -217,7 +217,7 @@ internal static class SeConstants
     // GNTTypePropertyConstants (verified via Solid Edge 2026 live topology)
     public const int GntPlane = -1909484335;
     public const int GntCylinder = -114972029;
-    public const int GntCone = -114972030;
+    public const int GntCone = -114972031;
 
     // Unit conversions (Solid Edge internal API uses meters and radians)
     public static double MmToM(double mm) => mm / 1000.0;

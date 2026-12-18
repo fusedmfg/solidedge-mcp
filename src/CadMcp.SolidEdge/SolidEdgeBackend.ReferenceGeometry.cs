@@ -291,11 +291,18 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentOutOfRangeException(nameof(renderMode), "Render mode must be a valid PMIRenderModeConstants value between 0 and 4.");
 
             string trimmed = name.Trim();
+            dynamic app = _session.GetApplicationOnSta();
             dynamic doc = GetActiveDoc();
             dynamic pmi = doc.PMI;
-            dynamic? mv = pmi.PMIModelViews.Add(trimmed, renderMode);
+            int beforeCount = (int)pmi.PMIModelViews.Count;
+
+            dynamic? mv = WithActiveWindow((object)app, _ => (object?)pmi.PMIModelViews.Add(trimmed, renderMode));
             if (mv is null)
                 throw new InvalidOperationException($"Solid Edge returned null when creating PMI model view '{trimmed}'.");
+
+            int afterCount = (int)pmi.PMIModelViews.Count;
+            if (afterCount <= beforeCount)
+                throw new InvalidOperationException($"PMIModelViews.Add did not add model view '{trimmed}' (count remained {afterCount}).");
 
             string actual = ComInterop.TryGetName(mv, "");
             if (string.IsNullOrWhiteSpace(actual))
@@ -304,7 +311,8 @@ public sealed partial class SolidEdgeBackend
             return new OperationResult(
                 true,
                 $"Created PMI model view '{actual}'.",
-                actual);
+                actual,
+                new { ModelViewCount = afterCount });
         }, ct);
 
     private static void ValidateFinite(double value, string paramName)

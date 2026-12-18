@@ -34,7 +34,7 @@ public sealed partial class SolidEdgeBackend
 
             object?[] nameArgs = [(object)doc, ""];
             ComInterop.InvokeByRef((object)matTable, "GetCurrentMaterialName", [1], _logger, nameArgs);
-            string currentName = nameArgs[1]?.ToString() ?? "";
+            string currentName = ComInterop.SanitizeBstr(nameArgs[1]);
 
             double? density = TryGetMaterialDoubleProp(matTable, doc, SeConstants.SeMatPropDensity);
             double? modulus = TryGetMaterialDoubleProp(matTable, doc, SeConstants.SeMatPropModulusElasticity);
@@ -92,7 +92,7 @@ public sealed partial class SolidEdgeBackend
 
             object?[] verifyArgs = [(object)doc, ""];
             ComInterop.InvokeByRef((object)matTable, "GetCurrentMaterialName", [1], _logger, verifyArgs);
-            string applied = verifyArgs[1]?.ToString() ?? "";
+            string applied = ComInterop.SanitizeBstr(verifyArgs[1]);
             if (!string.Equals(applied, resolvedMaterial, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException($"Solid Edge did not apply material '{resolvedMaterial}' from '{resolvedLibrary}' (current material: '{applied}').");
 
@@ -237,7 +237,7 @@ public sealed partial class SolidEdgeBackend
         {
             foreach (object? item in arr)
             {
-                string? s = item?.ToString();
+                string s = ComInterop.SanitizeBstr(item);
                 if (!string.IsNullOrWhiteSpace(s))
                     list.Add(s);
             }

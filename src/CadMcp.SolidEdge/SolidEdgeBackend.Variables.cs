@@ -42,22 +42,37 @@ public sealed partial class SolidEdgeBackend
     public Task<OperationResult> SetVariableAsync(string name, string formulaOrValue, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
+            if (string.IsNullOrWhiteSpace(name))
+                throw new ArgumentException("Variable name cannot be empty.", nameof(name));
+            if (string.IsNullOrWhiteSpace(formulaOrValue))
+                throw new ArgumentException("Variable formula or value cannot be empty.", nameof(formulaOrValue));
+
             dynamic doc = GetActiveDoc();
-            doc.Variables.Edit(name, formulaOrValue);
-            return new OperationResult(true, $"Updated variable '{name}' = '{formulaOrValue}'.");
+            doc.Variables.Edit(name.Trim(), formulaOrValue.Trim());
+            return new OperationResult(true, $"Updated variable '{name.Trim()}' = '{formulaOrValue.Trim()}'.");
         }, ct);
 
     public Task<OperationResult> AddVariableAsync(string name, string formulaOrValue, string units = "mm", CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
-            dynamic doc = GetActiveDoc();
-            int unitConst = units.ToLowerInvariant() switch
+            if (string.IsNullOrWhiteSpace(name))
+                throw new ArgumentException("Variable name cannot be empty.", nameof(name));
+            if (string.IsNullOrWhiteSpace(formulaOrValue))
+                throw new ArgumentException("Variable formula or value cannot be empty.", nameof(formulaOrValue));
+
+            int unitConst = (units ?? "mm").Trim().ToLowerInvariant() switch
             {
+                "mm" or "cm" or "m" or "in" or "distance" or "length" => SeConstants.IgUnitDistance,
                 "deg" or "rad" or "angle" => SeConstants.IgUnitAngle,
                 "kg" or "g" or "mass" => SeConstants.IgUnitMass,
-                _ => SeConstants.IgUnitDistance
+                "mm2" or "m2" or "area" => SeConstants.IgUnitArea,
+                "mm3" or "m3" or "volume" => SeConstants.IgUnitVolume,
+                "scalar" or "unitless" or "" => SeConstants.IgUnitScalar,
+                _ => throw new ArgumentException($"Unsupported variable unit '{units}'. Expected mm, in, deg, rad, kg, area, volume, or scalar.", nameof(units))
             };
-            doc.Variables.Add(name, formulaOrValue, unitConst);
-            return new OperationResult(true, $"Added variable '{name}' = '{formulaOrValue}' ({units}).");
+
+            dynamic doc = GetActiveDoc();
+            doc.Variables.Add(name.Trim(), formulaOrValue.Trim(), unitConst);
+            return new OperationResult(true, $"Added variable '{name.Trim()}' = '{formulaOrValue.Trim()}' ({units}).");
         }, ct);
 }

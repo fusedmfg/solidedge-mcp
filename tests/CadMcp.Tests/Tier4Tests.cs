@@ -249,8 +249,8 @@ public sealed class Tier4Tests
             double areaBefore = (double)trimRes.Details.GetType().GetProperty("AreaBeforeMm2")!.GetValue(trimRes.Details)!;
             double areaAfter = (double)trimRes.Details.GetType().GetProperty("AreaAfterMm2")!.GetValue(trimRes.Details)!;
             Assert.Equal(1, trimCount);
-            if (areaBefore > 0)
-                Assert.True(areaAfter > 0 && areaAfter < areaBefore * 0.75, $"Expected trimmed surface area to drop from ~{areaBefore:F1} mm² to ~half, got {areaAfter:F1} mm².");
+            Assert.True(areaBefore > 0, $"Expected positive construction surface area before trim, got {areaBefore}.");
+            Assert.True(areaAfter > 0 && areaAfter < areaBefore * 0.75, $"Expected trimmed surface area to drop from ~{areaBefore:F1} mm² to ~half, got {areaAfter:F1} mm².");
 
             // 5. Create a small base solid so model.Thickens exists, then thicken LoftedSurface and verify volume delta
             var baseBox = await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(10, 10, 10, CenterXMm: -100, CenterYMm: 0));
@@ -264,7 +264,7 @@ public sealed class Tier4Tests
         }
         finally
         {
-            await backend.CloseDocumentAsync(saveChanges: false);
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
         }
     }
 
@@ -328,7 +328,7 @@ public sealed class Tier4Tests
         }
         finally
         {
-            await backend.CloseDocumentAsync(saveChanges: false);
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
         }
     }
 
@@ -404,12 +404,11 @@ public sealed class Tier4Tests
             // 5. Export PDF and verify non-empty
             var pdfRes = await backend.ExportDrawingPdfAsync(pdfPath);
             Assert.True(pdfRes.FileSizeBytes > 5000, $"Expected PDF > 5000 bytes, got {pdfRes.FileSizeBytes}.");
-
-            await backend.CloseDocumentAsync(saveChanges: false);
         }
         finally
         {
-            try { Directory.Delete(tmpDir, recursive: true); } catch { }
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
+            LiveTestCleanup.DeleteDirectoryBestEffort(tmpDir);
         }
     }
 }

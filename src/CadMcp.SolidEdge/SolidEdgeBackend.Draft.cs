@@ -21,8 +21,8 @@ public sealed partial class SolidEdgeBackend
     public Task<OperationResult> AddDrawingViewsAsync(DrawingViewsRequest request, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
-            if (request.Scale <= 0)
-                throw new ArgumentOutOfRangeException(nameof(request), "Drawing view scale must be positive.");
+            if (!double.IsFinite(request.Scale) || request.Scale <= 0)
+                throw new ArgumentOutOfRangeException(nameof(request), "Drawing view scale must be a finite positive number.");
 
             string fullModel = Path.GetFullPath(request.ModelFilePath);
             if (!File.Exists(fullModel))
@@ -30,15 +30,17 @@ public sealed partial class SolidEdgeBackend
 
             dynamic draft = GetActiveDoc();
             dynamic sheet = draft.ActiveSheet;
+            int beforeViews = (int)sheet.DrawingViews.Count;
             dynamic link = draft.ModelLinks.Add(fullModel);
             bool isAssembly = Path.GetExtension(fullModel).Equals(".asm", StringComparison.OrdinalIgnoreCase);
 
             void PlaceView(int orientation, double x, double y)
             {
-                if (isAssembly)
-                    sheet.DrawingViews.AddAssemblyView(link, orientation, request.Scale, x, y, SeConstants.SeAssemblyDesignedView);
-                else
-                    sheet.DrawingViews.AddPartView(link, orientation, request.Scale, x, y, SeConstants.SePartDesignedView);
+                dynamic? created = isAssembly
+                    ? sheet.DrawingViews.AddAssemblyView(link, orientation, request.Scale, x, y, SeConstants.SeAssemblyDesignedView)
+                    : sheet.DrawingViews.AddPartView(link, orientation, request.Scale, x, y, SeConstants.SePartDesignedView);
+                if (created is null)
+                    throw new InvalidOperationException($"Solid Edge failed to place drawing view (orientation {orientation}) for '{Path.GetFileName(fullModel)}'.");
             }
 
             PlaceView(SeConstants.IgFrontView, 0.12, 0.12);
@@ -51,7 +53,12 @@ public sealed partial class SolidEdgeBackend
                 PlaceView(SeConstants.IgTopFrontRightView, 0.26, 0.22);
                 viewCount = 4;
             }
-            return new OperationResult(true, $"Placed {viewCount} drawing views for '{Path.GetFileName(fullModel)}' at scale {request.Scale}:1.");
+
+            int afterViews = (int)sheet.DrawingViews.Count;
+            if (afterViews < beforeViews + viewCount)
+                throw new InvalidOperationException($"Expected {viewCount} drawing view(s) to be added, but DrawingViews.Count only grew from {beforeViews} to {afterViews}.");
+            try { draft.Application.DoIdle(); } catch { }
+            return new OperationResult(true, $"Placed {viewCount} drawing views for '{Path.GetFileName(fullModel)}' at scale {request.Scale}:1.", null, new { ViewCount = afterViews });
         }, ct);
 
     public Task<ExportResult> ExportDrawingPdfAsync(string outputPath, CancellationToken ct = default) =>
@@ -429,14 +436,25 @@ public sealed partial class SolidEdgeBackend
             catch (Exception ex) { _logger.LogDebug(ex, "Could not update parent DrawingView #{Index} before section view.", request.SourceViewIndex); }
 
             dynamic cuttingPlane = parentView.CuttingPlanes.Add();
-            cuttingPlane.Profile.Lines2d.AddBy2Points(
-                SeConstants.MmToM(request.LineStartXMm), SeConstants.MmToM(request.LineStartYMm),
-                SeConstants.MmToM(request.LineEndXMm), SeConstants.MmToM(request.LineEndYMm));
+            dynamic? secView;
+            try
+            {
+                cuttingPlane.Profile.Lines2d.AddBy2Points(
+                    SeConstants.MmToM(request.LineStartXMm), SeConstants.MmToM(request.LineStartYMm),
+                    SeConstants.MmToM(request.LineEndXMm), SeConstants.MmToM(request.LineEndYMm));
 
-            dynamic? secView = cuttingPlane.CreateView();
+                secView = cuttingPlane.CreateView();
+                int afterCountCheck = (int)views.Count;
+                if (secView is null || afterCountCheck <= beforeCount)
+                    throw new InvalidOperationException($"Solid Edge failed to create a section view from view #{request.SourceViewIndex}.");
+            }
+            catch
+            {
+                try { cuttingPlane.Delete(); }
+                catch (Exception delEx) { _logger.LogWarning(delEx, "Could not delete orphaned CuttingPlane after section view failure."); }
+                throw;
+            }
             int afterCount = (int)views.Count;
-            if (secView is null || afterCount <= beforeCount)
-                throw new InvalidOperationException($"Solid Edge failed to create a section view from view #{request.SourceViewIndex}.");
 
             secView.SetOrigin(SeConstants.MmToM(request.TargetXMm), SeConstants.MmToM(request.TargetYMm));
             try { secView.Update(); }

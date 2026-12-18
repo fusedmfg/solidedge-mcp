@@ -75,13 +75,39 @@ internal static class ComInterop
     {
         try
         {
-            string? n = (string?)comObj.Name;
+            string? n = SanitizeBstr((object?)comObj.Name);
             return string.IsNullOrWhiteSpace(n) ? fallback : n;
         }
         catch
         {
             return fallback;
         }
+    }
+
+    /// <summary>
+    /// Strips embedded NUL (<c>'\0'</c>) and other non-printable control characters from COM BSTR
+    /// out-parameters and trims surrounding whitespace. In .NET, <see cref="char.IsWhiteSpace(char)"/>
+    /// returns <c>false</c> for <c>'\0'</c>, so unsanitized BSTRs can bypass <see cref="string.IsNullOrWhiteSpace"/>.
+    /// </summary>
+    public static string SanitizeBstr(object? raw)
+    {
+        string? s = raw?.ToString();
+        if (string.IsNullOrEmpty(s))
+            return string.Empty;
+
+        int nulIdx = s.IndexOf('\0');
+        if (nulIdx >= 0)
+            s = s[..nulIdx];
+
+        bool hasControl = false;
+        foreach (char c in s)
+        {
+            if (char.IsControl(c)) { hasControl = true; break; }
+        }
+        if (hasControl)
+            s = new string(s.Where(static c => !char.IsControl(c)).ToArray());
+
+        return s.Trim();
     }
 
     public static bool TrySetProperty(object target, string propertyName, object? value)

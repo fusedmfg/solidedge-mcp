@@ -255,11 +255,8 @@ public sealed class Tier3Tests
         }
         finally
         {
-            try { await backend.CloseDocumentAsync(saveChanges: false); } catch { }
-            if (Directory.Exists(tmpDir))
-            {
-                try { Directory.Delete(tmpDir, recursive: true); } catch { /* Solid Edge may hold brief file handle after Close */ }
-            }
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
+            LiveTestCleanup.DeleteDirectoryBestEffort(tmpDir);
         }
     }
 
@@ -270,50 +267,55 @@ public sealed class Tier3Tests
             return;
 
         await using var backend = new SolidEdgeBackend();
-        await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
-        await backend.CreateNewPartAsync();
+        try
+        {
+            await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
+            await backend.CreateNewPartAsync();
 
-        // 1. Revolved construction surface (180 deg tapered cone)
-        var revRes = await backend.CreateRevolvedSurfaceAsync(
-            [new Point2D(20, 0), new Point2D(28, 40)],
-            new Point2D(0, 0), new Point2D(0, 50),
-            angleDeg: 180.0,
-            plane: PlaneReference.FrontXZ);
-        Assert.True(revRes.Success);
+            // 1. Revolved construction surface (180 deg tapered cone)
+            var revRes = await backend.CreateRevolvedSurfaceAsync(
+                [new Point2D(20, 0), new Point2D(28, 40)],
+                new Point2D(0, 0), new Point2D(0, 50),
+                angleDeg: 180.0,
+                plane: PlaneReference.FrontXZ);
+            Assert.True(revRes.Success);
 
-        var surfs = await backend.ListConstructionSurfacesAsync();
-        Assert.Contains(surfs, s => s.Collection == "RevolvedSurfaces" && s.FaceCount >= 1);
+            var surfs = await backend.ListConstructionSurfacesAsync();
+            Assert.Contains(surfs, s => s.Collection == "RevolvedSurfaces" && s.FaceCount >= 1);
 
-        // 2. Create base solid box, create zero-offset copy surface, and thicken revolved surface
-        await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(20, 20, 15));
-        double volBefore = (await backend.GetMassPropertiesAsync()).VolumeCubicMm;
-        Assert.True(volBefore > 5000);
+            // 2. Create base solid box, create zero-offset copy surface, and thicken revolved surface
+            await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(20, 20, 15));
+            double volBefore = (await backend.GetMassPropertiesAsync()).VolumeCubicMm;
+            Assert.True(volBefore > 5000);
 
-        var copyRes = await backend.CreateCopySurfaceAsync(1);
-        Assert.True(copyRes.Success);
-        var surfsAfterCopy = await backend.ListConstructionSurfacesAsync();
-        Assert.Contains(surfsAfterCopy, s => s.Collection == "OffsetSurfaces" && s.FaceCount >= 1);
+            var copyRes = await backend.CreateCopySurfaceAsync(1);
+            Assert.True(copyRes.Success);
+            var surfsAfterCopy = await backend.ListConstructionSurfacesAsync();
+            Assert.Contains(surfsAfterCopy, s => s.Collection == "OffsetSurfaces" && s.FaceCount >= 1);
 
-        var thickRev = await backend.ThickenSurfaceAsync(1, 2.0, ExtrudeDirection.Positive, surfaceCollection: "Revolved");
-        Assert.True(thickRev.Success);
-        double volAfterThicken = (await backend.GetMassPropertiesAsync()).VolumeCubicMm;
-        Assert.True(volAfterThicken > volBefore, $"Expected thickening revolved surface to increase solid volume ({volBefore} -> {volAfterThicken}).");
+            var thickRev = await backend.ThickenSurfaceAsync(1, 2.0, ExtrudeDirection.Positive, surfaceCollection: "Revolved");
+            Assert.True(thickRev.Success);
+            double volAfterThicken = (await backend.GetMassPropertiesAsync()).VolumeCubicMm;
+            Assert.True(volAfterThicken > volBefore, $"Expected thickening revolved surface to increase solid volume ({volBefore} -> {volAfterThicken}).");
 
-        // 3. Delete a hole feature's faces on a fresh solid body (healed -> restores full solid box volume & 6 faces)
-        await backend.CloseDocumentAsync(saveChanges: false);
-        await backend.CreateNewPartAsync();
-        await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(30, 30, 20));
-        var holeRes = await backend.CreateHoleAsync(new HoleRequest(0, 0, 8, 20, ThroughAll: true));
-        Assert.True(holeRes.Success);
-        var facesWithHole = await backend.QueryFacesAsync();
-        Assert.Equal(7, facesWithHole.Count);
+            // 3. Delete a hole feature's faces on a fresh solid body (healed -> restores full solid box volume & 6 faces)
+            await backend.CloseDocumentAsync(saveChanges: false);
+            await backend.CreateNewPartAsync();
+            await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(30, 30, 20));
+            var holeRes = await backend.CreateHoleAsync(new HoleRequest(0, 0, 8, 20, ThroughAll: true));
+            Assert.True(holeRes.Success);
+            var facesWithHole = await backend.QueryFacesAsync();
+            Assert.Equal(7, facesWithHole.Count);
 
-        var delRes = await backend.DeleteFacesAsync(holeRes.FeatureName!, heal: true);
-        Assert.True(delRes.Success);
-        var facesAfterHeal = await backend.QueryFacesAsync();
-        Assert.Equal(6, facesAfterHeal.Count);
-
-        await backend.CloseDocumentAsync(saveChanges: false);
+            var delRes = await backend.DeleteFacesAsync(holeRes.FeatureName!, heal: true);
+            Assert.True(delRes.Success);
+            var facesAfterHeal = await backend.QueryFacesAsync();
+            Assert.Equal(6, facesAfterHeal.Count);
+        }
+        finally
+        {
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
+        }
     }
 
     [Fact]
@@ -323,62 +325,67 @@ public sealed class Tier3Tests
             return;
 
         await using var backend = new SolidEdgeBackend();
-        await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
-        await backend.CreateNewSheetMetalAsync(thicknessMm: 1.5, bendRadiusMm: 1.5, kFactor: 0.33);
-        await backend.AddSheetMetalTabAsync(120, 80, 1.5);
+        try
+        {
+            await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
+            await backend.CreateNewSheetMetalAsync(thicknessMm: 1.5, bendRadiusMm: 1.5, kFactor: 0.33);
+            await backend.AddSheetMetalTabAsync(120, 80, 1.5);
 
-        double volBase = (await backend.GetMassPropertiesAsync()).VolumeCubicMm;
-        Assert.True(volBase > 14000);
+            double volBase = (await backend.GetMassPropertiesAsync()).VolumeCubicMm;
+            Assert.True(volBase > 14000);
 
-        // 1. Normal cutout (Ø16 mm through-all) -> reduces volume
-        var cutRes = await backend.AddSheetMetalNormalCutoutAsync(new SheetMetalNormalCutoutRequest(
-            "Circle", CenterXMm: -35, CenterYMm: 0, DiameterMm: 16));
-        Assert.True(cutRes.Success);
-        double volAfterCut = (await backend.GetMassPropertiesAsync()).VolumeCubicMm;
-        Assert.True(volAfterCut < volBase - 200, $"Expected NormalCutout to remove material ({volBase} -> {volAfterCut}).");
+            // 1. Normal cutout (Ø16 mm through-all) -> reduces volume
+            var cutRes = await backend.AddSheetMetalNormalCutoutAsync(new SheetMetalNormalCutoutRequest(
+                "Circle", CenterXMm: -35, CenterYMm: 0, DiameterMm: 16));
+            Assert.True(cutRes.Success);
+            double volAfterCut = (await backend.GetMassPropertiesAsync()).VolumeCubicMm;
+            Assert.True(volAfterCut < volBase - 200, $"Expected NormalCutout to remove material ({volBase} -> {volAfterCut}).");
 
-        // 2. Dimple (Ø16 mm, depth 4 mm) -> increases Z span
-        var dimRes = await backend.AddSheetMetalDimpleAsync(new SheetMetalDimpleRequest(
-            "Circle", DepthMm: 4.0, CenterXMm: 0, CenterYMm: 0, DiameterMm: 16));
-        Assert.True(dimRes.Success);
-        var bbDimple = await backend.GetBoundingBoxAsync();
-        Assert.True(bbDimple.SizeZMm > 3.5, $"Expected dimple to increase Z height (got {bbDimple.SizeZMm} mm).");
+            // 2. Dimple (Ø16 mm, depth 4 mm) -> increases Z span
+            var dimRes = await backend.AddSheetMetalDimpleAsync(new SheetMetalDimpleRequest(
+                "Circle", DepthMm: 4.0, CenterXMm: 0, CenterYMm: 0, DiameterMm: 16));
+            Assert.True(dimRes.Success);
+            var bbDimple = await backend.GetBoundingBoxAsync();
+            Assert.True(bbDimple.SizeZMm > 3.5, $"Expected dimple to increase Z height (got {bbDimple.SizeZMm} mm).");
 
-        // 3. Louver (20 mm line, 8 mm depth, 3 mm height) -> verify face count increases
-        int facesBeforeLouver = (await backend.QueryFacesAsync()).Count;
-        var louvRes = await backend.AddSheetMetalLouverAsync(new SheetMetalLouverRequest(
-            new Point2D(25, -10), new Point2D(45, -10), DepthMm: 8.0, HeightMm: 3.0));
-        Assert.True(louvRes.Success);
-        int facesAfterLouver = (await backend.QueryFacesAsync()).Count;
-        Assert.True(facesAfterLouver > facesBeforeLouver, $"Expected louver to add formed faces ({facesBeforeLouver} -> {facesAfterLouver}).");
+            // 3. Louver (20 mm line, 8 mm depth, 3 mm height) -> verify face count increases
+            int facesBeforeLouver = (await backend.QueryFacesAsync()).Count;
+            var louvRes = await backend.AddSheetMetalLouverAsync(new SheetMetalLouverRequest(
+                new Point2D(25, -10), new Point2D(45, -10), DepthMm: 8.0, HeightMm: 3.0));
+            Assert.True(louvRes.Success);
+            int facesAfterLouver = (await backend.QueryFacesAsync()).Count;
+            Assert.True(facesAfterLouver > facesBeforeLouver, $"Expected louver to add formed faces ({facesBeforeLouver} -> {facesAfterLouver}).");
 
-        // 4. Fresh bent sheet metal part for clean Unbend -> Rebend verification
-        await backend.CloseDocumentAsync(saveChanges: false);
-        await backend.CreateNewSheetMetalAsync(thicknessMm: 1.5, bendRadiusMm: 1.5, kFactor: 0.33);
-        await backend.AddSheetMetalTabAsync(120, 80, 1.5);
+            // 4. Fresh bent sheet metal part for clean Unbend -> Rebend verification
+            await backend.CloseDocumentAsync(saveChanges: false);
+            await backend.CreateNewSheetMetalAsync(thicknessMm: 1.5, bendRadiusMm: 1.5, kFactor: 0.33);
+            await backend.AddSheetMetalTabAsync(120, 80, 1.5);
 
-        var edges = await backend.QueryEdgesAsync("Line", minLengthMm: 115, maxLengthMm: 125);
-        Assert.NotEmpty(edges);
-        var flRes = await backend.AddSheetMetalFlangeAsync(new SheetMetalFlangeRequest(edges[0].Index, 25.0, 90.0, 1.5));
-        Assert.True(flRes.Success);
+            var edges = await backend.QueryEdgesAsync("Line", minLengthMm: 115, maxLengthMm: 125);
+            Assert.NotEmpty(edges);
+            var flRes = await backend.AddSheetMetalFlangeAsync(new SheetMetalFlangeRequest(edges[0].Index, 25.0, 90.0, 1.5));
+            Assert.True(flRes.Success);
 
-        var bbBent = await backend.GetBoundingBoxAsync();
-        double bentZ = bbBent.SizeZMm;
-        Assert.True(bentZ > 20.0, $"Expected bent flange height > 20 mm (got {bentZ} mm).");
+            var bbBent = await backend.GetBoundingBoxAsync();
+            double bentZ = bbBent.SizeZMm;
+            Assert.True(bentZ > 20.0, $"Expected bent flange height > 20 mm (got {bentZ} mm).");
 
-        // Unbend -> Z height flattens back to ~1.5 mm
-        var unbendRes = await backend.UnbendSheetMetalAsync();
-        Assert.True(unbendRes.Success);
-        var bbFlat = await backend.GetBoundingBoxAsync();
-        Assert.True(bbFlat.SizeZMm < 5.0, $"Expected unbent sheet metal Z height < 5 mm (got {bbFlat.SizeZMm} mm).");
+            // Unbend -> Z height flattens back to ~1.5 mm
+            var unbendRes = await backend.UnbendSheetMetalAsync();
+            Assert.True(unbendRes.Success);
+            var bbFlat = await backend.GetBoundingBoxAsync();
+            Assert.True(bbFlat.SizeZMm < 5.0, $"Expected unbent sheet metal Z height < 5 mm (got {bbFlat.SizeZMm} mm).");
 
-        // Rebend -> Z height returns to > 20 mm
-        var rebendRes = await backend.RebendSheetMetalAsync();
-        Assert.True(rebendRes.Success);
-        var bbRebent = await backend.GetBoundingBoxAsync();
-        Assert.True(bbRebent.SizeZMm > 20.0, $"Expected rebent sheet metal Z height > 20 mm (got {bbRebent.SizeZMm} mm).");
-
-        await backend.CloseDocumentAsync(saveChanges: false);
+            // Rebend -> Z height returns to > 20 mm
+            var rebendRes = await backend.RebendSheetMetalAsync();
+            Assert.True(rebendRes.Success);
+            var bbRebent = await backend.GetBoundingBoxAsync();
+            Assert.True(bbRebent.SizeZMm > 20.0, $"Expected rebent sheet metal Z height > 20 mm (got {bbRebent.SizeZMm} mm).");
+        }
+        finally
+        {
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
+        }
     }
 
     [Fact]
@@ -389,9 +396,9 @@ public sealed class Tier3Tests
 
         string tmpDir = Path.Combine(Path.GetTempPath(), $"se_tier3_dft_{Guid.NewGuid():N}");
         Directory.CreateDirectory(tmpDir);
+        await using var backend = new SolidEdgeBackend();
         try
         {
-            await using var backend = new SolidEdgeBackend();
             await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
 
             // Create part with hole
@@ -456,15 +463,11 @@ public sealed class Tier3Tests
             Assert.True(delSheet.Success);
             var finalSheets = await backend.ListDraftSheetsAsync();
             Assert.Single(finalSheets);
-
-            await backend.CloseDocumentAsync(saveChanges: false);
         }
         finally
         {
-            if (Directory.Exists(tmpDir))
-            {
-                try { Directory.Delete(tmpDir, recursive: true); } catch { /* Solid Edge may hold brief file handle after Close */ }
-            }
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
+            LiveTestCleanup.DeleteDirectoryBestEffort(tmpDir);
         }
     }
 }

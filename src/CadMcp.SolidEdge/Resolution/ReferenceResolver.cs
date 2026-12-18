@@ -356,20 +356,33 @@ internal static class ReferenceResolver
     public static void ValidateFeatureStatus(dynamic feature, string contextLabel)
     {
         int status;
+        string statusDesc = string.Empty;
         try
         {
-            status = Convert.ToInt32(feature.Status(null));
+            object?[] descArgs = [""];
+            object? raw = ComInterop.InvokeByRef((object)feature, "GetStatusEx", [0], descArgs);
+            status = Convert.ToInt32(raw);
+            statusDesc = ComInterop.SanitizeBstr(descArgs[0]);
         }
         catch
         {
-            return; // Some base model objects do not expose Status()
+            try
+            {
+                status = Convert.ToInt32(feature.Status(null));
+            }
+            catch
+            {
+                return; // Some base model objects do not expose Status()/GetStatusEx()
+            }
         }
 
         if (status == SeConstants.IgFeatureFailed)
         {
             string name = ComInterop.TryGetName(feature, contextLabel);
-            throw new InvalidOperationException(
-                $"{contextLabel} ('{name}') failed to compute geometry in Solid Edge (igFeatureFailed — check for zero-thickness tangency, self-intersection, or non-intersecting cutout).");
+            string detail = string.IsNullOrEmpty(statusDesc)
+                ? "igFeatureFailed — check for zero-thickness tangency, self-intersection, or non-intersecting cutout"
+                : $"igFeatureFailed: {statusDesc}";
+            throw new InvalidOperationException($"{contextLabel} ('{name}') failed to compute geometry in Solid Edge ({detail}).");
         }
     }
 
@@ -389,7 +402,9 @@ internal static class ReferenceResolver
         try
         {
             dynamic app = doc.Application;
-            app.ActiveWindow.View.Fit();
+            dynamic? win = app.ActiveWindow;
+            if (win is not null)
+                win.View.Fit();
         }
         catch { /* headless / hidden window may not have a view */ }
     }

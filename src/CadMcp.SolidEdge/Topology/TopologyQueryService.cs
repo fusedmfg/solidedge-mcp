@@ -121,8 +121,8 @@ internal static class TopologyQueryService
     public static string DescribeGeometryForm(int form) => form switch
     {
         SeConstants.IgPlanarFace or 9 => "Planar",
-        -114972029 or 10 => "Cylindrical",
-        -114972031 => "Conical",
+        SeConstants.GntCylinder or 10 => "Cylindrical",
+        SeConstants.GntCone => "Conical",
         -114972027 => "Spherical",
         -114972025 => "Toroidal",
         1465959633 => "BSplineSurface",

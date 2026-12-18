@@ -96,7 +96,8 @@ public sealed partial class SolidEdgeBackend : ICadBackend
                 if (File.Exists(full) && !string.Equals(currentFull, full, StringComparison.OrdinalIgnoreCase))
                     File.Delete(full);
                 doc.SaveAs(full);
-                return new OperationResult(true, $"Saved document to '{full}'.");
+                long savedBytes = ReferenceResolver.EnsureNonEmptyFile(full, "SaveDocument");
+                return new OperationResult(true, $"Saved document to '{full}' ({savedBytes} bytes).");
             }
             doc.Save();
             return new OperationResult(true, $"Saved active document '{(string)doc.Name}'.");
