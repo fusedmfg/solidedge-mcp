@@ -25,19 +25,22 @@ Track live progress on GitHub:
 
 Each tier builds directly on the prerequisites established in prior tiers.
 
-### Tier 6 — Advanced Mates, Curves & Drawing Symbols
+### Tier 6 — Advanced Mates, Curves, Drawing Symbols & 3D PMI / MBD
 * [#1](https://github.com/fusedmfg/solidedge-mcp/issues/1) **`module:assembly`** — Complete 3D Mates (`Relations3d`: Angle, Tangent, Connect, Cam, Gear, Parallel, Path/Slot, CenterPlane + mate lifecycle)
 * [#2](https://github.com/fusedmfg/solidedge-mcp/issues/2) **`module:surfacing`** — Surface Editing & 3D Construction Curves (`ExtendSurfaces`, `IntersectSurfaces`, `SplitCurves`, `ProjectCurves`, `IntersectionCurves`, `WrapSketchs`, `KeyPointCurves`, `CurvesByTables`, `ContourCurves`, `CrossCurves`, `DerivedCurves`, `IsoclineCurves`, `HelicalCurves`)
-* [#3](https://github.com/fusedmfg/solidedge-mcp/issues/3) **`module:draft`** — Remaining Engineering Symbols & Specialized Tables (`WeldSymbols`, `EdgeConditionSymbols`, `DatumTargets`, `DraftBendTables`, `ToleranceTables`, `FOPTables`, `HoleTables`)
+* [#3](https://github.com/fusedmfg/solidedge-mcp/issues/3) **`module:draft`** — Remaining Engineering Symbols & Specialized Tables (`WeldSymbols`, `GostWeldSymbols`, `ModelWelds`, `EdgeConditionSymbols`, `DatumTargets`, `DraftBendTables`, `ToleranceTables`, `FOPTables`, `HoleTables`)
+* [#27](https://github.com/fusedmfg/solidedge-mcp/issues/27) **`module:part` `module:assembly`** — 3D PMI & Model-Based Definition (MBD) Authoring (`PMI`: 3D Dimensions, 3D GD&T FCF/Datum/SurfaceFinish, `SymbolicPMI`, `SymbolicPMIGroup`)
 
-### Tier 7 — Family of Parts, Sheet Metal Completeness & Synchronous Direct Editing
+### Tier 7 — Family of Parts, Top-Down Layouts, Sheet Metal Completeness & Synchronous Direct Editing
 * [#4](https://github.com/fusedmfg/solidedge-mcp/issues/4) **`module:part`** — Family of Parts, Part Configurations, `AdjustableDefinition` (prerequisite for Tier 8 Adjustable Parts) & Divided/Mirrored Parts
+* [#28](https://github.com/fusedmfg/solidedge-mcp/issues/28) **`module:part` `module:assembly`** — Top-Down Assembly Layouts & Part Sketch Blocks (`Layouts`, `ComponentLayouts`, `SketchBlocks`, `SketchBlockOccurrences`, `SketchBlockViews`, `ComponentSketches`)
 * [#5](https://github.com/fusedmfg/solidedge-mcp/issues/5) **`module:sheet-metal`** — `LoftedFlanges`, `MultiEdgeFlanges`, `DrawnCutouts`, `BreakCorners`, `CrossBrakes`, `RipEdges`, `Bends`, `ChangeBendAngles`, `BendBulgeReliefFeatures`, `TabAndSlotFeatures`, `ConvertPartToSMCollection`, `FlatPatternModels`
 * [#6](https://github.com/fusedmfg/solidedge-mcp/issues/6) **`module:part`** — Synchronous Direct Editing (`FaceMoves`, `FaceRotates`, `FaceOffsets`, `ReplaceFaces`, `ResizeHoles`/`Rounds`/`Bends`, `SplitFaces`, `LiveSections`) & Plastic/Mold Features (`MountingBossCollection`, `Vents`, `Lips`, `EmbossFeatures`, `Enclosures`, `PartingSurfaces`/`Splits`)
 
-### Tier 8 — Assembly Features, Weldments, Fastener Systems & Virtual Components
+### Tier 8 — Assembly Features, Weldments (.asm/.par/.pwd), Fastener Systems & Virtual Components
 * [#7](https://github.com/fusedmfg/solidedge-mcp/issues/7) **`module:assembly`** — `AssemblyFeatures` (Extruded/Revolved Cutouts, Holes, Protrusions, Patterns, Mirrors, Threads) & `AssemblyBodies`
 * [#8](https://github.com/fusedmfg/solidedge-mcp/issues/8) **`module:assembly` `module:part`** — Assembly & Part Weldments (`FilletWelds`, `GrooveWelds`, `StitchWelds`, `LabelWelds`)
+* [#29](https://github.com/fusedmfg/solidedge-mcp/issues/29) **`module:part` `module:assembly`** — Dedicated Weldment Documents (`.pwd`: `WeldmentDocument`, `WeldmentModels`, `WeldBeadModels`, `WeldPartModels`, `WeldBeadByExtruded/Revolved/SweptProtrusions`, post-weld `WeldHoles`/`Cutouts`/`Chamfers`/`Rounds`/`Patterns`/`Mirrors`)
 * [#9](https://github.com/fusedmfg/solidedge-mcp/issues/9) **`module:assembly`** — Adjustable Parts (`MakeAdjustablePart`), `FastenerSystems`, `VirtualComponentOccurrences`, `InternalComponents`, `Zones`, `SimplifiedAssemblies`, `AssemblyGroups`
 
 ### Tier 9 — Structural Frames, XpresRoute Piping/Tubing & Electrical Wire Harness
@@ -45,15 +48,16 @@ Each tier builds directly on the prerequisites established in prior tiers.
 * [#11](https://github.com/fusedmfg/solidedge-mcp/issues/11) **`module:assembly`** — XpresRoute Tubing, Piping & 3D Route Paths (`Paths`, `Pipes`, `Segments`, `SegmentRelations3d`, `TubeFeatures`, `AssemblyTrimTubes`)
 * [#12](https://github.com/fusedmfg/solidedge-mcp/issues/12) **`module:assembly` `module:draft`** — Electrical Wire Harness (`Harnesses`, `Wires`, `Cables`, `Bundles`, `WirePaths`, `WireRuns`, `Terminals`, `ConductorTables`, `ConnectorTables`)
 
-### Tier 10 — Draft 2D/Blocks, Subdivision/Mesh & Model Productivity Tools
-* [#13](https://github.com/fusedmfg/solidedge-mcp/issues/13) **`module:draft`** — 2D Blocks, Title Block / Background Sheet Editing, Layers, View Cropping & Break Lines (`Blocks`, `BlockOccurrences`, `BlockTables`, `Sheet.Background`, `SheetSetup`, `BreakLinePairs`, `CroppingBoundaryProfile`)
-* [#14](https://github.com/fusedmfg/solidedge-mcp/issues/14) **`module:surfacing`** — Subdivision Modeling, BSpline Surfaces, Mesh/Facet Conversion & Geometry Patterns (`SubdivisionFeatures`, `BSplineSurfaces`, `ConvertToMeshes`, `RecoveredBodies`, `MirrorCopyGeometries`, `PatternCopyGeometries`)
+### Tier 10 — Draft 2D/Blocks, Subdivision/Mesh/PointClouds & Model Productivity Tools
+* [#13](https://github.com/fusedmfg/solidedge-mcp/issues/13) **`module:draft`** — 2D Blocks, Title Block / Background Sheet Editing, Layers, View Cropping, Break Lines, `SmartFrames2d` & `Symbols`/`Symbol2d` (`Blocks`, `BlockOccurrences`, `BlockTables`, `Sheet.Background`, `SheetSetup`, `BreakLinePairs`, `CroppingBoundaryProfile`)
+* [#14](https://github.com/fusedmfg/solidedge-mcp/issues/14) **`module:surfacing`** — Subdivision Modeling, BSpline Surfaces, Mesh/Facet Conversion, 3D Point Clouds & Geometry Patterns (`SubdivisionFeatures`, `BSplineSurfaces`, `ConvertToMeshes`, `RecoveredBodies`, `ReferencePointClouds`, `MirrorCopyGeometries`, `PatternCopyGeometries`)
 * [#15](https://github.com/fusedmfg/solidedge-mcp/issues/15) **`module:part`** — Sensors, 3D Section Views, Decals, Named Views, Layers, Simplified Models, Solid Sweeps & User-Defined Patterns
 
-### Tier 11 — Headless PDM & Framework/Geometry Completeness
+### Tier 11 — Headless PDM, Thumbnails, Managed Data & Framework/Geometry Completeness
 * [#16](https://github.com/fusedmfg/solidedge-mcp/issues/16) **`module:headless-pdm`** — Revision Manager / Design Manager (`interop.SolidEdgeRevisionManagerLib.dll`: Where-Used, Copy, Rename, Replace Links)
 * [#17](https://github.com/fusedmfg/solidedge-mcp/issues/17) **`module:headless-pdm`** — Structure Editor (`interop.SolidEdgeStructureEditorLib.dll`) & Standalone File Properties (`interop.SolidEdgePropAutoLib.dll`)
-* [#18](https://github.com/fusedmfg/solidedge-mcp/issues/18) **`module:framework`** — Application Preferences, Styles, Advanced Parasolid B-Rep Queries (`SolidEdgeGeometryLib`), `SolidEdgeInstallDataLib` & `SolidEdgeScreenCaptureLib`
+* [#30](https://github.com/fusedmfg/solidedge-mcp/issues/30) **`module:headless-pdm` `module:framework`** — Headless Thumbnails/Preview (`SeThumbnail.tlb`, `SEPreview.tlb`), View-and-Markup (`SolidEdgeViewAndMarkupLib`) & Managed PDM Hooks (`SolidEdgeTCE`, `SolidEdgeInsightXT`, `CPDInitializerBiDM`, `ddmseapi.tlb`)
+* [#18](https://github.com/fusedmfg/solidedge-mcp/issues/18) **`module:framework`** — Application Preferences, Full Styles (`DashStyles`/`FillStyles`/`HatchPatternStyles`/`TextStyles`/`ViewStyles`), Advanced Parasolid B-Rep Queries (`SolidEdgeGeometryLib`), `SolidEdgeInstallDataLib` & `SolidEdgeScreenCaptureLib`
 
 ### Tier 12 — Simulation (FEA / Simcenter NASTRAN) & Generative Design (100% SDK Target)
 * [#24](https://github.com/fusedmfg/solidedge-mcp/issues/24) **`module:simulation`** — Part & Sheet Metal FEA Studies (`StudyOwner`, `Study`: Linear Static, Normal Modes, Linear Buckling, Thermal, Harmonic Response, `LoadOwner`, `ConstraintOwner`, `MeshOwner`, `Solve`, `ResultsOwner`, `CreateSimulationReport`)
