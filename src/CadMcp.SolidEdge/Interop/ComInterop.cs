@@ -16,6 +16,16 @@ internal static class ComInterop
 #pragma warning disable CA1416 // Solid Edge COM automation is Windows-only (guarded at SolidEdgeSession.ConnectOnSta)
     public static object NullDispatch => new DispatchWrapper(null);
 
+    public static DispatchWrapper[] EmptyDispatchArray => Array.Empty<DispatchWrapper>();
+
+    public static DispatchWrapper[] NullDispatchArray(int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        var arr = new DispatchWrapper[count];
+        for (int i = 0; i < count; i++) arr[i] = new DispatchWrapper(null);
+        return arr;
+    }
+
     public static DispatchWrapper[] ToDispatchArray(params object[] items) =>
         Array.ConvertAll(items, static o => new DispatchWrapper(o));
 #pragma warning restore CA1416

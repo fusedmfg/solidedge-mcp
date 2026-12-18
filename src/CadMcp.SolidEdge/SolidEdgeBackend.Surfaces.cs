@@ -388,6 +388,10 @@ public sealed partial class SolidEdgeBackend
             Collect("SweptSurfaces", () => constructions.SweptSurfaces);
             Collect("StitchSurfaces", () => constructions.StitchSurfaces);
             Collect("CopySurfaces", () => constructions.CopySurfaces);
+            Collect("RuledSurfaces", () => constructions.RuledSurfaces);
+            Collect("SurfaceByBoundaries", () => constructions.SurfaceByBoundaries);
+            Collect("BlueSurfs", () => constructions.BlueSurfs);
+            Collect("MidSurfaces", () => constructions.MidSurfaces);
 
             return list;
         }, ct);
@@ -814,6 +818,425 @@ public sealed partial class SolidEdgeBackend
         }
     }
 
+    // === Tier 5: Advanced Surfacing (Ruled, Bounded, BlueSurf, MidSurface) ===
+
+    public Task<OperationResult> CreateRuledSurfaceAsync(RuledSurfaceRequest request, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (request is null)
+                throw new ArgumentNullException(nameof(request));
+            if (request.EdgeIndices is null || request.EdgeIndices.Count == 0)
+                throw new ArgumentException("Ruled surface requires at least one 1-based edge index.", nameof(request));
+            if (!double.IsFinite(request.LengthMm) || request.LengthMm <= 0)
+                throw new ArgumentOutOfRangeException(nameof(request), "Ruled surface LengthMm must be finite and positive.");
+            if (!double.IsFinite(request.AngleDeg) || Math.Abs(request.AngleDeg) >= 90.0)
+                throw new ArgumentOutOfRangeException(nameof(request), "Ruled surface AngleDeg must be finite and strictly between -90 and 90 degrees.");
+            if (!double.IsFinite(request.PlaneOffsetMm))
+                throw new ArgumentOutOfRangeException(nameof(request), "PlaneOffsetMm must be finite.");
+            if (!Enum.IsDefined(request.RuledType))
+                throw new ArgumentOutOfRangeException(nameof(request), $"Unsupported RuledSurfaceType '{request.RuledType}'.");
+
+            var uniqueEdgeIndices = new List<int>(request.EdgeIndices.Count);
+            var seen = new HashSet<int>();
+            foreach (int idx in request.EdgeIndices)
+            {
+                if (idx < 1)
+                    throw new ArgumentOutOfRangeException(nameof(request), $"Edge index {idx} must be >= 1.");
+                if (seen.Add(idx))
+                    uniqueEdgeIndices.Add(idx);
+            }
+
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "CreateRuledSurface", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(CreateRuledSurfaceAsync));
+            ReferenceResolver.EnsureOrderedMode(doc);
+
+            dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
+            dynamic allEdges = model.Body.Edges(SeConstants.IgQueryAll);
+            int edgeCount = (int)allEdges.Count;
+            var edgeObjs = new object[uniqueEdgeIndices.Count];
+            for (int i = 0; i < uniqueEdgeIndices.Count; i++)
+            {
+                int idx = uniqueEdgeIndices[i];
+                if (idx > edgeCount)
+                    throw new ArgumentOutOfRangeException(nameof(request), $"Edge index {idx} is out of range (1..{edgeCount}).");
+                edgeObjs[i] = (object)allEdges.Item(idx);
+            }
+
+            int ruledTypeConst = request.RuledType switch
+            {
+                RuledSurfaceType.Natural => SeConstants.IgRuledNatural,
+                RuledSurfaceType.TangentContinuous => SeConstants.IgRuledTangentContinuous,
+                RuledSurfaceType.NormalToPlane => SeConstants.IgRuledNormalToPlane,
+                RuledSurfaceType.TaperedToPlane => SeConstants.IgRuledTaperedToPlane,
+                _ => throw new ArgumentOutOfRangeException(nameof(request), $"Unsupported RuledSurfaceType '{request.RuledType}'.")
+            };
+
+            object planeOrNull = request.RuledType is RuledSurfaceType.NormalToPlane or RuledSurfaceType.TaperedToPlane
+                ? (object)ReferenceResolver.ResolveRefPlane(doc, request.ReferencePlane, request.PlaneOffsetMm)
+                : ComInterop.NullDispatch;
+
+            int dirConst = request.FlipDirection ? SeConstants.IgRuledSurfaceRight : SeConstants.IgRuledSurfaceLeft;
+            int sideConst = request.InsideSide ? SeConstants.IgRuledSurfaceInside : SeConstants.IgRuledSurfaceOutside;
+
+            int beforeCount = (int)doc.Constructions.RuledSurfaces.Count;
+            dynamic? surf = ComInterop.InvokeByRef(
+                (object)doc.Constructions.RuledSurfaces,
+                "Add",
+                [1],
+                _logger,
+                edgeObjs.Length,
+                ComInterop.ToDispatchArray(edgeObjs),
+                planeOrNull,
+                SeConstants.MmToM(request.LengthMm),
+                SeConstants.DegToRad(request.AngleDeg),
+                ruledTypeConst,
+                dirConst,
+                sideConst);
+
+            if (surf is null)
+                throw new InvalidOperationException("Solid Edge RuledSurfaces.Add returned null.");
+
+            ReferenceResolver.ValidateFeatureStatus(surf, "RuledSurface");
+            int afterCount = (int)doc.Constructions.RuledSurfaces.Count;
+            if (afterCount <= beforeCount)
+                throw new InvalidOperationException($"RuledSurfaces.Add did not add a surface (count remained {afterCount}).");
+
+            int faceCount = 0;
+            try { faceCount = (int)surf.Faces(SeConstants.IgQueryAll).Count; }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not read RuledSurface face count."); }
+            if (faceCount == 0)
+                throw new InvalidOperationException("RuledSurfaces.Add succeeded without creating any surface faces.");
+
+            ReferenceResolver.FitActiveView(doc);
+            string name = ComInterop.TryGetName(surf, $"Ruled_Surface_{afterCount}");
+            return new OperationResult(
+                true,
+                $"Created ruled surface '{name}' ({request.RuledType}, length {request.LengthMm:F2} mm, {faceCount} face(s)) from {edgeObjs.Length} edge(s).",
+                name,
+                new { SurfaceIndex = afterCount, Collection = "RuledSurfaces", ConstructionIndex = (int)doc.Constructions.Count, EdgeCount = edgeObjs.Length, FaceCount = faceCount });
+        }, ct);
+
+    public Task<OperationResult> CreateBoundedSurfaceAsync(BoundedSurfaceRequest request, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (request is null)
+                throw new ArgumentNullException(nameof(request));
+            if (request.EdgeIndices is null || request.EdgeIndices.Count == 0)
+                throw new ArgumentException("Bounded surface requires at least one 1-based edge index forming a closed boundary.", nameof(request));
+
+            var uniqueEdgeIndices = new List<int>(request.EdgeIndices.Count);
+            var seen = new HashSet<int>();
+            foreach (int idx in request.EdgeIndices)
+            {
+                if (idx < 1)
+                    throw new ArgumentOutOfRangeException(nameof(request), $"Edge index {idx} must be >= 1.");
+                if (seen.Add(idx))
+                    uniqueEdgeIndices.Add(idx);
+            }
+
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "CreateBoundedSurface", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(CreateBoundedSurfaceAsync));
+            ReferenceResolver.EnsureOrderedMode(doc);
+
+            dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
+            dynamic allEdges = model.Body.Edges(SeConstants.IgQueryAll);
+            int edgeCount = (int)allEdges.Count;
+            var edgeObjs = new object[uniqueEdgeIndices.Count];
+            for (int i = 0; i < uniqueEdgeIndices.Count; i++)
+            {
+                int idx = uniqueEdgeIndices[i];
+                if (idx > edgeCount)
+                    throw new ArgumentOutOfRangeException(nameof(request), $"Edge index {idx} is out of range (1..{edgeCount}).");
+                edgeObjs[i] = (object)allEdges.Item(idx);
+            }
+
+            int beforeCount = (int)doc.Constructions.SurfaceByBoundaries.Count;
+            dynamic? surf = ComInterop.InvokeByRef(
+                (object)doc.Constructions.SurfaceByBoundaries,
+                "Add",
+                [1],
+                _logger,
+                edgeObjs.Length,
+                ComInterop.ToDispatchArray(edgeObjs));
+
+            if (surf is null)
+                throw new InvalidOperationException("Solid Edge SurfaceByBoundaries.Add returned null.");
+
+            ReferenceResolver.ValidateFeatureStatus(surf, "SurfaceByBoundary");
+            int afterCount = (int)doc.Constructions.SurfaceByBoundaries.Count;
+            if (afterCount <= beforeCount)
+                throw new InvalidOperationException($"SurfaceByBoundaries.Add did not add a surface (count remained {afterCount}).");
+
+            int faceCount = 0;
+            try { faceCount = (int)surf.Faces(SeConstants.IgQueryAll).Count; }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not read SurfaceByBoundary face count."); }
+            if (faceCount == 0)
+                throw new InvalidOperationException("SurfaceByBoundaries.Add succeeded without creating any surface faces.");
+
+            ReferenceResolver.FitActiveView(doc);
+            string name = ComInterop.TryGetName(surf, $"SurfacePatch_{afterCount}");
+            return new OperationResult(
+                true,
+                $"Created bounded surface '{name}' ({faceCount} face(s)) from {edgeObjs.Length} boundary edge(s).",
+                name,
+                new { SurfaceIndex = afterCount, Collection = "SurfaceByBoundaries", ConstructionIndex = (int)doc.Constructions.Count, EdgeCount = edgeObjs.Length, FaceCount = faceCount });
+        }, ct);
+
+    public Task<OperationResult> CreateBlueSurfAsync(BlueSurfRequest request, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (request is null)
+                throw new ArgumentNullException(nameof(request));
+            if (request.Sections is null || request.Sections.Count < 2)
+                throw new ArgumentException("BlueSurf requires at least 2 cross-section profiles.", nameof(request));
+            if (request.Periodic && request.Sections.Count < 3)
+                throw new ArgumentException("Periodic BlueSurf requires at least 3 cross-section profiles.", nameof(request));
+
+            for (int i = 0; i < request.Sections.Count; i++)
+            {
+                var s = request.Sections[i];
+                if (s is null)
+                    throw new ArgumentException($"BlueSurf section at index {i} cannot be null.", nameof(request));
+                if (string.IsNullOrWhiteSpace(s.ShapeType))
+                    throw new ArgumentException($"BlueSurf section #{i + 1} requires a non-empty ShapeType.", nameof(request));
+                if (!double.IsFinite(s.PlaneOffsetMm) || !double.IsFinite(s.CenterXMm) || !double.IsFinite(s.CenterYMm))
+                    throw new ArgumentOutOfRangeException(nameof(request), $"BlueSurf section #{i + 1} has non-finite offset or center coordinates.");
+                for (int prev = 0; prev < i; prev++)
+                {
+                    if (Math.Abs(s.PlaneOffsetMm - request.Sections[prev].PlaneOffsetMm) < 1e-4)
+                        throw new ArgumentException($"BlueSurf sections #{prev + 1} and #{i + 1} lie on coincident planes (PlaneOffsetMm={s.PlaneOffsetMm}).", nameof(request));
+                }
+                if (s.ShapeType.Equals("Circle", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!s.DiameterMm.HasValue || !double.IsFinite(s.DiameterMm.Value) || s.DiameterMm.Value <= 0)
+                        throw new ArgumentOutOfRangeException(nameof(request), $"Circle BlueSurf section #{i + 1} requires a finite positive DiameterMm.");
+                }
+                else if (s.ShapeType.Equals("Rectangle", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!s.WidthMm.HasValue || !double.IsFinite(s.WidthMm.Value) || s.WidthMm.Value <= 0 ||
+                        !s.DepthMm.HasValue || !double.IsFinite(s.DepthMm.Value) || s.DepthMm.Value <= 0)
+                        throw new ArgumentOutOfRangeException(nameof(request), $"Rectangle BlueSurf section #{i + 1} requires finite positive WidthMm and DepthMm.");
+                }
+                else if (s.ShapeType.Equals("Polygon", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (s.PolygonPointsMm is null || s.PolygonPointsMm.Count < 3)
+                        throw new ArgumentException($"Polygon BlueSurf section #{i + 1} requires at least 3 points.", nameof(request));
+                    for (int pi = 0; pi < s.PolygonPointsMm.Count; pi++)
+                    {
+                        var pt = s.PolygonPointsMm[pi];
+                        if (pt is null)
+                            throw new ArgumentException($"Polygon BlueSurf section #{i + 1} point at index {pi} cannot be null.", nameof(request));
+                        if (!double.IsFinite(pt.X) || !double.IsFinite(pt.Y))
+                            throw new ArgumentOutOfRangeException(nameof(request), $"Polygon BlueSurf section #{i + 1} contains non-finite coordinates.");
+                    }
+                    for (int pi = 0; pi < s.PolygonPointsMm.Count; pi++)
+                    {
+                        var p1 = s.PolygonPointsMm[pi];
+                        var p2 = s.PolygonPointsMm[(pi + 1) % s.PolygonPointsMm.Count];
+                        if (double.Hypot(p2.X - p1.X, p2.Y - p1.Y) < 1e-4)
+                            throw new ArgumentException($"Polygon BlueSurf section #{i + 1} segment {pi} has zero length.", nameof(request));
+                    }
+                }
+                else
+                {
+                    throw new ArgumentException($"Unsupported BlueSurf section ShapeType '{s.ShapeType}'. Expected Circle, Rectangle, or Polygon.", nameof(request));
+                }
+            }
+
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "CreateBlueSurf", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            ReferenceResolver.EnsureOrderedMode(doc);
+
+            int n = request.Sections.Count;
+            var sectionObjs = new object[n];
+            var createdProfiles = new List<dynamic>(n);
+            var createdSketches = new List<dynamic>(n);
+            dynamic? createdSurf = null;
+
+            try
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    var s = request.Sections[i];
+                    dynamic rp = ReferenceResolver.ResolveRefPlane(doc, request.BasePlane, s.PlaneOffsetMm);
+                    dynamic sketch = doc.Sketches.Add();
+                    createdSketches.Add(sketch);
+                    dynamic profile = sketch.Profiles.Add(rp);
+
+                    if (s.ShapeType.Equals("Circle", StringComparison.OrdinalIgnoreCase))
+                    {
+                        profile.Circles2d.AddByCenterRadius(
+                            SeConstants.MmToM(s.CenterXMm),
+                            SeConstants.MmToM(s.CenterYMm),
+                            SeConstants.MmToM(s.DiameterMm!.Value / 2.0));
+                    }
+                    else if (s.ShapeType.Equals("Rectangle", StringComparison.OrdinalIgnoreCase))
+                    {
+                        double hw = s.WidthMm!.Value / 2.0;
+                        double hd = s.DepthMm!.Value / 2.0;
+                        var pts = new[]
+                        {
+                            new Point2D(s.CenterXMm - hw, s.CenterYMm - hd),
+                            new Point2D(s.CenterXMm + hw, s.CenterYMm - hd),
+                            new Point2D(s.CenterXMm + hw, s.CenterYMm + hd),
+                            new Point2D(s.CenterXMm - hw, s.CenterYMm + hd)
+                        };
+                        DrawClosedPolygonOnProfile(profile, pts);
+                    }
+                    else
+                    {
+                        DrawClosedPolygonOnProfile(profile, s.PolygonPointsMm!);
+                    }
+
+                    int endStatus = (int)profile.End(SeConstants.IgProfileClosed);
+                    if (endStatus != 0)
+                        throw new InvalidOperationException($"BlueSurf section #{i + 1} closed profile validation failed with status {endStatus}.");
+
+                    createdProfiles.Add(profile);
+                    sectionObjs[i] = (object)profile;
+                }
+
+                int beforeCount = (int)doc.Constructions.BlueSurfs.Count;
+                dynamic? surf = ComInterop.InvokeByRef(
+                    (object)doc.Constructions.BlueSurfs,
+                    "Add",
+                    [1, 2, 8],
+                    _logger,
+                    n,
+                    ComInterop.ToDispatchArray(sectionObjs),
+                    ComInterop.NullDispatchArray(n),
+                    SeConstants.IgNatural,
+                    1.0,
+                    SeConstants.IgNatural,
+                    1.0,
+                    0,
+                    ComInterop.EmptyDispatchArray,
+                    SeConstants.IgNatural,
+                    1.0,
+                    SeConstants.IgNatural,
+                    1.0,
+                    request.WantEndCaps,
+                    request.Periodic);
+
+                if (surf is null)
+                    throw new InvalidOperationException("Solid Edge BlueSurfs.Add returned null.");
+                createdSurf = surf;
+
+                ReferenceResolver.ValidateFeatureStatus(surf, "BlueSurf");
+                int afterCount = (int)doc.Constructions.BlueSurfs.Count;
+                if (afterCount <= beforeCount)
+                    throw new InvalidOperationException($"BlueSurfs.Add did not add a surface (count remained {afterCount}).");
+
+                int faceCount = 0;
+                try { faceCount = (int)surf.Faces(SeConstants.IgQueryAll).Count; }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not read BlueSurf face count."); }
+                if (faceCount == 0)
+                    throw new InvalidOperationException("BlueSurfs.Add succeeded without creating any surface faces.");
+
+                foreach (dynamic prof in createdProfiles)
+                {
+                    try { prof.Visible = false; }
+                    catch (Exception ex) { _logger.LogDebug(ex, "Could not hide BlueSurf section profile."); }
+                }
+
+                ReferenceResolver.FitActiveView(doc);
+                string name = ComInterop.TryGetName(surf, $"BlueSurf_{afterCount}");
+                return new OperationResult(
+                    true,
+                    $"Created BlueSurf '{name}' through {n} cross-section(s) ({faceCount} face(s), endCaps={request.WantEndCaps}, periodic={request.Periodic}).",
+                    name,
+                    new { SurfaceIndex = afterCount, Collection = "BlueSurfs", ConstructionIndex = (int)doc.Constructions.Count, SectionCount = n, FaceCount = faceCount });
+            }
+            catch
+            {
+                if (createdSurf is not null)
+                {
+                    try { createdSurf.Delete(); }
+                    catch (Exception delEx) { _logger.LogWarning(delEx, "Could not delete failed BlueSurf feature during rollback."); }
+                }
+                for (int k = createdSketches.Count - 1; k >= 0; k--)
+                {
+                    try { createdSketches[k].Delete(); }
+                    catch (Exception delEx) { _logger.LogWarning(delEx, "Could not delete orphaned BlueSurf sketch #{Index} after failure.", k + 1); }
+                }
+                throw;
+            }
+        }, ct);
+
+    public Task<OperationResult> CreateMidSurfaceAsync(MidSurfaceRequest request, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (request is null)
+                throw new ArgumentNullException(nameof(request));
+            if (!double.IsFinite(request.OffsetMm))
+                throw new ArgumentOutOfRangeException(nameof(request), "MidSurface OffsetMm must be finite.");
+            if (request.ReferenceLayer < 0)
+                throw new ArgumentOutOfRangeException(nameof(request), "MidSurface ReferenceLayer must be >= 0.");
+
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "CreateMidSurface", SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(CreateMidSurfaceAsync));
+            ReferenceResolver.EnsureOrderedMode(doc);
+            _ = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
+
+            int beforeCount = (int)doc.Constructions.MidSurfaces.Count;
+            dynamic? surf = doc.Constructions.MidSurfaces.Add(SeConstants.MmToM(request.OffsetMm), request.ReferenceLayer);
+            if (surf is null)
+                throw new InvalidOperationException("Solid Edge MidSurfaces.Add returned null.");
+
+            ReferenceResolver.ValidateFeatureStatus(surf, "MidSurface");
+            int afterCount = (int)doc.Constructions.MidSurfaces.Count;
+            if (afterCount <= beforeCount)
+                throw new InvalidOperationException($"MidSurfaces.Add did not add a mid-surface (count remained {afterCount}).");
+
+            int faceCount = 0;
+            try { faceCount = (int)surf.Faces(SeConstants.IgQueryAll).Count; }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not read MidSurface face count."); }
+            if (faceCount == 0)
+                throw new InvalidOperationException("MidSurfaces.Add succeeded without creating any mid-surface faces.");
+
+            ReferenceResolver.FitActiveView(doc);
+            string name = ComInterop.TryGetName(surf, $"MidSurface_{afterCount}");
+            return new OperationResult(
+                true,
+                $"Created mid-surface '{name}' ({faceCount} face(s), offset {request.OffsetMm:F2} mm, refLayer={request.ReferenceLayer}).",
+                name,
+                new { SurfaceIndex = afterCount, Collection = "MidSurfaces", ConstructionIndex = (int)doc.Constructions.Count, FaceCount = faceCount });
+        }, ct);
+
+    private static object DrawClosedPolygonOnProfile(dynamic profile, IReadOnlyList<Point2D> pts)
+    {
+        // Normalize winding to CCW (positive signed area) for consistent loft/BlueSurf section orientation
+        double signedArea2 = 0.0;
+        for (int i = 0; i < pts.Count; i++)
+        {
+            var p1 = pts[i];
+            var p2 = pts[(i + 1) % pts.Count];
+            signedArea2 += (p1.X * p2.Y) - (p2.X * p1.Y);
+        }
+        var ordered = signedArea2 < 0 ? pts.Reverse().ToList() : pts;
+
+        dynamic? firstLine = null;
+        dynamic? prevLine = null;
+        for (int i = 0; i < ordered.Count; i++)
+        {
+            var p1 = ordered[i];
+            var p2 = ordered[(i + 1) % ordered.Count];
+            dynamic line = profile.Lines2d.AddBy2Points(
+                SeConstants.MmToM(p1.X), SeConstants.MmToM(p1.Y),
+                SeConstants.MmToM(p2.X), SeConstants.MmToM(p2.Y));
+            firstLine ??= line;
+            if (prevLine is not null)
+                profile.Relations2d.AddKeypoint(prevLine, SeConstants.IgLineEnd, line, SeConstants.IgLineStart, true);
+            prevLine = line;
+        }
+        if (firstLine is not null && prevLine is not null)
+            profile.Relations2d.AddKeypoint(prevLine, SeConstants.IgLineEnd, firstLine, SeConstants.IgLineStart, true);
+        return (object)firstLine!;
+    }
+
     private static string NormalizeSurfaceCollectionName(string? collection, string paramName)
     {
         if (string.IsNullOrWhiteSpace(collection))
@@ -827,8 +1250,12 @@ public sealed partial class SolidEdgeBackend
             "swept" or "sweptsurfaces" => "SweptSurfaces",
             "stitch" or "stitchsurfaces" => "StitchSurfaces",
             "copy" or "copysurfaces" => "CopySurfaces",
+            "ruled" or "ruledsurfaces" => "RuledSurfaces",
+            "bounded" or "surfacebyboundaries" => "SurfaceByBoundaries",
+            "bluesurf" or "bluesurfs" => "BlueSurfs",
+            "midsurface" or "midsurfaces" => "MidSurfaces",
             _ => throw new ArgumentException(
-                $"Unsupported surface collection '{collection}'. Expected Extruded, Offset, Revolved, Lofted, Swept, Stitch, or Copy.",
+                $"Unsupported surface collection '{collection}'. Expected Extruded, Offset, Revolved, Lofted, Swept, Stitch, Copy, Ruled, Bounded, BlueSurf, or MidSurface.",
                 paramName)
         };
     }
@@ -843,6 +1270,10 @@ public sealed partial class SolidEdgeBackend
             "SweptSurfaces" => doc.Constructions.SweptSurfaces,
             "StitchSurfaces" => doc.Constructions.StitchSurfaces,
             "CopySurfaces" => doc.Constructions.CopySurfaces,
+            "RuledSurfaces" => doc.Constructions.RuledSurfaces,
+            "SurfaceByBoundaries" => doc.Constructions.SurfaceByBoundaries,
+            "BlueSurfs" => doc.Constructions.BlueSurfs,
+            "MidSurfaces" => doc.Constructions.MidSurfaces,
             _ => throw new InvalidOperationException($"Unhandled surface collection '{canonicalName}'.")
         };
 }

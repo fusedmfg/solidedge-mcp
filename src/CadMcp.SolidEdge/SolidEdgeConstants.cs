@@ -223,6 +223,30 @@ internal static class SeConstants
     public const int SeCloseCornerTreatmentSquareCutout = 8;
     public const int SeCloseCornerTreatmentMiter = 9;
 
+    // Tier 5: Surfacing (RuledSurfaces, BlueSurfs)
+    public const int IgNatural = 113;
+    public const int IgRuledTangentContinuous = 1;
+    public const int IgRuledNormalToPlane = 2;
+    public const int IgRuledNatural = 3;
+    public const int IgRuledTaperedToPlane = 4;
+    public const int IgRuledSurfaceLeft = 1;
+    public const int IgRuledSurfaceRight = 2;
+    public const int IgRuledSurfaceInside = 1;
+    public const int IgRuledSurfaceOutside = 2;
+
+    // Tier 5: Draft Surface Finish Symbols (DimSurfTextureSymTypeConstants & DimSurfTextureLaySymTypeConstants)
+    public const int IgDimSurfaceFinishBasic = 1;
+    public const int IgDimSurfaceFinishMachined = 2;
+    public const int IgDimSurfaceFinishNoMaterialRemoval = 3;
+    public const int IgDimSurfaceFinishLayNone = 1;
+    public const int IgDimSurfaceFinishLayPerpendicular = 2;
+    public const int IgDimSurfaceFinishLayHzParallel = 4;
+    public const int IgDimSurfaceFinishLayCrossed = 5;
+    public const int IgDimSurfaceFinishLayCircular = 6;
+    public const int IgDimSurfaceFinishLayRadial = 7;
+    public const int IgDimSurfaceFinishLayParticulate = 8;
+    public const int IgDimSurfaceFinishLayMulti = 9;
+
     // GNTTypePropertyConstants (verified via Solid Edge 2026 live topology)
     public const int GntPlane = -1909484335;
     public const int GntCylinder = -114972029;

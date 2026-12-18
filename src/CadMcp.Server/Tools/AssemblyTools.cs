@@ -148,4 +148,37 @@ public sealed class AssemblyTools(ICadBackend cad)
         var res = await cad.SetOccurrenceGroundedAsync(occurrenceName, grounded, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
+
+    [McpServerTool(Name = "cad_set_subassembly_adjustable"), Description("Toggle a subassembly occurrence between rigid and adjustable (flexible) mode in the active assembly.")]
+    public async Task<string> SetSubassemblyAdjustableAsync(
+        [Description("Subassembly occurrence name from cad_list_occurrences.")] string occurrenceName,
+        [Description("True to make the subassembly adjustable (flexible), false for rigid.")] bool adjustable,
+        CancellationToken ct = default)
+    {
+        var res = await cad.SetSubassemblyAdjustableAsync(occurrenceName, adjustable, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_create_assembly_family"), Description("Convert the active saved assembly (.asm) into a Family of Assemblies or an Alternate Position Assembly with two initial members.")]
+    public async Task<string> CreateAssemblyFamilyAsync(
+        [Description("Name of the first assembly family / alternate position member (e.g. 'ConfigA' or 'PosOpen').")] string firstMemberName,
+        [Description("Name of the second assembly family / alternate position member (e.g. 'ConfigB' or 'PosClosed').")] string secondMemberName,
+        [Description("True to create an Alternate Position Assembly; false (default) to create a Family of Assemblies.")] bool isAlternatePosition = false,
+        CancellationToken ct = default)
+    {
+        var res = await cad.CreateAssemblyFamilyAsync(firstMemberName, secondMemberName, isAlternatePosition, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_manage_assembly_family_member"), Description("List, add, activate, rename, or delete members of a Family of Assemblies or Alternate Position Assembly. Note: Rename saves the assembly to flush pending member storage before renaming.")]
+    public async Task<string> ManageAssemblyFamilyMemberAsync(
+        [Description("Action: List, Add, Activate, Rename, or Delete.")] string action,
+        [Description("Target member name (required for Add, Activate, Rename, Delete).")] string? memberName = null,
+        [Description("New member name (required for Rename).")] string? newName = null,
+        CancellationToken ct = default)
+    {
+        var act = EnumParser.ParseStrict<AssemblyFamilyMemberAction>(action, nameof(action));
+        var res = await cad.ManageAssemblyFamilyMemberAsync(act, memberName, newName, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
 }

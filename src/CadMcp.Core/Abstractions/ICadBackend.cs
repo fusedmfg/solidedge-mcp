@@ -190,4 +190,21 @@ public interface ICadBackend : IAsyncDisposable
     Task<OperationResult> AddCenterMarkAsync(double xMm, double yMm, CancellationToken ct = default);
     Task<OperationResult> AddCenterLineAsync(double startXMm, double startYMm, double endXMm, double endYMm, CancellationToken ct = default);
     Task<OperationResult> AddDraftTableAsync(DraftTableRequest request, CancellationToken ct = default);
+
+    // Tier 5: Advanced Surfacing (Ruled, Bounded, BlueSurf, MidSurface)
+    Task<OperationResult> CreateRuledSurfaceAsync(RuledSurfaceRequest request, CancellationToken ct = default);
+    Task<OperationResult> CreateBoundedSurfaceAsync(BoundedSurfaceRequest request, CancellationToken ct = default);
+    Task<OperationResult> CreateBlueSurfAsync(BlueSurfRequest request, CancellationToken ct = default);
+    Task<OperationResult> CreateMidSurfaceAsync(MidSurfaceRequest request, CancellationToken ct = default);
+
+    // Tier 5: Draft Broken-Out Sections & GD&T Annotations (FCF, Datum Frame, Surface Finish)
+    Task<OperationResult> AddBrokenOutSectionAsync(BrokenOutSectionRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddFeatureControlFrameAsync(FeatureControlFrameRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddDatumFrameAsync(DatumFrameRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddSurfaceFinishSymbolAsync(SurfaceFinishSymbolRequest request, CancellationToken ct = default);
+
+    // Tier 5: Assembly Adjustable Subassemblies, Family of Assemblies & Alternate Position Assemblies
+    Task<OperationResult> SetSubassemblyAdjustableAsync(string occurrenceName, bool adjustable, CancellationToken ct = default);
+    Task<AssemblyFamilyResult> CreateAssemblyFamilyAsync(string firstMemberName, string secondMemberName, bool isAlternatePosition = false, CancellationToken ct = default);
+    Task<AssemblyFamilyResult> ManageAssemblyFamilyMemberAsync(AssemblyFamilyMemberAction action, string? memberName = null, string? newName = null, CancellationToken ct = default);
 }

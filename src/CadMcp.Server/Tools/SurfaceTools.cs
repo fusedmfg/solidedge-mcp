@@ -40,13 +40,13 @@ public sealed class SurfaceTools(ICadBackend cad)
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 
-    [McpServerTool(Name = "cad_thicken_surface"), Description("Thicken a construction surface (from Extruded, Offset, Revolved, Lofted, Swept, Stitch, or Copy surfaces) into solid geometry.")]
+    [McpServerTool(Name = "cad_thicken_surface"), Description("Thicken a construction surface (from Extruded, Offset, Revolved, Lofted, Swept, Stitch, Copy, Ruled, Bounded, BlueSurf, or MidSurface) into solid geometry.")]
     public async Task<string> ThickenSurfaceAsync(
         [Description("1-based construction surface index.")] int surfaceIndex,
         [Description("Thicken wall thickness (mm).")] double thicknessMm,
         [Description("Thicken direction: Positive, Negative, or Symmetric.")] string direction = "Positive",
         [Description("True to thicken from OffsetSurfaces, false (default) for ExtrudedSurfaces (overridden when surfaceCollection is specified).")] bool fromOffsetSurfaces = false,
-        [Description("Optional surface collection name: Extruded, Offset, Revolved, Lofted, Swept, Stitch, or Copy.")] string? surfaceCollection = null,
+        [Description("Optional surface collection name: Extruded, Offset, Revolved, Lofted, Swept, Stitch, Copy, Ruled, Bounded, BlueSurf, or MidSurface.")] string? surfaceCollection = null,
         CancellationToken ct = default)
     {
         var dir = EnumParser.ParseStrict<ExtrudeDirection>(direction, nameof(direction));
@@ -86,7 +86,7 @@ public sealed class SurfaceTools(ICadBackend cad)
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 
-    [McpServerTool(Name = "cad_list_construction_surfaces"), Description("List all construction surfaces (Extruded, Offset, Revolved, Lofted, Swept, Stitch, Copy) in the active document with their 1-based indices and face counts.")]
+    [McpServerTool(Name = "cad_list_construction_surfaces"), Description("List all construction surfaces (Extruded, Offset, Revolved, Lofted, Swept, Stitch, Copy, Ruled, Bounded, BlueSurf, MidSurface) in the active document with their 1-based indices and face counts.")]
     public async Task<string> ListConstructionSurfacesAsync(CancellationToken ct = default)
     {
         var res = await cad.ListConstructionSurfacesAsync(ct);
@@ -153,6 +153,61 @@ public sealed class SurfaceTools(ICadBackend cad)
     {
         var side = EnumParser.ParseStrict<TrimSurfaceSide>(areaSide, nameof(areaSide));
         var res = await cad.TrimSurfaceAsync(new TrimSurfaceRequest(constructionIndex, PlaneReference.Parse(cuttingPlane), planeOffsetMm, side), ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_create_ruled_surface"), Description("Create a ruled construction surface extending from one or more 1-based B-rep body edges (Natural, TangentContinuous, NormalToPlane, or TaperedToPlane).")]
+    public async Task<string> CreateRuledSurfaceAsync(
+        [Description("JSON array of 1-based B-rep edge indices from cad_query_edges, e.g. [1, 2].")] string edgeIndicesJson,
+        [Description("Ruled surface extension length in mm (> 0).")] double lengthMm,
+        [Description("Ruled surface type: Natural (default), TangentContinuous, NormalToPlane, or TaperedToPlane.")] string ruledType = "Natural",
+        [Description("Taper angle in degrees (used with TaperedToPlane, default 0).")] double angleDeg = 0.0,
+        [Description("Reference plane for NormalToPlane/TaperedToPlane: TopXY (default), FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string referencePlane = "TopXY",
+        [Description("Reference plane offset in mm (default 0).")] double planeOffsetMm = 0.0,
+        [Description("Flip ruled extension direction (default false).")] bool flipDirection = false,
+        [Description("Extend toward the inside side instead of outside (default false).")] bool insideSide = false,
+        CancellationToken ct = default)
+    {
+        var indices = JsonSerializer.Deserialize<List<int>>(edgeIndicesJson, JsonOpts)
+            ?? throw new ArgumentException("Invalid edgeIndicesJson.", nameof(edgeIndicesJson));
+        var rt = EnumParser.ParseStrict<RuledSurfaceType>(ruledType, nameof(ruledType));
+        var res = await cad.CreateRuledSurfaceAsync(
+            new RuledSurfaceRequest(indices, lengthMm, rt, angleDeg, PlaneReference.Parse(referencePlane), planeOffsetMm, flipDirection, insideSide), ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_create_bounded_surface"), Description("Create a bounded surface patch (SurfaceByBoundaries) filling a closed loop of 1-based B-rep body edges.")]
+    public async Task<string> CreateBoundedSurfaceAsync(
+        [Description("JSON array of 1-based B-rep edge indices forming a closed loop, e.g. [1, 2, 3, 4].")] string edgeIndicesJson,
+        CancellationToken ct = default)
+    {
+        var indices = JsonSerializer.Deserialize<List<int>>(edgeIndicesJson, JsonOpts)
+            ?? throw new ArgumentException("Invalid edgeIndicesJson.", nameof(edgeIndicesJson));
+        var res = await cad.CreateBoundedSurfaceAsync(new BoundedSurfaceRequest(indices), ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_create_blue_surf"), Description("Create a smooth multi-section BlueSurf construction surface through 2 or more cross-section profiles (Circle, Rectangle, or Polygon) on parallel planes.")]
+    public async Task<string> CreateBlueSurfAsync(
+        [Description("JSON array of LoftSection objects (ShapeType: Circle|Rectangle|Polygon, PlaneOffsetMm, CenterXMm, CenterYMm, DiameterMm/WidthMm/DepthMm/PolygonPointsMm).")] string sectionsJson,
+        [Description("Base reference plane: TopXY (default), FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string basePlane = "TopXY",
+        [Description("Cap open ends (default false).")] bool wantEndCaps = false,
+        [Description("Create a closed periodic surface (requires >= 3 sections, default false).")] bool periodic = false,
+        CancellationToken ct = default)
+    {
+        var sections = JsonSerializer.Deserialize<List<LoftSection>>(sectionsJson, JsonOpts)
+            ?? throw new ArgumentException("Invalid sectionsJson.", nameof(sectionsJson));
+        var res = await cad.CreateBlueSurfAsync(new BlueSurfRequest(sections, PlaneReference.Parse(basePlane), wantEndCaps, periodic), ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_create_mid_surface"), Description("Extract a mid-surface construction body from the active Sheet Metal (.psm) document.")]
+    public async Task<string> CreateMidSurfaceAsync(
+        [Description("Optional offset distance in mm from the neutral mid-surface (default 0).")] double offsetMm = 0.0,
+        [Description("Reference layer index (default 0 = neutral mid-layer).")] int referenceLayer = 0,
+        CancellationToken ct = default)
+    {
+        var res = await cad.CreateMidSurfaceAsync(new MidSurfaceRequest(offsetMm, referenceLayer), ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 }

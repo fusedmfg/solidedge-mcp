@@ -550,7 +550,10 @@ public sealed record DraftAnnotationsSummary(
     int ViewCount,
     int DimensionCount,
     int BalloonCount,
-    int PartsListCount);
+    int PartsListCount,
+    int FeatureControlFrameCount = 0,
+    int DatumFrameCount = 0,
+    int SurfaceFinishSymbolCount = 0);
 
 public sealed record SheetMetalBendInfo(
     int Index,
@@ -816,3 +819,100 @@ public sealed record DraftTableRequest(
     double OriginXMm = 50.0,
     double OriginYMm = 250.0,
     double ColumnWidthMm = 40.0);
+
+// === Tier 5: Advanced Surfacing (Ruled, Bounded, BlueSurf, MidSurface), Draft GD&T/BrokenOut, & Assembly Adjustable/Family/Alternate ===
+
+public enum RuledSurfaceType
+{
+    Natural,
+    TangentContinuous,
+    NormalToPlane,
+    TaperedToPlane
+}
+
+public sealed record RuledSurfaceRequest(
+    IReadOnlyList<int> EdgeIndices,
+    double LengthMm,
+    RuledSurfaceType RuledType = RuledSurfaceType.Natural,
+    double AngleDeg = 0.0,
+    PlaneReference ReferencePlane = default,
+    double PlaneOffsetMm = 0.0,
+    bool FlipDirection = false,
+    bool InsideSide = false);
+
+public sealed record BoundedSurfaceRequest(
+    IReadOnlyList<int> EdgeIndices);
+
+public sealed record BlueSurfRequest(
+    IReadOnlyList<LoftSection> Sections,
+    PlaneReference BasePlane = default,
+    bool WantEndCaps = false,
+    bool Periodic = false);
+
+public sealed record MidSurfaceRequest(
+    double OffsetMm = 0.0,
+    int ReferenceLayer = 0);
+
+public sealed record BrokenOutSectionRequest(
+    int TargetViewIndex,
+    IReadOnlyList<Point2D> BoundaryPointsMm,
+    double DepthMm);
+
+public sealed record FeatureControlFrameRequest(
+    string PrimaryFrame,
+    double OriginXMm,
+    double OriginYMm,
+    string? SecondaryFrame = null,
+    double? LeaderTargetXMm = null,
+    double? LeaderTargetYMm = null);
+
+public sealed record DatumFrameRequest(
+    string DatumText,
+    double OriginXMm,
+    double OriginYMm,
+    double? LeaderTargetXMm = null,
+    double? LeaderTargetYMm = null);
+
+public enum SurfaceFinishType
+{
+    Basic,
+    Machined,
+    NoMaterialRemoval
+}
+
+public enum SurfaceLayType
+{
+    None,
+    Perpendicular,
+    Parallel,
+    Crossed,
+    Circular,
+    Radial,
+    Particulate,
+    Multi
+}
+
+public sealed record SurfaceFinishSymbolRequest(
+    string RoughnessValue,
+    double OriginXMm,
+    double OriginYMm,
+    SurfaceFinishType SymbolType = SurfaceFinishType.Machined,
+    string? ProductionMethod = null,
+    SurfaceLayType LaySymbol = SurfaceLayType.None,
+    bool AllAround = false);
+
+public enum AssemblyFamilyMemberAction
+{
+    List,
+    Add,
+    Activate,
+    Rename,
+    Delete
+}
+
+public sealed record AssemblyFamilyResult(
+    bool IsFamilyOfAssemblies,
+    bool IsAlternatePosition,
+    string ActiveMember,
+    IReadOnlyList<string> Members,
+    string Message);

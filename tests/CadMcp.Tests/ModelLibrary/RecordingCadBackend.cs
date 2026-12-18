@@ -974,6 +974,87 @@ public sealed class RecordingCadBackend : ICadBackend
         return Task.FromResult(new OperationResult(true, "Table", "Table_1"));
     }
 
+    public Task<OperationResult> CreateRuledSurfaceAsync(RuledSurfaceRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("RuledSurface");
+        _callLog.Add($"CreateRuledSurface({request.RuledType},L={request.LengthMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> CreateBoundedSurfaceAsync(BoundedSurfaceRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("SurfaceByBoundary");
+        _callLog.Add($"CreateBoundedSurface({request.EdgeIndices.Count})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> CreateBlueSurfAsync(BlueSurfRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("BlueSurf");
+        _callLog.Add($"CreateBlueSurf({request.Sections.Count})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> CreateMidSurfaceAsync(MidSurfaceRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("MidSurface");
+        _callLog.Add($"CreateMidSurface(offset={request.OffsetMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddBrokenOutSectionAsync(BrokenOutSectionRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"AddBrokenOutSection(view={request.TargetViewIndex},depth={request.DepthMm})");
+        return Task.FromResult(new OperationResult(true, "BrokenOutSection", "BrokenOutSection_1"));
+    }
+
+    public Task<OperationResult> AddFeatureControlFrameAsync(FeatureControlFrameRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"AddFCF({request.PrimaryFrame})");
+        return Task.FromResult(new OperationResult(true, "FCF", "FCF_1"));
+    }
+
+    public Task<OperationResult> AddDatumFrameAsync(DatumFrameRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"AddDatumFrame({request.DatumText})");
+        return Task.FromResult(new OperationResult(true, "DatumFrame", "DatumFrame_1"));
+    }
+
+    public Task<OperationResult> AddSurfaceFinishSymbolAsync(SurfaceFinishSymbolRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"AddSurfaceFinish({request.SymbolType},{request.RoughnessValue})");
+        return Task.FromResult(new OperationResult(true, "SurfaceFinish", "SurfaceFinish_1"));
+    }
+
+    public Task<OperationResult> SetSubassemblyAdjustableAsync(string occurrenceName, bool adjustable, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"SetSubassemblyAdjustable({occurrenceName},{adjustable})");
+        return Task.FromResult(new OperationResult(true, occurrenceName, occurrenceName));
+    }
+
+    public Task<AssemblyFamilyResult> CreateAssemblyFamilyAsync(string firstMemberName, string secondMemberName, bool isAlternatePosition = false, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"CreateAssemblyFamily({firstMemberName},{secondMemberName},alt={isAlternatePosition})");
+        return Task.FromResult(new AssemblyFamilyResult(!isAlternatePosition, isAlternatePosition, secondMemberName, [firstMemberName, secondMemberName], "Created"));
+    }
+
+    public Task<AssemblyFamilyResult> ManageAssemblyFamilyMemberAsync(AssemblyFamilyMemberAction action, string? memberName = null, string? newName = null, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ManageAssemblyFamilyMember({action},{memberName},{newName})");
+        return Task.FromResult(new AssemblyFamilyResult(true, false, memberName ?? "ConfigA", ["ConfigA", "ConfigB"], "Managed"));
+    }
+
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     private void EnsureActiveDoc()

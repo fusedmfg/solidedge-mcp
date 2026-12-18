@@ -295,7 +295,14 @@ public sealed partial class SolidEdgeBackend
             int dims = (int)sheet.Dimensions.Count;
             int balloons = (int)sheet.Balloons.Count;
             int partsLists = (int)draft.PartsLists.Count;
-            return new DraftAnnotationsSummary(views, dims, balloons, partsLists);
+            int fcfs = 0, datumFrames = 0, surfaceFinish = 0;
+            try { fcfs = (int)sheet.FeatureControlFrames.Count; }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not read FeatureControlFrames.Count."); }
+            try { datumFrames = (int)sheet.DatumFrames.Count; }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not read DatumFrames.Count."); }
+            try { surfaceFinish = (int)sheet.SurfaceFinishSymbols.Count; }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not read SurfaceFinishSymbols.Count."); }
+            return new DraftAnnotationsSummary(views, dims, balloons, partsLists, fcfs, datumFrames, surfaceFinish);
         }, ct);
 
     // === Tier 3: Multi-Sheet Management, Detail Views & Section Views ===
@@ -692,6 +699,318 @@ public sealed partial class SolidEdgeBackend
             {
                 try { tbl.Delete(); }
                 catch (Exception delEx) { _logger.LogWarning(delEx, "Could not delete partially populated draft table after failure."); }
+                throw;
+            }
+        }, ct);
+
+    // === Tier 5: Broken-Out Sections & GD&T Annotations (Feature Control Frames, Datum Frames, Surface Finish Symbols) ===
+
+    public Task<OperationResult> AddBrokenOutSectionAsync(BrokenOutSectionRequest request, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (request is null)
+                throw new ArgumentNullException(nameof(request));
+            if (request.TargetViewIndex < 1)
+                throw new ArgumentOutOfRangeException(nameof(request), "TargetViewIndex must be >= 1.");
+            if (request.BoundaryPointsMm is null || request.BoundaryPointsMm.Count < 3)
+                throw new ArgumentException("Broken-out section requires at least 3 boundary points in sheet coordinates (mm).", nameof(request));
+            if (!double.IsFinite(request.DepthMm) || request.DepthMm <= 0)
+                throw new ArgumentOutOfRangeException(nameof(request), "Broken-out section DepthMm must be finite and positive.");
+
+            for (int i = 0; i < request.BoundaryPointsMm.Count; i++)
+            {
+                var pt = request.BoundaryPointsMm[i];
+                if (pt is null)
+                    throw new ArgumentException($"Boundary point at index {i} cannot be null.", nameof(request));
+                if (!double.IsFinite(pt.X) || !double.IsFinite(pt.Y))
+                    throw new ArgumentOutOfRangeException(nameof(request), $"Boundary point at index {i} has non-finite coordinates.");
+            }
+            for (int i = 0; i < request.BoundaryPointsMm.Count; i++)
+            {
+                var p1 = request.BoundaryPointsMm[i];
+                var p2 = request.BoundaryPointsMm[(i + 1) % request.BoundaryPointsMm.Count];
+                if (double.Hypot(p2.X - p1.X, p2.Y - p1.Y) < 1e-4)
+                    throw new ArgumentException($"Boundary segment {i} has zero length.", nameof(request));
+            }
+
+            dynamic draft = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(draft, "AddBrokenOutSection", SeConstants.IgDraftDocument);
+            dynamic views = draft.ActiveSheet.DrawingViews;
+            int viewCount = (int)views.Count;
+            if (request.TargetViewIndex > viewCount)
+                throw new ArgumentOutOfRangeException(nameof(request), $"TargetViewIndex {request.TargetViewIndex} is out of range (1..{viewCount}).");
+
+            dynamic dv = views.Item(request.TargetViewIndex);
+            int beforeCount = (int)dv.BrokenOutSectionProfiles.Count;
+
+            dynamic? bosp = dv.BrokenOutSectionProfiles.Add(dv);
+            if (bosp is null)
+                throw new InvalidOperationException($"Solid Edge BrokenOutSectionProfiles.Add returned null for view #{request.TargetViewIndex}.");
+
+            try
+            {
+                dynamic profile = bosp.Profile;
+                for (int i = 0; i < request.BoundaryPointsMm.Count; i++)
+                {
+                    var p1 = request.BoundaryPointsMm[i];
+                    var p2 = request.BoundaryPointsMm[(i + 1) % request.BoundaryPointsMm.Count];
+                    profile.Lines2d.AddBy2Points(
+                        SeConstants.MmToM(p1.X), SeConstants.MmToM(p1.Y),
+                        SeConstants.MmToM(p2.X), SeConstants.MmToM(p2.Y));
+                }
+
+                bosp.Depth = SeConstants.MmToM(request.DepthMm);
+                TryUpdateDrawingView(dv, $"AddBrokenOutSection[{request.TargetViewIndex}]", mandatory: true);
+
+                int afterCount = (int)dv.BrokenOutSectionProfiles.Count;
+                if (afterCount <= beforeCount)
+                    throw new InvalidOperationException($"BrokenOutSectionProfiles.Add did not add a profile to view #{request.TargetViewIndex} (count remained {afterCount}).");
+
+                bool isTarget = (bool)dv.IsBrokenOutSectionTarget;
+                if (!isTarget)
+                    throw new InvalidOperationException($"Drawing view #{request.TargetViewIndex} did not register as a broken-out section target after update.");
+
+                double actualDepthMm = SeConstants.MToMm(Convert.ToDouble(bosp.Depth));
+                if (!double.IsFinite(actualDepthMm) || actualDepthMm <= 0)
+                    throw new InvalidOperationException($"BrokenOutSectionProfile read-back depth is invalid ({actualDepthMm} mm).");
+
+                return new OperationResult(
+                    true,
+                    $"Added broken-out section on drawing view #{request.TargetViewIndex} ({request.BoundaryPointsMm.Count} boundary points, depth {actualDepthMm:F2} mm).",
+                    $"BrokenOutSection_{afterCount}",
+                    new { TargetViewIndex = request.TargetViewIndex, ProfileCount = afterCount, IsBrokenOutSectionTarget = isTarget, RequestedDepthMm = request.DepthMm, DepthMm = Math.Round(actualDepthMm, 4) });
+            }
+            catch
+            {
+                try { bosp.Delete(); }
+                catch (Exception delEx) { _logger.LogWarning(delEx, "Could not delete partial BrokenOutSectionProfile after failure."); }
+                throw;
+            }
+        }, ct);
+
+    public Task<OperationResult> AddFeatureControlFrameAsync(FeatureControlFrameRequest request, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (request is null)
+                throw new ArgumentNullException(nameof(request));
+            if (string.IsNullOrWhiteSpace(request.PrimaryFrame))
+                throw new ArgumentException("Feature control frame PrimaryFrame text cannot be empty.", nameof(request));
+            if (!double.IsFinite(request.OriginXMm) || !double.IsFinite(request.OriginYMm))
+                throw new ArgumentOutOfRangeException(nameof(request), "Origin coordinates must be finite.");
+            if (request.LeaderTargetXMm.HasValue != request.LeaderTargetYMm.HasValue)
+                throw new ArgumentException("Both LeaderTargetXMm and LeaderTargetYMm must be provided together.", nameof(request));
+            if (request.LeaderTargetXMm.HasValue && (!double.IsFinite(request.LeaderTargetXMm.Value) || !double.IsFinite(request.LeaderTargetYMm!.Value)))
+                throw new ArgumentOutOfRangeException(nameof(request), "Leader target coordinates must be finite.");
+
+            dynamic draft = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(draft, "AddFeatureControlFrame", SeConstants.IgDraftDocument);
+            dynamic sheet = draft.ActiveSheet;
+            int beforeCount = (int)sheet.FeatureControlFrames.Count;
+
+            dynamic? fcf = sheet.FeatureControlFrames.Add(
+                SeConstants.MmToM(request.OriginXMm),
+                SeConstants.MmToM(request.OriginYMm),
+                0.0);
+            if (fcf is null)
+                throw new InvalidOperationException("Solid Edge FeatureControlFrames.Add returned null.");
+
+            try
+            {
+                string primary = request.PrimaryFrame.Trim();
+                fcf.PrimaryFrame = primary;
+                if (!string.IsNullOrWhiteSpace(request.SecondaryFrame))
+                    fcf.SecondaryFrame = request.SecondaryFrame.Trim();
+
+                if (request.LeaderTargetXMm.HasValue && request.LeaderTargetYMm.HasValue)
+                {
+                    fcf.Leader = true;
+                    fcf.AddVertex(SeConstants.MmToM(request.LeaderTargetXMm.Value), SeConstants.MmToM(request.LeaderTargetYMm.Value), 0.0);
+                }
+
+                int afterCount = (int)sheet.FeatureControlFrames.Count;
+                if (afterCount <= beforeCount)
+                    throw new InvalidOperationException($"FeatureControlFrames.Add did not add a frame (count remained {afterCount}).");
+
+                string actualPrimary = ComInterop.SanitizeBstr((string?)fcf.PrimaryFrame);
+                if (string.IsNullOrWhiteSpace(actualPrimary))
+                    throw new InvalidOperationException("FeatureControlFrame PrimaryFrame read-back was empty.");
+
+                string? actualSecondary = null;
+                if (!string.IsNullOrWhiteSpace(request.SecondaryFrame))
+                {
+                    actualSecondary = ComInterop.SanitizeBstr((string?)fcf.SecondaryFrame);
+                    if (string.IsNullOrWhiteSpace(actualSecondary))
+                        throw new InvalidOperationException("FeatureControlFrame SecondaryFrame read-back was empty.");
+                }
+
+                string name = ComInterop.TryGetName(fcf, $"FCF_{afterCount}");
+                return new OperationResult(
+                    true,
+                    $"Added GD&T feature control frame '{actualPrimary}' at ({request.OriginXMm:F1}, {request.OriginYMm:F1}) mm.",
+                    name,
+                    new { FrameIndex = afterCount, PrimaryFrame = actualPrimary, SecondaryFrame = actualSecondary, HasLeader = request.LeaderTargetXMm.HasValue });
+            }
+            catch
+            {
+                try { fcf.Delete(); }
+                catch (Exception delEx) { _logger.LogWarning(delEx, "Could not delete partial FeatureControlFrame after failure."); }
+                throw;
+            }
+        }, ct);
+
+    public Task<OperationResult> AddDatumFrameAsync(DatumFrameRequest request, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (request is null)
+                throw new ArgumentNullException(nameof(request));
+            if (string.IsNullOrWhiteSpace(request.DatumText))
+                throw new ArgumentException("DatumText cannot be empty.", nameof(request));
+            if (!double.IsFinite(request.OriginXMm) || !double.IsFinite(request.OriginYMm))
+                throw new ArgumentOutOfRangeException(nameof(request), "Origin coordinates must be finite.");
+            if (request.LeaderTargetXMm.HasValue != request.LeaderTargetYMm.HasValue)
+                throw new ArgumentException("Both LeaderTargetXMm and LeaderTargetYMm must be provided together.", nameof(request));
+            if (request.LeaderTargetXMm.HasValue && (!double.IsFinite(request.LeaderTargetXMm.Value) || !double.IsFinite(request.LeaderTargetYMm!.Value)))
+                throw new ArgumentOutOfRangeException(nameof(request), "Leader target coordinates must be finite.");
+
+            dynamic draft = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(draft, "AddDatumFrame", SeConstants.IgDraftDocument);
+            dynamic sheet = draft.ActiveSheet;
+            int beforeCount = (int)sheet.DatumFrames.Count;
+
+            dynamic? df = sheet.DatumFrames.Add(
+                SeConstants.MmToM(request.OriginXMm),
+                SeConstants.MmToM(request.OriginYMm),
+                0.0);
+            if (df is null)
+                throw new InvalidOperationException("Solid Edge DatumFrames.Add returned null.");
+
+            try
+            {
+                string datum = request.DatumText.Trim();
+                df.Datum = datum;
+                if (request.LeaderTargetXMm.HasValue && request.LeaderTargetYMm.HasValue)
+                {
+                    df.Leader = true;
+                    df.AddVertex(SeConstants.MmToM(request.LeaderTargetXMm.Value), SeConstants.MmToM(request.LeaderTargetYMm.Value), 0.0);
+                }
+
+                int afterCount = (int)sheet.DatumFrames.Count;
+                if (afterCount <= beforeCount)
+                    throw new InvalidOperationException($"DatumFrames.Add did not add a datum frame (count remained {afterCount}).");
+
+                string actualDatum = ComInterop.SanitizeBstr((string?)df.Datum);
+                if (!string.Equals(actualDatum, datum, StringComparison.Ordinal))
+                    throw new InvalidOperationException($"DatumFrame text read-back mismatch: expected '{datum}', got '{actualDatum}'.");
+
+                return new OperationResult(
+                    true,
+                    $"Added datum frame '{actualDatum}' at ({request.OriginXMm:F1}, {request.OriginYMm:F1}) mm.",
+                    $"DatumFrame_{afterCount}",
+                    new { DatumFrameIndex = afterCount, Datum = actualDatum, HasLeader = request.LeaderTargetXMm.HasValue });
+            }
+            catch
+            {
+                try { df.Delete(); }
+                catch (Exception delEx) { _logger.LogWarning(delEx, "Could not delete partial DatumFrame after failure."); }
+                throw;
+            }
+        }, ct);
+
+    public Task<OperationResult> AddSurfaceFinishSymbolAsync(SurfaceFinishSymbolRequest request, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (request is null)
+                throw new ArgumentNullException(nameof(request));
+            if (string.IsNullOrWhiteSpace(request.RoughnessValue))
+                throw new ArgumentException("RoughnessValue cannot be empty.", nameof(request));
+            if (!double.IsFinite(request.OriginXMm) || !double.IsFinite(request.OriginYMm))
+                throw new ArgumentOutOfRangeException(nameof(request), "Origin coordinates must be finite.");
+            if (!Enum.IsDefined(request.SymbolType))
+                throw new ArgumentOutOfRangeException(nameof(request), $"Unsupported SurfaceFinishType '{request.SymbolType}'.");
+            if (!Enum.IsDefined(request.LaySymbol))
+                throw new ArgumentOutOfRangeException(nameof(request), $"Unsupported SurfaceLayType '{request.LaySymbol}'.");
+
+            dynamic draft = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(draft, "AddSurfaceFinishSymbol", SeConstants.IgDraftDocument);
+            dynamic sheet = draft.ActiveSheet;
+            int beforeCount = (int)sheet.SurfaceFinishSymbols.Count;
+
+            double xM = SeConstants.MmToM(request.OriginXMm);
+            double yM = SeConstants.MmToM(request.OriginYMm);
+            dynamic anchorLine = sheet.Lines2d.AddBy2Points(xM - 0.00025, yM, xM + 0.00025, yM);
+            dynamic? sfs = null;
+
+            try
+            {
+                sfs = sheet.SurfaceFinishSymbols.AddByTerminator(anchorLine, xM, yM, 0.0, false);
+                if (sfs is null)
+                    throw new InvalidOperationException("Solid Edge SurfaceFinishSymbols.AddByTerminator returned null.");
+
+                int symConst = request.SymbolType switch
+                {
+                    SurfaceFinishType.Basic => SeConstants.IgDimSurfaceFinishBasic,
+                    SurfaceFinishType.Machined => SeConstants.IgDimSurfaceFinishMachined,
+                    SurfaceFinishType.NoMaterialRemoval => SeConstants.IgDimSurfaceFinishNoMaterialRemoval,
+                    _ => throw new ArgumentOutOfRangeException(nameof(request), $"Unsupported SurfaceFinishType '{request.SymbolType}'.")
+                };
+
+                int layConst = request.LaySymbol switch
+                {
+                    SurfaceLayType.None => SeConstants.IgDimSurfaceFinishLayNone,
+                    SurfaceLayType.Perpendicular => SeConstants.IgDimSurfaceFinishLayPerpendicular,
+                    SurfaceLayType.Parallel => SeConstants.IgDimSurfaceFinishLayHzParallel,
+                    SurfaceLayType.Crossed => SeConstants.IgDimSurfaceFinishLayCrossed,
+                    SurfaceLayType.Circular => SeConstants.IgDimSurfaceFinishLayCircular,
+                    SurfaceLayType.Radial => SeConstants.IgDimSurfaceFinishLayRadial,
+                    SurfaceLayType.Particulate => SeConstants.IgDimSurfaceFinishLayParticulate,
+                    SurfaceLayType.Multi => SeConstants.IgDimSurfaceFinishLayMulti,
+                    _ => throw new ArgumentOutOfRangeException(nameof(request), $"Unsupported SurfaceLayType '{request.LaySymbol}'.")
+                };
+
+                string roughness = request.RoughnessValue.Trim();
+                sfs.SurfaceFinishSymbol = symConst;
+                sfs.RoughnessValue = roughness;
+                sfs.SurfaceLaySymbol = layConst;
+                sfs.AllAround = request.AllAround;
+                if (!string.IsNullOrWhiteSpace(request.ProductionMethod))
+                    sfs.ProductionMethod = request.ProductionMethod.Trim();
+
+                int afterCount = (int)sheet.SurfaceFinishSymbols.Count;
+                if (afterCount <= beforeCount)
+                    throw new InvalidOperationException($"SurfaceFinishSymbols.AddByTerminator did not add a symbol (count remained {afterCount}).");
+
+                string actualRoughness = ComInterop.SanitizeBstr((string?)sfs.RoughnessValue);
+                if (!string.Equals(actualRoughness, roughness, StringComparison.Ordinal))
+                    throw new InvalidOperationException($"SurfaceFinishSymbol RoughnessValue read-back mismatch: expected '{roughness}', got '{actualRoughness}'.");
+
+                string? actualMethod = null;
+                if (!string.IsNullOrWhiteSpace(request.ProductionMethod))
+                    actualMethod = ComInterop.SanitizeBstr((string?)sfs.ProductionMethod);
+                bool actualAllAround = (bool)sfs.AllAround;
+
+                return new OperationResult(
+                    true,
+                    $"Added {request.SymbolType} surface finish symbol ('{actualRoughness}') at ({request.OriginXMm:F1}, {request.OriginYMm:F1}) mm.",
+                    $"SurfaceFinish_{afterCount}",
+                    new
+                    {
+                        SymbolIndex = afterCount,
+                        SymbolType = request.SymbolType.ToString(),
+                        RoughnessValue = actualRoughness,
+                        LaySymbol = request.LaySymbol.ToString(),
+                        ProductionMethod = actualMethod,
+                        AllAround = actualAllAround
+                    });
+            }
+            catch
+            {
+                if (sfs is not null)
+                {
+                    try { sfs.Delete(); }
+                    catch (Exception delEx) { _logger.LogWarning(delEx, "Could not delete partial SurfaceFinishSymbol after failure."); }
+                }
+                try { anchorLine.Delete(); }
+                catch (Exception delEx) { _logger.LogDebug(delEx, "Could not delete anchor line after SurfaceFinishSymbol failure."); }
                 throw;
             }
         }, ct);

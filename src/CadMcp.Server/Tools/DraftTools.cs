@@ -54,7 +54,7 @@ public sealed class DraftTools(ICadBackend cad)
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 
-    [McpServerTool(Name = "cad_list_draft_annotations"), Description("Summarize the count of drawing views, dimensions, balloons/callouts, and parts lists on the active Draft (.dft) sheet.")]
+    [McpServerTool(Name = "cad_list_draft_annotations"), Description("Summarize the count of drawing views, dimensions, balloons/callouts, parts lists, GD&T feature control frames, datum frames, and surface finish symbols on the active Draft (.dft) sheet.")]
     public async Task<string> ListDraftAnnotationsAsync(CancellationToken ct = default)
     {
         var res = await cad.ListDraftAnnotationsAsync(ct);
@@ -169,6 +169,66 @@ public sealed class DraftTools(ICadBackend cad)
                 ?? throw new ArgumentException("Invalid rowsJson.", nameof(rowsJson));
         var req = new DraftTableRequest(headers, rows, title, originXMm, originYMm, columnWidthMm);
         var res = await cad.AddDraftTableAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_broken_out_section"), Description("Add a broken-out section cut on a 2D drawing view defined by a closed polygon boundary in sheet mm and cut depth in mm.")]
+    public async Task<string> AddBrokenOutSectionAsync(
+        [Description("1-based target drawing view index from cad_list_drawing_views.")] int targetViewIndex,
+        [Description("JSON array of at least 3 {X, Y} boundary points in sheet coordinates (mm) forming a closed loop over the view.")] string boundaryPointsJson,
+        [Description("Broken-out section cut depth into the view in mm (> 0).")] double depthMm,
+        CancellationToken ct = default)
+    {
+        var pts = JsonSerializer.Deserialize<List<Point2D>>(boundaryPointsJson, JsonOpts)
+            ?? throw new ArgumentException("Invalid boundaryPointsJson.", nameof(boundaryPointsJson));
+        var res = await cad.AddBrokenOutSectionAsync(new BrokenOutSectionRequest(targetViewIndex, pts, depthMm), ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_feature_control_frame"), Description("Add a GD&T Feature Control Frame annotation (e.g. flatness, perpendicularity, position) to the active draft sheet.")]
+    public async Task<string> AddFeatureControlFrameAsync(
+        [Description("Primary frame text using Solid Edge GD&T codes or plain text, e.g. '%PL|0.05|A|B'.")] string primaryFrame,
+        [Description("Annotation X position on sheet (mm).")] double originXMm,
+        [Description("Annotation Y position on sheet (mm).")] double originYMm,
+        [Description("Optional secondary composite frame text.")] string? secondaryFrame = null,
+        [Description("Optional leader target X on sheet (mm); provide together with leaderTargetYMm.")] double? leaderTargetXMm = null,
+        [Description("Optional leader target Y on sheet (mm); provide together with leaderTargetXMm.")] double? leaderTargetYMm = null,
+        CancellationToken ct = default)
+    {
+        var res = await cad.AddFeatureControlFrameAsync(
+            new FeatureControlFrameRequest(primaryFrame, originXMm, originYMm, secondaryFrame, leaderTargetXMm, leaderTargetYMm), ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_datum_frame"), Description("Add a GD&T Datum Frame identifier (e.g. 'A', 'B', 'C') to the active draft sheet.")]
+    public async Task<string> AddDatumFrameAsync(
+        [Description("Datum identifier text, e.g. 'A'.")] string datumText,
+        [Description("Annotation X position on sheet (mm).")] double originXMm,
+        [Description("Annotation Y position on sheet (mm).")] double originYMm,
+        [Description("Optional leader target X on sheet (mm); provide together with leaderTargetYMm.")] double? leaderTargetXMm = null,
+        [Description("Optional leader target Y on sheet (mm); provide together with leaderTargetXMm.")] double? leaderTargetYMm = null,
+        CancellationToken ct = default)
+    {
+        var res = await cad.AddDatumFrameAsync(
+            new DatumFrameRequest(datumText, originXMm, originYMm, leaderTargetXMm, leaderTargetYMm), ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_surface_finish_symbol"), Description("Add a surface finish / roughness texture symbol (Basic, Machined, or NoMaterialRemoval) to the active draft sheet.")]
+    public async Task<string> AddSurfaceFinishSymbolAsync(
+        [Description("Roughness specification string, e.g. 'Ra 1.6' or '3.2'.")] string roughnessValue,
+        [Description("Symbol X position on sheet (mm).")] double originXMm,
+        [Description("Symbol Y position on sheet (mm).")] double originYMm,
+        [Description("Symbol type: Machined (default), Basic, or NoMaterialRemoval.")] string symbolType = "Machined",
+        [Description("Optional production method text, e.g. 'Milled' or 'Ground'.")] string? productionMethod = null,
+        [Description("Surface lay symbol: None (default), Perpendicular, Parallel, Crossed, Circular, Radial, Particulate, or Multi.")] string laySymbol = "None",
+        [Description("Whether to display the all-around indicator (default false).")] bool allAround = false,
+        CancellationToken ct = default)
+    {
+        var st = EnumParser.ParseStrict<SurfaceFinishType>(symbolType, nameof(symbolType));
+        var lay = EnumParser.ParseStrict<SurfaceLayType>(laySymbol, nameof(laySymbol));
+        var res = await cad.AddSurfaceFinishSymbolAsync(
+            new SurfaceFinishSymbolRequest(roughnessValue, originXMm, originYMm, st, productionMethod, lay, allAround), ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 }

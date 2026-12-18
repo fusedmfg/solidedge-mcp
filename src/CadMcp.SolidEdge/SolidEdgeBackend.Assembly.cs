@@ -754,6 +754,196 @@ public sealed partial class SolidEdgeBackend
                 new { Grounded = false, RemovedGroundRelations = removed });
         }, ct);
 
+    // === Tier 5: Adjustable Subassemblies, Family of Assemblies & Alternate Position Assemblies ===
+
+    public Task<OperationResult> SetSubassemblyAdjustableAsync(string occurrenceName, bool adjustable, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (string.IsNullOrWhiteSpace(occurrenceName))
+                throw new ArgumentException("Occurrence name cannot be empty.", nameof(occurrenceName));
+
+            dynamic assy = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(assy, "SetSubassemblyAdjustable", SeConstants.IgAssemblyDocument, SeConstants.IgSyncAssemblyDocument);
+            dynamic occ = ReferenceResolver.FindOccurrence(assy, occurrenceName);
+
+            bool isSubassembly = false;
+            try { isSubassembly = (bool)occ.Subassembly; }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not read Occurrence.Subassembly for '{Name}'.", occurrenceName); }
+            if (!isSubassembly)
+                throw new InvalidOperationException($"Occurrence '{occurrenceName}' is not a subassembly; only subassembly occurrences can be made adjustable.");
+
+            dynamic app = _session.GetApplicationOnSta();
+            bool actual = WithActiveWindow<bool>((object)app, _ =>
+            {
+                occ.Adjustable = adjustable;
+                try { app.DoIdle(); }
+                catch (Exception ex) { _logger.LogDebug(ex, "app.DoIdle() threw after setting Adjustable on '{Name}'.", occurrenceName); }
+                bool state = (bool)occ.Adjustable;
+                if (state != adjustable)
+                {
+                    try { assy.UpdateAll(); }
+                    catch (Exception ex) { _logger.LogDebug(ex, "assy.UpdateAll() threw while toggling Adjustable on '{Name}'.", occurrenceName); }
+                    try { app.DoIdle(); }
+                    catch (Exception ex) { _logger.LogDebug(ex, "Second app.DoIdle() threw while toggling Adjustable on '{Name}'.", occurrenceName); }
+                    state = (bool)occ.Adjustable;
+                }
+                return state;
+            });
+            if (actual != adjustable)
+                throw new InvalidOperationException(
+                    $"Solid Edge did not change adjustable state of subassembly '{occurrenceName}' to {adjustable} (remains {actual}; ensure the subassembly has ungrounded/mated degrees of freedom).");
+
+            return new OperationResult(
+                true,
+                $"Set subassembly '{occurrenceName}' adjustable={actual}.",
+                occurrenceName,
+                new { OccurrenceName = occurrenceName, Adjustable = actual });
+        }, ct);
+
+    public Task<AssemblyFamilyResult> CreateAssemblyFamilyAsync(
+        string firstMemberName,
+        string secondMemberName,
+        bool isAlternatePosition = false,
+        CancellationToken ct = default) =>
+        _session.RunOnStaAsync<AssemblyFamilyResult>(() =>
+        {
+            if (string.IsNullOrWhiteSpace(firstMemberName))
+                throw new ArgumentException("First member name cannot be empty.", nameof(firstMemberName));
+            if (string.IsNullOrWhiteSpace(secondMemberName))
+                throw new ArgumentException("Second member name cannot be empty.", nameof(secondMemberName));
+            string first = firstMemberName.Trim();
+            string second = secondMemberName.Trim();
+            if (string.Equals(first, second, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("FirstMemberName and SecondMemberName must be distinct.", nameof(secondMemberName));
+
+            dynamic assy = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(assy, "CreateAssemblyFamily", SeConstants.IgAssemblyDocument, SeConstants.IgSyncAssemblyDocument);
+
+            string docPath = "";
+            try { docPath = ComInterop.SanitizeBstr((string?)assy.FullName); }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not read AssemblyDocument.FullName."); }
+            if (string.IsNullOrWhiteSpace(docPath) || !File.Exists(docPath))
+                throw new InvalidOperationException("Save the assembly (.asm) to disk before converting it into a Family of Assemblies or Alternate Position Assembly.");
+
+            AssemblyFamilyResult existing = ReadAssemblyFamilyState((object)assy, _logger);
+            if (existing.IsFamilyOfAssemblies || existing.IsAlternatePosition)
+                throw new InvalidOperationException("Active assembly is already a Family of Assemblies or Alternate Position Assembly. Use cad_manage_assembly_family_member to manage members.");
+
+            assy.CreateFamilyFile(first, second, isAlternatePosition);
+
+            AssemblyFamilyResult snapshot = ReadAssemblyFamilyState((object)assy, _logger);
+            if (isAlternatePosition && !snapshot.IsAlternatePosition)
+                throw new InvalidOperationException("Solid Edge CreateFamilyFile did not mark the assembly as an Alternate Position Assembly.");
+            if (!isAlternatePosition && !snapshot.IsFamilyOfAssemblies)
+                throw new InvalidOperationException("Solid Edge CreateFamilyFile did not mark the assembly as a Family of Assemblies.");
+            if (snapshot.Members.Count < 2 ||
+                !snapshot.Members.Contains(first, StringComparer.OrdinalIgnoreCase) ||
+                !snapshot.Members.Contains(second, StringComparer.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Expected assembly family members '{first}' and '{second}' after creation, found [{string.Join(", ", snapshot.Members)}].");
+
+            string kind = isAlternatePosition ? "Alternate Position Assembly" : "Family of Assemblies";
+            return snapshot with { Message = $"Created {kind} with initial members '{first}' and '{second}' (active: '{snapshot.ActiveMember}')." };
+        }, ct);
+
+    public Task<AssemblyFamilyResult> ManageAssemblyFamilyMemberAsync(
+        AssemblyFamilyMemberAction action,
+        string? memberName = null,
+        string? newName = null,
+        CancellationToken ct = default) =>
+        _session.RunOnStaAsync<AssemblyFamilyResult>(() =>
+        {
+            if (!Enum.IsDefined(action))
+                throw new ArgumentOutOfRangeException(nameof(action), $"Unsupported AssemblyFamilyMemberAction '{action}'.");
+            if (action != AssemblyFamilyMemberAction.List && string.IsNullOrWhiteSpace(memberName))
+                throw new ArgumentException($"Member name is required for action '{action}'.", nameof(memberName));
+            if (action == AssemblyFamilyMemberAction.Rename && string.IsNullOrWhiteSpace(newName))
+                throw new ArgumentException("New member name is required for action 'Rename'.", nameof(newName));
+            if (action == AssemblyFamilyMemberAction.Rename &&
+                string.Equals(memberName!.Trim(), newName!.Trim(), StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("New member name must differ from the current member name.", nameof(newName));
+
+            dynamic assy = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(assy, "ManageAssemblyFamilyMember", SeConstants.IgAssemblyDocument, SeConstants.IgSyncAssemblyDocument);
+
+            AssemblyFamilyResult before = ReadAssemblyFamilyState((object)assy, _logger);
+            if (!before.IsFamilyOfAssemblies && !before.IsAlternatePosition)
+                throw new InvalidOperationException("Active assembly is not a Family of Assemblies or Alternate Position Assembly. Call cad_create_assembly_family first.");
+
+            dynamic fm = assy.AssemblyFamilyMembers;
+            string trimmed = memberName?.Trim() ?? "";
+            string trimmedNew = newName?.Trim() ?? "";
+            string msg;
+
+            switch (action)
+            {
+                case AssemblyFamilyMemberAction.List:
+                    msg = $"Listed {before.Members.Count} assembly family member(s) (active: '{before.ActiveMember}').";
+                    return before with { Message = msg };
+                case AssemblyFamilyMemberAction.Add:
+                    fm.NewMember(trimmed);
+                    msg = $"Added assembly family member '{trimmed}'.";
+                    break;
+                case AssemblyFamilyMemberAction.Activate:
+                    fm.ActivateMember(trimmed);
+                    msg = $"Activated assembly family member '{trimmed}'.";
+                    break;
+                case AssemblyFamilyMemberAction.Rename:
+                    assy.Save();
+                    fm.RenameMember(trimmed, trimmedNew);
+                    msg = $"Renamed assembly family member '{trimmed}' to '{trimmedNew}'.";
+                    break;
+                case AssemblyFamilyMemberAction.Delete:
+                    fm.DeleteMember(trimmed);
+                    msg = $"Deleted assembly family member '{trimmed}'.";
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(action), $"Unsupported action '{action}'.");
+            }
+
+            AssemblyFamilyResult after = ReadAssemblyFamilyState((object)assy, _logger);
+            if (action == AssemblyFamilyMemberAction.Add && !after.Members.Contains(trimmed, StringComparer.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Solid Edge did not register new assembly family member '{trimmed}'.");
+            if (action == AssemblyFamilyMemberAction.Activate && !string.Equals(after.ActiveMember, trimmed, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Solid Edge did not activate assembly family member '{trimmed}' (active is '{after.ActiveMember}').");
+            if (action == AssemblyFamilyMemberAction.Rename &&
+                (!after.Members.Contains(trimmedNew, StringComparer.OrdinalIgnoreCase) ||
+                 after.Members.Contains(trimmed, StringComparer.OrdinalIgnoreCase)))
+                throw new InvalidOperationException($"Solid Edge did not rename assembly family member '{trimmed}' to '{trimmedNew}' (members: [{string.Join(", ", after.Members)}]).");
+            if (action == AssemblyFamilyMemberAction.Delete && after.Members.Contains(trimmed, StringComparer.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Solid Edge did not delete assembly family member '{trimmed}'.");
+
+            return after with { Message = msg };
+        }, ct);
+
+    private static AssemblyFamilyResult ReadAssemblyFamilyState(object assyObj, ILogger logger)
+    {
+        dynamic assy = assyObj;
+        bool isFamily = false;
+        bool isAltPos = false;
+        try { isFamily = (bool)assy.IsFileFamilyByDocument; }
+        catch (Exception ex) { logger.LogDebug(ex, "Could not read IsFileFamilyByDocument."); }
+        try { isAltPos = (bool)assy.IsFileAlternatePositionByDocument; }
+        catch (Exception ex) { logger.LogDebug(ex, "Could not read IsFileAlternatePositionByDocument."); }
+
+        var members = new List<string>();
+        string active = "";
+        if (isFamily || isAltPos)
+        {
+            dynamic fm = assy.AssemblyFamilyMembers;
+            int count = (int)fm.Count;
+            for (int i = 1; i <= count; i++)
+            {
+                string mName = ComInterop.SanitizeBstr((string?)fm.Item(i).MemberName);
+                if (!string.IsNullOrWhiteSpace(mName))
+                    members.Add(mName);
+            }
+            try { active = ComInterop.SanitizeBstr((string?)fm.ActiveMember); }
+            catch (Exception ex) { logger.LogDebug(ex, "Could not read AssemblyFamilyMembers.ActiveMember."); }
+        }
+
+        return new AssemblyFamilyResult(isFamily, isAltPos, active, members, "");
+    }
+
     private static (object Face, int FaceIndex) ResolveAxialFace(object occObj, string occName, int requestedFaceIndex)
     {
         dynamic occ = occObj;
