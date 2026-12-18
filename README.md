@@ -4,8 +4,8 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4.svg)](https://dotnet.microsoft.com/)
-[![MCP Tools: 173](https://img.shields.io/badge/MCP%20Tools-173-0ea5e9.svg)](#complete-tool-catalog-173-mcp-tools)
-[![Live Solid Edge 2026 Verified](https://img.shields.io/badge/Solid%20Edge%202026-197%2F197%20Tests%20Passing-16a34a.svg)](#live-verified-engineering-benchmark)
+[![MCP Tools: 175](https://img.shields.io/badge/MCP%20Tools-175-0ea5e9.svg)](#complete-tool-catalog-175-mcp-tools)
+[![Live Solid Edge 2026 Verified](https://img.shields.io/badge/Solid%20Edge%202026-208%2F208%20Tests%20Passing-16a34a.svg)](#live-verified-engineering-benchmark)
 
 **SolidEdge-MCP** is an open-source [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that gives AI agents—**Claude, Gemini, Cursor, VS Code Copilot, Windsurf, and OpenAI Codex**—direct, reliable control over **Siemens Solid Edge 2026**.
 
@@ -21,6 +21,18 @@ Instead of generating fragile STL meshes or hallucinated macros, your AI assista
 | :---: | :---: | :---: |
 | ![Name Tag built via SolidEdge-MCP](docs/showcase/beginner-01-nametag.png) | ![Fidget Spinner built via SolidEdge-MCP](docs/showcase/beginner-02-fidget-spinner.png) | ![Garden Bird House built via SolidEdge-MCP](docs/showcase/beginner-03-bird-house.png) |
 | Rounded 4 mm thin-wall shell, 1.5 mm rim rounds, Ø5 mm lanyard hole, raised 3D TrueType text (`cad_extrude_text`), multi-color Part Painter (`cad_set_face_style`), STL export | `C¹`-tangent 3-lobe arc profile extruded symmetrically (`cad_extrude_sketch`), 1 mm perimeter rounds, 608 bearing + 3× screws & hex jam nuts, `EXPLODE` config + 2-sheet PDF drawing with BOM | 11-component wood & sheet-metal assembly: pine + teal-painted panels, white doors, wooden perches, galvanized-steel symmetric gable roof (`cad_add_contour_flange`) + flat-pattern DXF |
+
+*Intermediate Tier — Issue [#32](https://github.com/fusedmfg/solidedge-mcp/issues/32) (7 end-to-end tutorials closing generalized gaps G6–G8: Ellipse/Spline lofts & BlueSurfs, 3D Electrical Wire Harness conductors, and phase-clocked zero-interference meshing gears):*
+
+| #1 Building Block (2×4 Brick) | #2 Row Boat (Lofted Hull) | #3 Front Loader + BOM Draft | #4 Rocket (Sheet Metal + BOM) |
+| :---: | :---: | :---: | :---: |
+| ![Building Block](docs/showcase/intermediate-01-building-block.png) | ![Row Boat](docs/showcase/intermediate-02-row-boat.png) | ![Front Loader](docs/showcase/intermediate-03-front-loader.png) | ![Rocket](docs/showcase/intermediate-04-rocket.png) |
+| 1.5 mm shelled brick, 2×4 patterned studs, 3× hollow underside clutch tubes (`cad_linear_pattern` 1D/2D), STL | Smooth `Ellipse`-lofted & shelled hull (`cad_loft_profiles`), cedar bench thwarts & oars in `.asm` | ROPS cab with window cutout, 4× wheels/rims, twin lift arms, scoop bucket + 2D Draft BOM PDF | Revolved ogive nose, vented fuselage, sheet-metal `.psm` fins + flat DXF, De Laval nozzle + BOM PDF |
+
+| #5 F1 Racecar + Rear Diff Gears | #6 AndyMark KitBot + 2:1 Gearbox | #7 FIRST Robot 3D Wire Harness |
+| :---: | :---: | :---: |
+| ![F1 Racecar](docs/showcase/intermediate-05-f1-racecar.png) | ![KitBot Chassis](docs/showcase/intermediate-06-kitbot-chassis.png) | ![FIRST Robot Wiring](docs/showcase/intermediate-07-robot-wiring.png) |
+| Smooth `Ellipse`-lofted monocoque, sidepods, cockpit cutout, carbon wings, gold-rimmed slicks, phase-clocked zero-interference rear drive gears | Sheet-metal C-channel rails, 4× drive wheels, 18T:36T phase-clocked gearbox (`cad_create_gear` + `cad_add_gear_mate`) with verified 40°:20° zero-interference kinematic sweep | Control board with 12V battery, PDP, roboRIO, 2× motor controllers, and 5 color-coded 3D physical conductors (`cad_add_wire_harness_conductor` + `cad_list_wire_harness`) |
 
 ---
 
@@ -102,10 +114,10 @@ For step-by-step setup with **Claude Desktop, Cursor, VS Code Copilot, Gemini CL
 
 ---
 
-## Complete Tool Catalog (173 MCP Tools)
+## Complete Tool Catalog (175 MCP Tools)
 
 <details>
-<summary><strong>Click to expand all 173 MCP tools across 13 domains</strong></summary>
+<summary><strong>Click to expand all 175 MCP tools across 13 domains</strong></summary>
 
 * **Session & Documents (7):** `cad_connect`, `cad_status`, `cad_new_part`, `cad_open_document`, `cad_save_document`, `cad_close_document`, `cad_list_documents`
 * **3D Parametric Modeling (12):** `cad_extrude_box`, `cad_extrude_cylinder`, `cad_extrude_polygon`, `cad_extrude_slot`, `cad_extrude_spline`, `cad_extrude_sketch`, `cad_extrude_text`, `cad_revolve_profile`, `cad_create_hole`, `cad_fillet_all_edges`, `cad_chamfer_all_edges`, `cad_list_features`
@@ -115,7 +127,7 @@ For step-by-step setup with **Claude Desktop, Cursor, VS Code Copilot, Gemini CL
 * **Topology Query, Selective Finishing & Patterns (7):** `cad_query_faces`, `cad_query_edges`, `cad_fillet_edges`, `cad_chamfer_edges`, `cad_circular_pattern`, `cad_linear_pattern`, `cad_mirror_features`
 * **Advanced Solid Features (6):** `cad_loft_profiles`, `cad_sweep_profile`, `cad_shell_body`, `cad_add_draft`, `cad_add_rib`, `cad_create_datum_plane`
 * **ISO & ANSI Engineering (5):** `cad_calculate_thread`, `cad_list_standard_threads`, `cad_create_thread`, `cad_calculate_gear`, `cad_create_gear`
-* **Assemblies, Complete 3D Mates, Kinematics, Patterns, Explode, Families, Interference & BOM (29):** `cad_new_assembly`, `cad_add_occurrence`, `cad_list_occurrences`, `cad_add_mate`, `cad_add_axial_mate`, `cad_add_axial_offset_mate`, `cad_add_gear_mate`, `cad_add_angular_mate`, `cad_add_tangent_mate`, `cad_add_point_mate`, `cad_add_center_plane_mate`, `cad_add_coordinate_system_mate`, `cad_add_rigid_set`, `cad_list_assembly_relations`, `cad_manage_assembly_relation`, `cad_drag_component`, `cad_kinematic_sweep`, `cad_pattern_occurrence`, `cad_auto_explode_assembly`, `cad_manage_assembly_configuration`, `cad_set_occurrence_grounded`, `cad_set_subassembly_adjustable`, `cad_create_assembly_family`, `cad_manage_assembly_family_member`, `cad_check_interference`, `cad_get_occurrence_transform`, `cad_set_occurrence_transform`, `cad_update_occurrence`, `cad_extract_assembly_bom`
+* **Assemblies, Complete 3D Mates, Kinematics, Wire Harness, Patterns, Explode, Families, Interference & BOM (31):** `cad_new_assembly`, `cad_add_occurrence`, `cad_list_occurrences`, `cad_add_mate`, `cad_add_axial_mate`, `cad_add_axial_offset_mate`, `cad_add_gear_mate`, `cad_add_angular_mate`, `cad_add_tangent_mate`, `cad_add_point_mate`, `cad_add_center_plane_mate`, `cad_add_coordinate_system_mate`, `cad_add_rigid_set`, `cad_list_assembly_relations`, `cad_manage_assembly_relation`, `cad_drag_component`, `cad_kinematic_sweep`, `cad_add_wire_harness_conductor`, `cad_list_wire_harness`, `cad_pattern_occurrence`, `cad_auto_explode_assembly`, `cad_manage_assembly_configuration`, `cad_set_occurrence_grounded`, `cad_set_subassembly_adjustable`, `cad_create_assembly_family`, `cad_manage_assembly_family_member`, `cad_check_interference`, `cad_get_occurrence_transform`, `cad_set_occurrence_transform`, `cad_update_occurrence`, `cad_extract_assembly_bom`
 * **Sheet Metal, Forming & Bend Tables (17):** `cad_new_sheet_metal`, `cad_add_sheet_metal_tab`, `cad_add_sheet_metal_flange`, `cad_export_flat_pattern_dxf`, `cad_get_sheet_metal_bend_table`, `cad_set_sheet_metal_globals`, `cad_add_sheet_metal_hem`, `cad_add_sheet_metal_jog`, `cad_add_contour_flange`, `cad_add_normal_cutout`, `cad_add_sheet_metal_dimple`, `cad_add_sheet_metal_louver`, `cad_unbend_sheet_metal`, `cad_rebend_sheet_metal`, `cad_add_sheet_metal_gusset`, `cad_add_sheet_metal_close_corner`, `cad_add_sheet_metal_etch`
 * **2D Engineering Drawings, Multi-Sheet, Views, Engineering Symbols, GD&T & Tables (24):** `cad_new_draft`, `cad_add_drawing_views`, `cad_export_drawing_pdf`, `cad_list_drawing_views`, `cad_add_drawing_dimension`, `cad_add_drawing_callout`, `cad_add_parts_list`, `cad_list_draft_annotations`, `cad_list_draft_sheets`, `cad_manage_draft_sheet`, `cad_add_detail_view`, `cad_add_section_view`, `cad_add_auxiliary_view`, `cad_add_broken_out_section`, `cad_add_center_mark`, `cad_add_center_line`, `cad_add_feature_control_frame`, `cad_add_datum_frame`, `cad_add_surface_finish_symbol`, `cad_add_weld_symbol`, `cad_add_datum_target`, `cad_add_edge_condition_symbol`, `cad_add_draft_bend_table`, `cad_add_draft_table`
 * **Variables & Expressions (3):** `cad_list_variables`, `cad_set_variable`, `cad_add_variable`
@@ -127,7 +139,7 @@ For step-by-step setup with **Claude Desktop, Cursor, VS Code Copilot, Gemini CL
 
 ## Roadmap
 
-SolidEdge-MCP is in active pre-release development with a public roadmap toward **100% Siemens Solid Edge 2026 COM SDK coverage**. **Tiers 1–6** plus the **Beginner Tutorial Benchmarks (#31)** are live-verified across **173 MCP tools** and **197/197 automated tests**.
+SolidEdge-MCP is in active pre-release development with a public roadmap toward **100% Siemens Solid Edge 2026 COM SDK coverage**. **Tiers 1–6** plus the **Beginner (#31)** and **Intermediate (#32)** Tutorial Benchmarks are live-verified across **175 MCP tools** and **208/208 automated tests**.
 
 See **[docs/SDK-COVERAGE-ROADMAP.md](docs/SDK-COVERAGE-ROADMAP.md)**, the live **[GitHub Project Board](https://github.com/users/fusedmfg/projects/3)**, and our **[GitHub Milestones](https://github.com/fusedmfg/solidedge-mcp/milestones)** / **[Roadmap Issues](https://github.com/fusedmfg/solidedge-mcp/issues?q=label%3Aroadmap)** for the full module-by-module plan across **Tiers 7–12** (Family of Parts, Sheet Metal II & Synchronous → Assembly Features & Weldments → Structural Frames, Piping & Wire Harness → Draft Blocks & Subdivision/Mesh → Headless PDM & Framework/Geometry → Simulation FEA/NASTRAN & Generative Design).
 

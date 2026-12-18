@@ -119,6 +119,14 @@ internal static class SeConstants
     // Profile-based cross-section constant for Loft / Sweep
     public const int IgProfileBasedCrossSection = 48;
 
+    // Geom2dOrientationConstants
+    public const int IgGeom2dOrientClockwise = 0;
+    public const int IgGeom2dOrientCounterClockwise = 1;
+
+    // Assembly 3D Route Paths & Electrical Wire Harness
+    public const int IgSpacePoint = 0;
+    public const int SeKeypointEndConditionNatural = 1;
+
     // FeaturePropertyConstants
     public const int IgLeft = 1;
     public const int IgRight = 2;

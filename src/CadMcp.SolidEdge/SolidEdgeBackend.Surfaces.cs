@@ -485,9 +485,21 @@ public sealed partial class SolidEdgeBackend
                             throw new ArgumentException($"Polygon loft surface section #{i + 1} segment {pi} has zero length.", nameof(request));
                     }
                 }
+                else if (s.ShapeType.Equals("Ellipse", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!s.WidthMm.HasValue || !double.IsFinite(s.WidthMm.Value) || s.WidthMm.Value <= 0 ||
+                        !s.DepthMm.HasValue || !double.IsFinite(s.DepthMm.Value) || s.DepthMm.Value <= 0)
+                        throw new ArgumentOutOfRangeException(nameof(request), $"Ellipse loft surface section #{i + 1} requires finite positive WidthMm and DepthMm.");
+                }
+                else if (s.ShapeType.Equals("Spline", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (s.PolygonPointsMm is null || s.PolygonPointsMm.Count < 4)
+                        throw new ArgumentException($"Spline loft surface section #{i + 1} requires at least 4 points.", nameof(request));
+                    _ = SketchProfileBuilder.PrepareClosedBSplineCoordsM(s.PolygonPointsMm);
+                }
                 else
                 {
-                    throw new ArgumentException($"Unsupported loft surface section ShapeType '{s.ShapeType}'. Expected Circle, Rectangle, or Polygon.", nameof(request));
+                    throw new ArgumentException($"Unsupported loft surface section ShapeType '{s.ShapeType}'. Expected Circle, Rectangle, Polygon, Ellipse, or Spline.", nameof(request));
                 }
             }
 
@@ -510,6 +522,10 @@ public sealed partial class SolidEdgeBackend
                     builder.AddCircle(s.CenterXMm, s.CenterYMm, s.DiameterMm!.Value);
                 else if (s.ShapeType.Equals("Rectangle", StringComparison.OrdinalIgnoreCase))
                     builder.AddRectangle(s.CenterXMm, s.CenterYMm, s.WidthMm!.Value, s.DepthMm!.Value);
+                else if (s.ShapeType.Equals("Ellipse", StringComparison.OrdinalIgnoreCase))
+                    builder.AddEllipse(s.CenterXMm, s.CenterYMm, s.WidthMm!.Value, s.DepthMm!.Value);
+                else if (s.ShapeType.Equals("Spline", StringComparison.OrdinalIgnoreCase))
+                    builder.AddClosedBSpline(s.PolygonPointsMm!);
                 else
                     builder.AddClosedPolygon(s.PolygonPointsMm!);
 
@@ -1039,9 +1055,21 @@ public sealed partial class SolidEdgeBackend
                             throw new ArgumentException($"Polygon BlueSurf section #{i + 1} segment {pi} has zero length.", nameof(request));
                     }
                 }
+                else if (s.ShapeType.Equals("Ellipse", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!s.WidthMm.HasValue || !double.IsFinite(s.WidthMm.Value) || s.WidthMm.Value <= 0 ||
+                        !s.DepthMm.HasValue || !double.IsFinite(s.DepthMm.Value) || s.DepthMm.Value <= 0)
+                        throw new ArgumentOutOfRangeException(nameof(request), $"Ellipse BlueSurf section #{i + 1} requires finite positive WidthMm and DepthMm.");
+                }
+                else if (s.ShapeType.Equals("Spline", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (s.PolygonPointsMm is null || s.PolygonPointsMm.Count < 4)
+                        throw new ArgumentException($"Spline BlueSurf section #{i + 1} requires at least 4 points.", nameof(request));
+                    _ = SketchProfileBuilder.PrepareClosedBSplineCoordsM(s.PolygonPointsMm);
+                }
                 else
                 {
-                    throw new ArgumentException($"Unsupported BlueSurf section ShapeType '{s.ShapeType}'. Expected Circle, Rectangle, or Polygon.", nameof(request));
+                    throw new ArgumentException($"Unsupported BlueSurf section ShapeType '{s.ShapeType}'. Expected Circle, Rectangle, Polygon, Ellipse, or Spline.", nameof(request));
                 }
             }
 
@@ -1084,6 +1112,24 @@ public sealed partial class SolidEdgeBackend
                             new Point2D(s.CenterXMm - hw, s.CenterYMm + hd)
                         };
                         DrawClosedPolygonOnProfile(profile, pts);
+                    }
+                    else if (s.ShapeType.Equals("Ellipse", StringComparison.OrdinalIgnoreCase))
+                    {
+                        double rxM = SeConstants.MmToM(s.WidthMm!.Value / 2.0);
+                        double ryM = SeConstants.MmToM(s.DepthMm!.Value / 2.0);
+                        double cxM = SeConstants.MmToM(s.CenterXMm);
+                        double cyM = SeConstants.MmToM(s.CenterYMm);
+                        double majorX = rxM >= ryM ? cxM + rxM : cxM;
+                        double majorY = rxM >= ryM ? cyM : cyM + ryM;
+                        double ratio = rxM >= ryM ? ryM / rxM : rxM / ryM;
+                        profile.Ellipses2d.AddByCenter(cxM, cyM, majorX, majorY, ratio, SeConstants.IgGeom2dOrientCounterClockwise);
+                    }
+                    else if (s.ShapeType.Equals("Spline", StringComparison.OrdinalIgnoreCase))
+                    {
+                        double[] coords = SketchProfileBuilder.PrepareClosedBSplineCoordsM(s.PolygonPointsMm!);
+                        int ptCount = coords.Length / 2;
+                        Array coordArr = coords;
+                        profile.BSplineCurves2d.AddByPoints(3, ptCount, ref coordArr);
                     }
                     else
                     {

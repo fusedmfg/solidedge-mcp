@@ -68,6 +68,38 @@ internal sealed class SketchProfileBuilder
         return this;
     }
 
+    public SketchProfileBuilder AddEllipse(double centerXMm, double centerYMm, double widthMm, double depthMm)
+    {
+        if (!double.IsFinite(centerXMm) || !double.IsFinite(centerYMm))
+            throw new ArgumentOutOfRangeException(nameof(centerXMm), "Ellipse center coordinates must be finite.");
+        if (!double.IsFinite(widthMm) || widthMm <= 0 || !double.IsFinite(depthMm) || depthMm <= 0)
+            throw new ArgumentOutOfRangeException(nameof(widthMm), "Ellipse width and depth must be finite positive numbers.");
+
+        double rxM = SeConstants.MmToM(widthMm / 2.0);
+        double ryM = SeConstants.MmToM(depthMm / 2.0);
+        double cxM = SeConstants.MmToM(centerXMm);
+        double cyM = SeConstants.MmToM(centerYMm);
+
+        double majorX, majorY, ratio;
+        if (rxM >= ryM)
+        {
+            majorX = cxM + rxM;
+            majorY = cyM;
+            ratio = ryM / rxM;
+        }
+        else
+        {
+            majorX = cxM;
+            majorY = cyM + ryM;
+            ratio = rxM / ryM;
+        }
+
+        _profile.Ellipses2d.AddByCenter(cxM, cyM, majorX, majorY, ratio, SeConstants.IgGeom2dOrientCounterClockwise);
+        _originM = [majorX, majorY];
+        _segmentCount++;
+        return this;
+    }
+
     public SketchProfileBuilder AddRectangle(double centerXMm, double centerYMm, double widthMm, double depthMm)
     {
         double hw = widthMm / 2.0;
@@ -158,15 +190,42 @@ internal sealed class SketchProfileBuilder
 
     public SketchProfileBuilder AddClosedBSpline(IReadOnlyList<Point2D> fitPointsMm, int order = 3)
     {
-        if (fitPointsMm.Count < 4)
-            throw new ArgumentException("Closed B-spline requires at least 4 fit points.");
+        double[] coords = PrepareClosedBSplineCoordsM(fitPointsMm);
+        int pointCount = coords.Length / 2;
+        Array coordArr = coords;
+        _profile.BSplineCurves2d.AddByPoints(Math.Clamp(order, 3, 6), pointCount, ref coordArr);
+        _originM = [coords[0], coords[1]];
+        _segmentCount++;
+        return this;
+    }
 
-        // Strip trailing duplicate closing point (if present), normalize ring to CCW so ProfileSide=igLeft is interior, then close
-        var ring = new List<Point2D>(fitPointsMm);
+    internal static double[] PrepareClosedBSplineCoordsM(IReadOnlyList<Point2D> fitPointsMm)
+    {
+        ArgumentNullException.ThrowIfNull(fitPointsMm);
+        if (fitPointsMm.Count < 4)
+            throw new ArgumentException("Closed B-spline requires at least 4 fit points.", nameof(fitPointsMm));
+
+        var ring = new List<Point2D>(fitPointsMm.Count);
+        for (int i = 0; i < fitPointsMm.Count; i++)
+        {
+            var pt = fitPointsMm[i] ?? throw new ArgumentException($"Closed B-spline point at index {i} cannot be null.", nameof(fitPointsMm));
+            if (!double.IsFinite(pt.X) || !double.IsFinite(pt.Y))
+                throw new ArgumentOutOfRangeException(nameof(fitPointsMm), $"Closed B-spline point at index {i} contains non-finite coordinates.");
+            ring.Add(pt);
+        }
+
         if (ring.Count > 1 && double.Hypot(ring[^1].X - ring[0].X, ring[^1].Y - ring[0].Y) <= 1e-4)
             ring.RemoveAt(ring.Count - 1);
         if (ring.Count < 3)
-            throw new ArgumentException("Closed B-spline requires at least 3 distinct fit points.");
+            throw new ArgumentException("Closed B-spline requires at least 3 distinct fit points.", nameof(fitPointsMm));
+
+        for (int i = 0; i < ring.Count; i++)
+        {
+            var a = ring[i];
+            var b = ring[(i + 1) % ring.Count];
+            if (double.Hypot(b.X - a.X, b.Y - a.Y) < 1e-4)
+                throw new ArgumentException($"Closed B-spline consecutive points at index {i} are coincident.", nameof(fitPointsMm));
+        }
 
         var closed = new List<Point2D>(NormalizeToCcw(ring));
         closed.Add(closed[0]);
@@ -177,12 +236,7 @@ internal sealed class SketchProfileBuilder
             coords[i * 2] = SeConstants.MmToM(closed[i].X);
             coords[i * 2 + 1] = SeConstants.MmToM(closed[i].Y);
         }
-
-        Array coordArr = coords;
-        _profile.BSplineCurves2d.AddByPoints(Math.Clamp(order, 3, 6), closed.Count, ref coordArr);
-        _originM = [coords[0], coords[1]];
-        _segmentCount++;
-        return this;
+        return coords;
     }
 
     private static IReadOnlyList<Point2D> NormalizeToCcw(IReadOnlyList<Point2D> pts)
@@ -263,8 +317,21 @@ internal sealed class SketchProfileBuilder
 
     public SketchProfileBuilder AddRectangularPattern(int countX, int countY, double spacingXMm, double spacingYMm)
     {
-        double spX = SeConstants.MmToM(spacingXMm);
-        double spY = SeConstants.MmToM(spacingYMm);
+        if (countX < 1 || countY < 1)
+            throw new ArgumentOutOfRangeException(nameof(countX), "Rectangular pattern counts must be >= 1.");
+        if (countX == 1 && countY == 1)
+            throw new ArgumentException("Rectangular pattern requires countX > 1 or countY > 1.");
+        if (!double.IsFinite(spacingXMm) || !double.IsFinite(spacingYMm))
+            throw new ArgumentOutOfRangeException(nameof(spacingXMm), "Rectangular pattern spacings must be finite.");
+        if (countX > 1 && Math.Abs(spacingXMm) < 1e-6)
+            throw new ArgumentOutOfRangeException(nameof(spacingXMm), "SpacingXMm must be non-zero when countX > 1.");
+        if (countY > 1 && Math.Abs(spacingYMm) < 1e-6)
+            throw new ArgumentOutOfRangeException(nameof(spacingYMm), "SpacingYMm must be non-zero when countY > 1.");
+
+        double effXMm = countX == 1 && Math.Abs(spacingXMm) < 1e-6 ? Math.Max(Math.Abs(spacingYMm), 1.0) : spacingXMm;
+        double effYMm = countY == 1 && Math.Abs(spacingYMm) < 1e-6 ? Math.Max(Math.Abs(spacingXMm), 1.0) : spacingYMm;
+        double spX = SeConstants.MmToM(effXMm);
+        double spY = SeConstants.MmToM(effYMm);
         double w = spX * Math.Max(1, countX - 1);
         double h = spY * Math.Max(1, countY - 1);
         _profile.RectangularPatterns2d.Add(0.0, 0.0, w, h, 0.0, SeConstants.SePatternFixedOffset, countX, countY, spX, spY);

@@ -245,9 +245,13 @@ public interface ICadBackend : IAsyncDisposable
     Task<OperationResult> AddPmiSurfaceFinishAsync(PmiSurfaceFinishRequest request, CancellationToken ct = default);
     Task<OperationResult> AddPmiWeldSymbolAsync(PmiWeldSymbolRequest request, CancellationToken ct = default);
 
-    // Tutorial-Driven Generalized Capabilities (#31: G1–G3)
+    // Tutorial-Driven Generalized Capabilities (#31: G1–G3, #32: G6–G8)
     Task<OperationResult> ExtrudeTextAsync(ExtrudeTextRequest request, CancellationToken ct = default);
     Task<OperationResult> ExtrudeSketchAsync(ExtrudeSketchRequest request, CancellationToken ct = default);
     Task<IReadOnlyList<FaceStyleInfo>> ListFaceStylesAsync(CancellationToken ct = default);
     Task<OperationResult> SetFaceStyleAsync(FaceStyleRequest request, CancellationToken ct = default);
+
+    // Electrical Wire Harness & 3D Route Paths (#32 / Tier 9 #12)
+    Task<OperationResult> AddWireHarnessConductorAsync(WireHarnessConductorRequest request, CancellationToken ct = default);
+    Task<WireHarnessSummary> ListWireHarnessAsync(CancellationToken ct = default);
 }

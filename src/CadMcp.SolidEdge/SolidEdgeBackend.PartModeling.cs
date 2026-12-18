@@ -458,8 +458,47 @@ public sealed partial class SolidEdgeBackend
     public Task<OperationResult> LoftProfilesAsync(LoftRequest request, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
-            if (request.Sections.Count < 2)
-                throw new ArgumentException("Loft requires at least 2 cross-sections.");
+            ArgumentNullException.ThrowIfNull(request);
+            if (request.Sections is null || request.Sections.Count < 2)
+                throw new ArgumentException("Loft requires at least 2 cross-sections.", nameof(request));
+
+            // Pre-validate all sections before mutating document state
+            for (int i = 0; i < request.Sections.Count; i++)
+            {
+                var s = request.Sections[i] ?? throw new ArgumentException($"Loft section #{i + 1} cannot be null.", nameof(request));
+                if (string.IsNullOrWhiteSpace(s.ShapeType))
+                    throw new ArgumentException($"Loft section #{i + 1} requires a non-empty ShapeType.", nameof(request));
+                if (!double.IsFinite(s.PlaneOffsetMm) || !double.IsFinite(s.CenterXMm) || !double.IsFinite(s.CenterYMm))
+                    throw new ArgumentOutOfRangeException(nameof(request), $"Loft section #{i + 1} has non-finite offset or center coordinates.");
+
+                if (s.ShapeType.Equals("Circle", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!s.DiameterMm.HasValue || !double.IsFinite(s.DiameterMm.Value) || s.DiameterMm.Value <= 0)
+                        throw new ArgumentOutOfRangeException(nameof(request), $"Circle loft section #{i + 1} requires a finite positive DiameterMm.");
+                }
+                else if (s.ShapeType.Equals("Rectangle", StringComparison.OrdinalIgnoreCase) ||
+                         s.ShapeType.Equals("Ellipse", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!s.WidthMm.HasValue || !double.IsFinite(s.WidthMm.Value) || s.WidthMm.Value <= 0 ||
+                        !s.DepthMm.HasValue || !double.IsFinite(s.DepthMm.Value) || s.DepthMm.Value <= 0)
+                        throw new ArgumentOutOfRangeException(nameof(request), $"{s.ShapeType} loft section #{i + 1} requires finite positive WidthMm and DepthMm.");
+                }
+                else if (s.ShapeType.Equals("Spline", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (s.PolygonPointsMm is null || s.PolygonPointsMm.Count < 4)
+                        throw new ArgumentException($"Spline loft section #{i + 1} requires at least 4 PolygonPointsMm fit points.", nameof(request));
+                    _ = SketchProfileBuilder.PrepareClosedBSplineCoordsM(s.PolygonPointsMm);
+                }
+                else if (s.ShapeType.Equals("Polygon", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (s.PolygonPointsMm is null || s.PolygonPointsMm.Count < 3)
+                        throw new ArgumentException($"Polygon loft section #{i + 1} requires at least 3 PolygonPointsMm points.", nameof(request));
+                }
+                else
+                {
+                    throw new ArgumentException($"Unsupported loft section ShapeType '{s.ShapeType}'. Expected Circle, Rectangle, Polygon, Ellipse, or Spline.", nameof(request));
+                }
+            }
 
             dynamic doc = GetActiveDoc();
             ReferenceResolver.RequireDocumentType(doc, "LoftProfiles", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
@@ -477,15 +516,15 @@ public sealed partial class SolidEdgeBackend
                 var builder = SketchProfileBuilder.Begin(doc, rp, _logger);
 
                 if (s.ShapeType.Equals("Circle", StringComparison.OrdinalIgnoreCase))
-                    builder.AddCircle(s.CenterXMm, s.CenterYMm, s.DiameterMm ?? throw new ArgumentException("Circle loft section requires DiameterMm."));
+                    builder.AddCircle(s.CenterXMm, s.CenterYMm, s.DiameterMm!.Value);
                 else if (s.ShapeType.Equals("Rectangle", StringComparison.OrdinalIgnoreCase))
-                    builder.AddRectangle(s.CenterXMm, s.CenterYMm,
-                        s.WidthMm ?? throw new ArgumentException("Rectangle loft section requires WidthMm."),
-                        s.DepthMm ?? throw new ArgumentException("Rectangle loft section requires DepthMm."));
-                else if (s.PolygonPointsMm is { Count: >= 3 })
-                    builder.AddClosedPolygon(s.PolygonPointsMm);
+                    builder.AddRectangle(s.CenterXMm, s.CenterYMm, s.WidthMm!.Value, s.DepthMm!.Value);
+                else if (s.ShapeType.Equals("Ellipse", StringComparison.OrdinalIgnoreCase))
+                    builder.AddEllipse(s.CenterXMm, s.CenterYMm, s.WidthMm!.Value, s.DepthMm!.Value);
+                else if (s.ShapeType.Equals("Spline", StringComparison.OrdinalIgnoreCase))
+                    builder.AddClosedBSpline(s.PolygonPointsMm!);
                 else
-                    throw new ArgumentException($"Unsupported loft section ShapeType '{s.ShapeType}'.");
+                    builder.AddClosedPolygon(s.PolygonPointsMm!);
 
                 var built = builder.CompleteClosed($"LoftSection_{i + 1}");
                 built.Hide();

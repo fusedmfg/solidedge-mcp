@@ -103,7 +103,7 @@ public sealed class SurfaceTools(ICadBackend cad)
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 
-    [McpServerTool(Name = "cad_create_lofted_surface"), Description("Create a construction lofted surface smoothly interpolating 2 or more closed cross-sections (Circle, Rectangle, or Polygon) on parallel offset planes.")]
+    [McpServerTool(Name = "cad_create_lofted_surface"), Description("Create a construction lofted surface smoothly interpolating 2 or more closed cross-sections (Circle, Rectangle, Polygon, Ellipse, or Spline) on parallel offset planes.")]
     public async Task<string> CreateLoftedSurfaceAsync(
         [Description("JSON array of LoftSection objects: [{\"PlaneOffsetMm\":0,\"ShapeType\":\"Circle\",\"DiameterMm\":50},{\"PlaneOffsetMm\":50,\"ShapeType\":\"Circle\",\"DiameterMm\":30}].")] string sectionsJson,
         [Description("Base reference plane: TopXY (default), FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string basePlane = "TopXY",
@@ -187,9 +187,9 @@ public sealed class SurfaceTools(ICadBackend cad)
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 
-    [McpServerTool(Name = "cad_create_blue_surf"), Description("Create a smooth multi-section BlueSurf construction surface through 2 or more cross-section profiles (Circle, Rectangle, or Polygon) on parallel planes.")]
+    [McpServerTool(Name = "cad_create_blue_surf"), Description("Create a smooth multi-section BlueSurf construction surface through 2 or more cross-section profiles (Circle, Rectangle, Polygon, Ellipse, or Spline) on parallel planes.")]
     public async Task<string> CreateBlueSurfAsync(
-        [Description("JSON array of LoftSection objects (ShapeType: Circle|Rectangle|Polygon, PlaneOffsetMm, CenterXMm, CenterYMm, DiameterMm/WidthMm/DepthMm/PolygonPointsMm).")] string sectionsJson,
+        [Description("JSON array of LoftSection objects (ShapeType: Circle|Rectangle|Polygon|Ellipse|Spline, PlaneOffsetMm, CenterXMm, CenterYMm, DiameterMm/WidthMm/DepthMm/PolygonPointsMm).")] string sectionsJson,
         [Description("Base reference plane: TopXY (default), FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string basePlane = "TopXY",
         [Description("Cap open ends (default false).")] bool wantEndCaps = false,
         [Description("Create a closed periodic surface (requires >= 3 sections, default false).")] bool periodic = false,

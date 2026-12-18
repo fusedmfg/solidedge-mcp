@@ -101,6 +101,7 @@ public sealed class EngineeringTools(ICadBackend cad)
         [Description("Cut a standard DIN 6885 keyway in the bore.")] bool includeKeyway = false,
         [Description("Sketch plane: TopXY, FrontXZ, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string plane = "TopXY",
         [Description("Plane offset from origin (mm).")] double planeOffsetMm = 0.0,
+        [Description("Optional angular tooth phase offset in degrees (e.g. 180.0 / teeth for half-tooth meshing alignment).")] double rotationOffsetDeg = 0.0,
         CancellationToken ct = default)
     {
         var req = new GearFeatureRequest(
@@ -108,7 +109,8 @@ public sealed class EngineeringTools(ICadBackend cad)
             pressureAngleDeg, helixAngleDeg, leftHandHelix,
             profileShift, backlashMm, boreDiameterMm, includeKeyway,
             PlaneReference.Parse(plane),
-            planeOffsetMm);
+            planeOffsetMm,
+            rotationOffsetDeg);
         var res = await cad.CreateGearFeatureAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }

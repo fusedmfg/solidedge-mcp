@@ -400,4 +400,29 @@ public sealed class AssemblyTools(ICadBackend cad)
         var res = await cad.KinematicSweepAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
+
+    [McpServerTool(Name = "cad_add_wire_harness_conductor"), Description("Route a 3D electrical wire harness conductor (AssemblyDocument.Paths + Harnesses.Wires + CreatePhysicalConductor) through 3D waypoints in a saved Solid Edge assembly.")]
+    public async Task<string> AddWireHarnessConductorAsync(
+        [Description("JSON array of 3D waypoints in mm: [{\"x\":0,\"y\":0,\"z\":0}, {\"x\":50,\"y\":0,\"z\":20}, ...]. At least 2 points.")] string waypointsJson,
+        [Description("Wire outer diameter in mm (default 3.0).")] double outerDiameterMm = 3.0,
+        [Description("Conductor description / gauge (e.g. '18AWG_Red', '12AWG_Power').")] string description = "18AWG",
+        [Description("Optional RGB red component (0.0..1.0).")] double? red = null,
+        [Description("Optional RGB green component (0.0..1.0).")] double? green = null,
+        [Description("Optional RGB blue component (0.0..1.0).")] double? blue = null,
+        [Description("Generate 3D solid physical conductor geometry along the path (default true).")] bool createPhysicalConductor = true,
+        CancellationToken ct = default)
+    {
+        var waypoints = JsonSerializer.Deserialize<List<Point3D>>(waypointsJson, JsonOpts)
+            ?? throw new ArgumentException("Invalid waypointsJson.", nameof(waypointsJson));
+        var req = new WireHarnessConductorRequest(waypoints, outerDiameterMm, description, red, green, blue, createPhysicalConductor);
+        var res = await cad.AddWireHarnessConductorAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_list_wire_harness"), Description("List all 3D route paths and electrical wire harness conductors (wires, cables, bundles) with lengths, diameters, and colors in the active assembly.")]
+    public async Task<string> ListWireHarnessAsync(CancellationToken ct = default)
+    {
+        var res = await cad.ListWireHarnessAsync(ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
 }

@@ -149,7 +149,7 @@ public sealed class AdvancedModelingTools(ICadBackend cad)
 
     // === P1: LOFT, SWEEP, SHELL, DRAFT, RIB, DATUM PLANES ===
 
-    [McpServerTool(Name = "cad_loft_profiles"), Description("Loft smoothly through 2 or more cross-sections (Circle, Rectangle, or Polygon) on parallel offset planes (e.g. round-to-square transition duct).")]
+    [McpServerTool(Name = "cad_loft_profiles"), Description("Loft smoothly through 2 or more cross-sections (Circle, Rectangle, Polygon, Ellipse, or Spline) on parallel offset planes (e.g. round-to-square duct, boat hull, aerodynamic fuselage).")]
     public async Task<string> LoftProfilesAsync(
         [Description("JSON array of LoftSection objects: [{\"planeOffsetMm\":0,\"shapeType\":\"Rectangle\",\"widthMm\":60,\"depthMm\":60},{\"planeOffsetMm\":80,\"shapeType\":\"Circle\",\"diameterMm\":40}].")] string sectionsJson,
         [Description("Base reference plane: TopXY, FrontXZ, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string basePlane = "TopXY",

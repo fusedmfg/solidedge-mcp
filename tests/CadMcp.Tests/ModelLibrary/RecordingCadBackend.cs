@@ -174,7 +174,7 @@ public sealed class RecordingCadBackend : ICadBackend
         var profile = GearGenerator.GenerateInvoluteProfileMm(spec);
         if (profile.Count < spec.Teeth * 10) throw new InvalidOperationException("Insufficient involute points.");
         var feat = AddFeature($"Gear_Z{spec.Teeth}_M{spec.NormalModuleMm}");
-        _callLog.Add($"CreateGear({spec.Standard},Z={spec.Teeth},m={spec.NormalModuleMm},helix={spec.HelixAngleDeg},bore={spec.BoreDiameterMm})");
+        _callLog.Add($"CreateGear({spec.Standard},Z={spec.Teeth},m={spec.NormalModuleMm},helix={spec.HelixAngleDeg},bore={spec.BoreDiameterMm},rot={request.RotationOffsetDeg})");
         return Task.FromResult(new OperationResult(true, feat.Name, feat.Name, spec));
     }
 
@@ -1141,6 +1141,20 @@ public sealed class RecordingCadBackend : ICadBackend
     {
         EnsureActiveDoc();
         return Task.FromResult(new OperationResult(true, $"Applied style '{request.StyleName}' to {request.Target}.", request.FeatureName));
+    }
+
+    public Task<OperationResult> AddWireHarnessConductorAsync(WireHarnessConductorRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var f = AddFeature("WireConductor");
+        _callLog.Add($"AddWireHarnessConductor({request.Description},{request.WaypointsMm.Count}pts)");
+        return Task.FromResult(new OperationResult(true, $"Routed {request.Description} ({request.WaypointsMm.Count} waypoints).", f.Name));
+    }
+
+    public Task<WireHarnessSummary> ListWireHarnessAsync(CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        return Task.FromResult(new WireHarnessSummary(1, 1, [new(1, "Wire 1", "Wire", "18AWG", 120.0, 120.0, 3.0, 255)]));
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;

@@ -319,7 +319,7 @@ public sealed record MirrorFeaturesRequest(
 
 public sealed record LoftSection(
     double PlaneOffsetMm,
-    string ShapeType, // "Circle", "Rectangle", or "Polygon"
+    string ShapeType, // "Circle", "Rectangle", "Polygon", "Ellipse", or "Spline"
     double? DiameterMm = null,
     double? WidthMm = null,
     double? DepthMm = null,
@@ -373,7 +373,8 @@ public sealed record GearFeatureRequest(
     double? BoreDiameterMm = null,
     bool IncludeKeyway = false,
     PlaneReference Plane = default,
-    double PlaneOffsetMm = 0.0);
+    double PlaneOffsetMm = 0.0,
+    double RotationOffsetDeg = 0.0);
 
 public sealed record AssemblyOccurrenceInfo(
     int Index,
@@ -1350,3 +1351,29 @@ public sealed record FaceStyleRequest(
     double? Red = null,
     double? Green = null,
     double? Blue = null);
+
+// === Intermediate Tutorial / Tier 9 (#12): Electrical Wire Harness & 3D Route Paths ===
+
+public sealed record WireHarnessConductorRequest(
+    IReadOnlyList<Point3D> WaypointsMm,
+    double OuterDiameterMm = 3.0,
+    string Description = "18AWG",
+    double? Red = null,
+    double? Green = null,
+    double? Blue = null,
+    bool CreatePhysicalConductor = true);
+
+public sealed record WireHarnessConductorInfo(
+    int Index,
+    string Name,
+    string Kind,
+    string Description,
+    double TrueLengthMm,
+    double CutLengthMm,
+    double OuterDiameterMm,
+    int ColorRef);
+
+public sealed record WireHarnessSummary(
+    int PathCount,
+    int HarnessCount,
+    IReadOnlyList<WireHarnessConductorInfo> Conductors);

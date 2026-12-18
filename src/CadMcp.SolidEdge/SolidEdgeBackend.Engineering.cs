@@ -99,11 +99,24 @@ public sealed partial class SolidEdgeBackend
     public Task<OperationResult> CreateGearFeatureAsync(GearFeatureRequest request, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
+            ArgumentNullException.ThrowIfNull(request);
+            if (!double.IsFinite(request.RotationOffsetDeg))
+                throw new ArgumentOutOfRangeException(nameof(request), "RotationOffsetDeg must be finite.");
+
             var spec = GearGenerator.Calculate(request);
             if (spec.HelixAngleDeg >= 1e-4 && (request.Plane.Kind != PlaneReferenceKind.Standard || request.Plane.Standard == StandardPlane.RightYZ))
                 throw new NotSupportedException($"Helical gears currently support TopXY and FrontXZ standard planes (got '{request.Plane}').");
 
             var perimeter = GearGenerator.GenerateInvoluteProfileMm(spec, pointsPerFlank: 7);
+            if (Math.Abs(request.RotationOffsetDeg) > 1e-9)
+            {
+                double rad = request.RotationOffsetDeg * Math.PI / 180.0;
+                double cos = Math.Cos(rad);
+                double sin = Math.Sin(rad);
+                perimeter = perimeter
+                    .Select(p => new Point2D(p.X * cos - p.Y * sin, p.X * sin + p.Y * cos))
+                    .ToList();
+            }
 
             dynamic doc = GetActiveDoc();
             ReferenceResolver.RequireDocumentType(doc, "CreateGearFeature", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
