@@ -603,3 +603,126 @@ public sealed record ContourFlangeRequest(
     PlaneReference Plane = default,
     bool FlipThicknessSide = false,
     bool FlipProjectionSide = false);
+
+// === Tier 3: Assembly Axial/Pattern/Explode/Config, Advanced Surfaces, Sheet Metal Forming, Multi-Sheet & Detail/Section Draft ===
+
+public sealed record AxialMateRequest(
+    string Occurrence1Name,
+    string Occurrence2Name,
+    int Face1Index = 0,
+    int Face2Index = 0,
+    bool FlipAlignment = false,
+    bool UngroundSecond = true);
+
+public enum OccurrencePatternMode
+{
+    Linear,
+    Circular
+}
+
+public sealed record OccurrencePatternRequest(
+    string SourceOccurrenceName,
+    OccurrencePatternMode Mode = OccurrencePatternMode.Linear,
+    int CountX = 2,
+    double SpacingXMm = 50.0,
+    int CountY = 1,
+    double SpacingYMm = 50.0,
+    int CircularCount = 4,
+    double CenterXMm = 0.0,
+    double CenterYMm = 0.0,
+    double RadiusMm = 50.0,
+    double StartAngleDeg = 0.0,
+    double TotalAngleDeg = 360.0,
+    bool RotateWithPattern = true);
+
+public enum AssemblyConfigAction
+{
+    List,
+    Add,
+    Apply
+}
+
+public sealed record AssemblyConfigurationResult(
+    string ActiveConfiguration,
+    IReadOnlyList<string> Configurations,
+    string Message);
+
+public sealed record ConstructionSurfaceInfo(
+    string Collection,
+    int Index,
+    string Name,
+    int FaceCount);
+
+public sealed record SheetMetalNormalCutoutRequest(
+    string ShapeType, // "Circle", "Rectangle", or "Polygon"
+    double CenterXMm = 0,
+    double CenterYMm = 0,
+    double? DiameterMm = null,
+    double? WidthMm = null,
+    double? DepthMm = null,
+    IReadOnlyList<Point2D>? PolygonPointsMm = null,
+    double? CutDepthMm = null, // null = ThroughAll
+    PlaneReference Plane = default,
+    double PlaneOffsetMm = 0,
+    bool FlipSide = false);
+
+public sealed record SheetMetalDimpleRequest(
+    string ShapeType, // "Circle", "Rectangle", or "Polygon"
+    double DepthMm,
+    double CenterXMm = 0,
+    double CenterYMm = 0,
+    double? DiameterMm = null,
+    double? WidthMm = null,
+    double? ProfileDepthMm = null,
+    IReadOnlyList<Point2D>? PolygonPointsMm = null,
+    double? PunchRadiusMm = null,
+    double? DieRadiusMm = null,
+    double TaperAngleDeg = 0.0,
+    PlaneReference Plane = default,
+    double PlaneOffsetMm = 0,
+    bool FlipDepthSide = false);
+
+public sealed record SheetMetalLouverRequest(
+    Point2D LineStartMm,
+    Point2D LineEndMm,
+    double DepthMm,
+    double HeightMm,
+    bool FormedEnd = true,
+    double? DieRadiusMm = null,
+    PlaneReference Plane = default,
+    double PlaneOffsetMm = 0,
+    bool FlipDepthDirection = false,
+    bool FlipHeightDirection = false);
+
+public sealed record DraftSheetInfo(
+    int Index,
+    string Name,
+    bool IsActive,
+    int DrawingViewCount);
+
+public enum DraftSheetAction
+{
+    Add,
+    Activate,
+    Rename,
+    Delete
+}
+
+public sealed record DetailViewRequest(
+    int SourceViewIndex,
+    double CenterXMm,
+    double CenterYMm,
+    double RadiusMm,
+    double Scale,
+    double TargetXMm,
+    double TargetYMm,
+    bool Independent = false);
+
+public sealed record SectionViewRequest(
+    int SourceViewIndex,
+    double LineStartXMm,
+    double LineStartYMm,
+    double LineEndXMm,
+    double LineEndYMm,
+    double TargetXMm,
+    double TargetYMm);

@@ -113,6 +113,8 @@ public sealed partial class SolidEdgeBackend
         CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
+            if (faceIndex < 1)
+                throw new ArgumentOutOfRangeException(nameof(faceIndex), "Face index must be a 1-based positive integer.");
             if (!double.IsFinite(offsetMm) || offsetMm < 0)
                 throw new ArgumentOutOfRangeException(nameof(offsetMm), "Offset surface distance must be a finite non-negative number.");
 
@@ -146,9 +148,12 @@ public sealed partial class SolidEdgeBackend
         double thicknessMm,
         ExtrudeDirection direction = ExtrudeDirection.Positive,
         bool fromOffsetSurfaces = false,
+        string? surfaceCollection = null,
         CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
+            if (surfaceIndex < 1)
+                throw new ArgumentOutOfRangeException(nameof(surfaceIndex), "Surface index must be a 1-based positive integer.");
             if (!double.IsFinite(thicknessMm) || thicknessMm <= 0)
                 throw new ArgumentOutOfRangeException(nameof(thicknessMm), "Thicken thickness must be a finite positive number.");
 
@@ -160,13 +165,39 @@ public sealed partial class SolidEdgeBackend
                 _ => throw new ArgumentOutOfRangeException(nameof(direction), $"Unsupported thicken direction: {direction}.")
             };
 
+            string resolvedColl = string.IsNullOrWhiteSpace(surfaceCollection)
+                ? (fromOffsetSurfaces ? "Offset" : "Extruded")
+                : surfaceCollection.Trim();
+
+            string collName = resolvedColl.ToLowerInvariant() switch
+            {
+                "extruded" or "extrudedsurfaces" => "ExtrudedSurfaces",
+                "offset" or "offsetsurfaces" => "OffsetSurfaces",
+                "revolved" or "revolvedsurfaces" => "RevolvedSurfaces",
+                "lofted" or "loftedsurfaces" => "LoftedSurfaces",
+                "swept" or "sweptsurfaces" => "SweptSurfaces",
+                "stitch" or "stitchsurfaces" => "StitchSurfaces",
+                "copy" or "copysurfaces" => "CopySurfaces",
+                _ => throw new ArgumentException(
+                    $"Unsupported surfaceCollection '{resolvedColl}'. Expected Extruded, Offset, Revolved, Lofted, Swept, Stitch, or Copy.",
+                    nameof(surfaceCollection))
+            };
+
             dynamic doc = GetActiveDoc();
             ReferenceResolver.EnsureOrderedMode(doc);
 
-            dynamic collection = fromOffsetSurfaces
-                ? doc.Constructions.OffsetSurfaces
-                : doc.Constructions.ExtrudedSurfaces;
-            string collName = fromOffsetSurfaces ? "OffsetSurfaces" : "ExtrudedSurfaces";
+            dynamic collection = collName switch
+            {
+                "ExtrudedSurfaces" => doc.Constructions.ExtrudedSurfaces,
+                "OffsetSurfaces" => doc.Constructions.OffsetSurfaces,
+                "RevolvedSurfaces" => doc.Constructions.RevolvedSurfaces,
+                "LoftedSurfaces" => doc.Constructions.LoftedSurfaces,
+                "SweptSurfaces" => doc.Constructions.SweptSurfaces,
+                "StitchSurfaces" => doc.Constructions.StitchSurfaces,
+                "CopySurfaces" => doc.Constructions.CopySurfaces,
+                _ => throw new InvalidOperationException($"Unhandled surface collection '{collName}'.")
+            };
+
             int surfCount = (int)collection.Count;
             if (surfaceIndex < 1 || surfaceIndex > surfCount)
                 throw new ArgumentOutOfRangeException(nameof(surfaceIndex), $"Surface index {surfaceIndex} is out of range (1..{surfCount}) in {collName}.");
@@ -205,5 +236,187 @@ public sealed partial class SolidEdgeBackend
                 $"Thickened {collName}[{surfaceIndex}] ({faceCount} face(s)) by {thicknessMm:F2} mm ({direction}; active body volume: {volMm3:F2} mm³).",
                 ComInterop.TryGetName(feat, "Thicken"),
                 new { VolumeCubicMm = volMm3 });
+        }, ct);
+
+    // === Tier 3: Revolved Surfaces, Copy Surfaces, Surface Listing & Delete Faces ===
+
+    public Task<OperationResult> CreateRevolvedSurfaceAsync(
+        IReadOnlyList<Point2D> pathPointsMm,
+        Point2D axisStartMm,
+        Point2D axisEndMm,
+        double angleDeg = 360.0,
+        PlaneReference plane = default,
+        double planeOffsetMm = 0,
+        bool closedProfile = false,
+        bool wantEndCaps = false,
+        bool flipDirection = false,
+        CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (pathPointsMm is null || pathPointsMm.Count < (closedProfile ? 3 : 2))
+                throw new ArgumentException($"Revolved surface requires at least {(closedProfile ? 3 : 2)} profile points.", nameof(pathPointsMm));
+            if (axisStartMm is null || axisEndMm is null)
+                throw new ArgumentNullException(nameof(axisStartMm), "Revolution axis start and end points are required.");
+            if (!double.IsFinite(axisStartMm.X) || !double.IsFinite(axisStartMm.Y) || !double.IsFinite(axisEndMm.X) || !double.IsFinite(axisEndMm.Y))
+                throw new ArgumentOutOfRangeException(nameof(axisStartMm), "Revolution axis coordinates must be finite.");
+            if (double.Hypot(axisEndMm.X - axisStartMm.X, axisEndMm.Y - axisStartMm.Y) < 1e-4)
+                throw new ArgumentException("Revolution axis start and end points must be distinct.", nameof(axisEndMm));
+            if (!double.IsFinite(angleDeg) || angleDeg <= 0 || angleDeg > 360.0)
+                throw new ArgumentOutOfRangeException(nameof(angleDeg), "Revolution angle must be between (0, 360] degrees.");
+            if (!double.IsFinite(planeOffsetMm))
+                throw new ArgumentException("Plane offset must be a finite number.", nameof(planeOffsetMm));
+            if (wantEndCaps && !closedProfile)
+                throw new ArgumentException("wantEndCaps=true requires closedProfile=true.", nameof(wantEndCaps));
+
+            int segCount = closedProfile ? pathPointsMm.Count : pathPointsMm.Count - 1;
+            for (int i = 0; i < pathPointsMm.Count; i++)
+            {
+                var pt = pathPointsMm[i];
+                if (pt is null)
+                    throw new ArgumentException($"Revolved surface profile point at index {i} cannot be null.", nameof(pathPointsMm));
+                if (!double.IsFinite(pt.X) || !double.IsFinite(pt.Y))
+                    throw new ArgumentOutOfRangeException(nameof(pathPointsMm), $"Revolved surface profile point at index {i} must have finite coordinates.");
+            }
+            for (int i = 0; i < segCount; i++)
+            {
+                var p1 = pathPointsMm[i];
+                var p2 = pathPointsMm[(i + 1) % pathPointsMm.Count];
+                if (double.Hypot(p2.X - p1.X, p2.Y - p1.Y) < 1e-4)
+                    throw new ArgumentException($"Revolved surface profile segment {i} has zero length.", nameof(pathPointsMm));
+            }
+
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.EnsureOrderedMode(doc);
+            dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, plane, planeOffsetMm);
+
+            dynamic profileSet = doc.ProfileSets.Add();
+            dynamic profile = profileSet.Profiles.Add(refPlane);
+            dynamic? firstLine = null;
+            dynamic? prevLine = null;
+            for (int i = 0; i < segCount; i++)
+            {
+                var p1 = pathPointsMm[i];
+                var p2 = pathPointsMm[(i + 1) % pathPointsMm.Count];
+                dynamic line = profile.Lines2d.AddBy2Points(
+                    SeConstants.MmToM(p1.X), SeConstants.MmToM(p1.Y),
+                    SeConstants.MmToM(p2.X), SeConstants.MmToM(p2.Y));
+                firstLine ??= line;
+                if (prevLine is not null)
+                    profile.Relations2d.AddKeypoint(prevLine, SeConstants.IgLineEnd, line, SeConstants.IgLineStart);
+                prevLine = line;
+            }
+            if (closedProfile && firstLine is not null && prevLine is not null)
+                profile.Relations2d.AddKeypoint(prevLine, SeConstants.IgLineEnd, firstLine, SeConstants.IgLineStart);
+
+            dynamic axisLine = profile.Lines2d.AddBy2Points(
+                SeConstants.MmToM(axisStartMm.X), SeConstants.MmToM(axisStartMm.Y),
+                SeConstants.MmToM(axisEndMm.X), SeConstants.MmToM(axisEndMm.Y));
+            dynamic refAxis = profile.SetAxisOfRevolution(axisLine);
+
+            int endStatus = (int)profile.End(closedProfile ? SeConstants.IgProfileClosed : SeConstants.IgProfileOpen);
+            if (closedProfile && endStatus != 0)
+                throw new InvalidOperationException($"RevolvedSurface closed profile validation failed with status {endStatus}.");
+            if (!closedProfile && endStatus != 0)
+                _logger.LogDebug("RevolvedSurface open profile.End returned status {Status}.", endStatus);
+
+            int sideConst = flipDirection ? SeConstants.IgRight : SeConstants.IgLeft;
+            object?[] callArgs =
+            [
+                1,
+                ComInterop.ToDispatchArray((object)profile),
+                (object)refAxis,
+                sideConst,
+                SeConstants.DegToRad(angleDeg),
+                wantEndCaps
+            ];
+            dynamic? surf = ComInterop.InvokeByRef((object)doc.Constructions.RevolvedSurfaces, "AddFinite", [1], _logger, callArgs);
+            if (surf is null)
+                throw new InvalidOperationException("Solid Edge failed to create the construction revolved surface.");
+
+            ReferenceResolver.ValidateFeatureStatus(surf, "RevolvedSurface");
+            try { profile.Visible = false; } catch { }
+            ReferenceResolver.FitActiveView(doc);
+
+            int total = (int)doc.Constructions.RevolvedSurfaces.Count;
+            return new OperationResult(
+                true,
+                $"Created construction revolved surface ({segCount} segment(s), {angleDeg:F1}°).",
+                ComInterop.TryGetName(surf, $"RevolvedSurface_{total}"),
+                new { SurfaceIndex = total, Collection = "RevolvedSurfaces" });
+        }, ct);
+
+    public Task<OperationResult> CreateCopySurfaceAsync(int faceIndex, CancellationToken ct = default) =>
+        CreateOffsetSurfaceAsync(faceIndex, 0.0, flipSide: false, ct);
+
+    public Task<IReadOnlyList<ConstructionSurfaceInfo>> ListConstructionSurfacesAsync(CancellationToken ct = default) =>
+        _session.RunOnStaAsync<IReadOnlyList<ConstructionSurfaceInfo>>(() =>
+        {
+            dynamic doc = GetActiveDoc();
+            dynamic constructions = doc.Constructions;
+            var list = new List<ConstructionSurfaceInfo>();
+
+            void Collect(string collName, Func<dynamic?> getter)
+            {
+                dynamic? coll;
+                try { coll = getter(); }
+                catch (Exception ex) { _logger.LogDebug(ex, "Construction surface collection '{Collection}' unavailable.", collName); return; }
+                if (coll is null) return;
+                int count;
+                try { count = (int)coll.Count; }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not read Count for '{Collection}'.", collName); return; }
+                for (int i = 1; i <= count; i++)
+                {
+                    dynamic item = coll.Item(i);
+                    string name = ComInterop.TryGetName(item, $"{collName}_{i}");
+                    int faces = 0;
+                    try { faces = (int)item.Faces(SeConstants.IgQueryAll).Count; }
+                    catch (Exception ex) { _logger.LogDebug(ex, "Could not read face count for '{Name}'.", name); }
+                    list.Add(new ConstructionSurfaceInfo(collName, i, name, faces));
+                }
+            }
+
+            Collect("ExtrudedSurfaces", () => constructions.ExtrudedSurfaces);
+            Collect("OffsetSurfaces", () => constructions.OffsetSurfaces);
+            Collect("RevolvedSurfaces", () => constructions.RevolvedSurfaces);
+            Collect("LoftedSurfaces", () => constructions.LoftedSurfaces);
+            Collect("SweptSurfaces", () => constructions.SweptSurfaces);
+            Collect("StitchSurfaces", () => constructions.StitchSurfaces);
+            Collect("CopySurfaces", () => constructions.CopySurfaces);
+
+            return list;
+        }, ct);
+
+    public Task<OperationResult> DeleteFacesAsync(string featureName, bool heal = true, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (string.IsNullOrWhiteSpace(featureName))
+                throw new ArgumentException("Feature name cannot be empty.", nameof(featureName));
+
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.EnsureOrderedMode(doc);
+            dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
+            dynamic targetFeature = ReferenceResolver.ResolveFeatureByName(model, featureName.Trim());
+            dynamic faceSet = targetFeature.Faces(SeConstants.IgQueryAll);
+            int deletedCount = (int)faceSet.Count;
+            if (deletedCount == 0)
+                throw new InvalidOperationException($"Feature '{featureName}' has no B-rep faces to delete.");
+
+            int beforeCount = (int)model.DeleteFaces.Count;
+            string method = heal ? "Add" : "AddNoHeal";
+            dynamic? feat = ComInterop.Invoke((object)model.DeleteFaces, method, _logger, (object)faceSet);
+            if (feat is null)
+                throw new InvalidOperationException($"Solid Edge DeleteFaces.{method} returned null.");
+
+            ReferenceResolver.ValidateFeatureStatus(feat, "DeleteFace");
+            int afterCount = (int)model.DeleteFaces.Count;
+            if (afterCount <= beforeCount)
+                throw new InvalidOperationException($"DeleteFaces.{method} did not add a feature (DeleteFaces.Count remained {afterCount}).");
+            ReferenceResolver.FitActiveView(doc);
+
+            return new OperationResult(
+                true,
+                $"Deleted {deletedCount} face(s) of feature '{featureName.Trim()}' ({(heal ? "healed" : "unhealed")}).",
+                ComInterop.TryGetName(feat, "DeleteFace"),
+                new { DeletedFaceCount = deletedCount, Healed = heal });
         }, ct);
 }

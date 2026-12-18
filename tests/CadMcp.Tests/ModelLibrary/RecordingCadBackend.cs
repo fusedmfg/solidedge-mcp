@@ -744,12 +744,148 @@ public sealed class RecordingCadBackend : ICadBackend
         return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
     }
 
-    public Task<OperationResult> ThickenSurfaceAsync(int surfaceIndex, double thicknessMm, ExtrudeDirection direction = ExtrudeDirection.Positive, bool fromOffsetSurfaces = false, CancellationToken ct = default)
+    public Task<OperationResult> ThickenSurfaceAsync(int surfaceIndex, double thicknessMm, ExtrudeDirection direction = ExtrudeDirection.Positive, bool fromOffsetSurfaces = false, string? surfaceCollection = null, CancellationToken ct = default)
     {
         EnsureActiveDoc();
         var feat = AddFeature("Thicken");
-        _callLog.Add($"ThickenSurface({surfaceIndex},{thicknessMm})");
+        _callLog.Add($"ThickenSurface({surfaceIndex},{thicknessMm},{surfaceCollection ?? (fromOffsetSurfaces ? "Offset" : "Extruded")})");
         return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    // === Tier 3 ===
+
+    public Task<OperationResult> AddAxialMateAsync(AxialMateRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"AddAxialMate({request.Occurrence1Name},{request.Occurrence2Name})");
+        return Task.FromResult(new OperationResult(true, "AxialMate", "AxialMate_1"));
+    }
+
+    public Task<OperationResult> PatternOccurrenceAsync(OccurrencePatternRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"PatternOccurrence({request.SourceOccurrenceName},{request.Mode})");
+        return Task.FromResult(new OperationResult(true, "Patterned", request.SourceOccurrenceName));
+    }
+
+    public Task<OperationResult> AutoExplodeAssemblyAsync(double spreadDistanceMm = 50.0, bool byIndividualPart = true, bool bindAllSubassemblies = false, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"AutoExplode({spreadDistanceMm})");
+        return Task.FromResult(new OperationResult(true, "AutoExploded"));
+    }
+
+    public Task<AssemblyConfigurationResult> ManageAssemblyConfigurationAsync(AssemblyConfigAction action, string? name = null, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ManageAssemblyConfig({action},{name})");
+        return Task.FromResult(new AssemblyConfigurationResult(name ?? "Default", [name ?? "Default"], "OK"));
+    }
+
+    public Task<OperationResult> SetOccurrenceGroundedAsync(string occurrenceName, bool grounded, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"SetOccurrenceGrounded({occurrenceName},{grounded})");
+        return Task.FromResult(new OperationResult(true, "OK", occurrenceName));
+    }
+
+    public Task<OperationResult> CreateRevolvedSurfaceAsync(IReadOnlyList<Point2D> pathPointsMm, Point2D axisStartMm, Point2D axisEndMm, double angleDeg = 360.0, PlaneReference plane = default, double planeOffsetMm = 0, bool closedProfile = false, bool wantEndCaps = false, bool flipDirection = false, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("RevolvedSurface");
+        _callLog.Add($"CreateRevolvedSurface({pathPointsMm.Count},{angleDeg})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> CreateCopySurfaceAsync(int faceIndex, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("CopySurface");
+        _callLog.Add($"CreateCopySurface({faceIndex})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<IReadOnlyList<ConstructionSurfaceInfo>> ListConstructionSurfacesAsync(CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add("ListConstructionSurfaces()");
+        return Task.FromResult<IReadOnlyList<ConstructionSurfaceInfo>>([new ConstructionSurfaceInfo("ExtrudedSurfaces", 1, "ExtrudedSurface_1", 1)]);
+    }
+
+    public Task<OperationResult> DeleteFacesAsync(string featureName, bool heal = true, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("DeleteFace");
+        _callLog.Add($"DeleteFaces({featureName},{heal})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddSheetMetalNormalCutoutAsync(SheetMetalNormalCutoutRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("NormalCutout");
+        _callLog.Add($"AddNormalCutout({request.ShapeType})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddSheetMetalDimpleAsync(SheetMetalDimpleRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("Dimple");
+        _callLog.Add($"AddDimple({request.ShapeType},{request.DepthMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddSheetMetalLouverAsync(SheetMetalLouverRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("Louver");
+        _callLog.Add($"AddLouver({request.DepthMm},{request.HeightMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> UnbendSheetMetalAsync(int? referenceFaceIndex = null, int? bendFaceIndex = null, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("Unbend");
+        _callLog.Add($"Unbend({referenceFaceIndex},{bendFaceIndex})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> RebendSheetMetalAsync(int? unbentFaceIndex = null, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("Rebend");
+        _callLog.Add($"Rebend({unbentFaceIndex})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<IReadOnlyList<DraftSheetInfo>> ListDraftSheetsAsync(CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add("ListDraftSheets()");
+        return Task.FromResult<IReadOnlyList<DraftSheetInfo>>([new DraftSheetInfo(1, "Sheet1", true, 1)]);
+    }
+
+    public Task<OperationResult> ManageDraftSheetAsync(DraftSheetAction action, string? sheetNameOrIndex = null, string? newName = null, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ManageDraftSheet({action},{sheetNameOrIndex})");
+        return Task.FromResult(new OperationResult(true, "OK", sheetNameOrIndex));
+    }
+
+    public Task<OperationResult> AddDetailViewAsync(DetailViewRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"AddDetailView({request.SourceViewIndex},{request.Scale})");
+        return Task.FromResult(new OperationResult(true, "DetailView", "DetailView_1"));
+    }
+
+    public Task<OperationResult> AddSectionViewAsync(SectionViewRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"AddSectionView({request.SourceViewIndex})");
+        return Task.FromResult(new OperationResult(true, "SectionView", "SectionView_1"));
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;

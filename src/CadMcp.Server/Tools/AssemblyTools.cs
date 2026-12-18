@@ -77,4 +77,75 @@ public sealed class AssemblyTools(ICadBackend cad)
         var res = await cad.ExtractAssemblyBomAsync(recursive, includeExcluded, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
+
+    [McpServerTool(Name = "cad_add_axial_mate"), Description("Add a coaxial/concentric cylindrical-face assembly mate (Relations3d.AddAxial) between two occurrences. Pass faceIndex=0 to auto-detect the first cylindrical face.")]
+    public async Task<string> AddAxialMateAsync(
+        [Description("First (stationary/reference) occurrence name.")] string occurrence1Name,
+        [Description("Second (moving) occurrence name.")] string occurrence2Name,
+        [Description("1-based cylindrical/conical face index on occurrence 1 (0 = auto-detect first cylindrical face).")] int face1Index = 0,
+        [Description("1-based cylindrical/conical face index on occurrence 2 (0 = auto-detect first cylindrical face).")] int face2Index = 0,
+        [Description("Flip axial normal alignment (default false).")] bool flipAlignment = false,
+        [Description("Automatically remove GroundRelation3d from occurrence 2 before mating so it snaps coaxially (default true).")] bool ungroundSecond = true,
+        CancellationToken ct = default)
+    {
+        var req = new AxialMateRequest(occurrence1Name, occurrence2Name, face1Index, face2Index, flipAlignment, ungroundSecond);
+        var res = await cad.AddAxialMateAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_pattern_occurrence"), Description("Create a Linear (grid) or Circular (bolt-circle) pattern of an assembly occurrence.")]
+    public async Task<string> PatternOccurrenceAsync(
+        [Description("Source occurrence name to pattern.")] string sourceOccurrenceName,
+        [Description("Pattern mode: Linear or Circular.")] string mode = "Linear",
+        [Description("Linear count along X (default 2).")] int countX = 2,
+        [Description("Linear spacing along X in mm (default 50).")] double spacingXMm = 50.0,
+        [Description("Linear count along Y (default 1).")] int countY = 1,
+        [Description("Linear spacing along Y in mm (default 50).")] double spacingYMm = 50.0,
+        [Description("Circular instance count (default 4).")] int circularCount = 4,
+        [Description("Circular pattern center X in mm.")] double centerXMm = 0.0,
+        [Description("Circular pattern center Y in mm.")] double centerYMm = 0.0,
+        [Description("Circular pattern radius in mm (default 50).")] double radiusMm = 50.0,
+        [Description("Circular pattern start angle in degrees (default 0).")] double startAngleDeg = 0.0,
+        [Description("Circular pattern total sweep angle in degrees (default 360).")] double totalAngleDeg = 360.0,
+        [Description("Rotate each circular instance tangentially with its angle (default true).")] bool rotateWithPattern = true,
+        CancellationToken ct = default)
+    {
+        var parsedMode = EnumParser.ParseStrict<OccurrencePatternMode>(mode, nameof(mode));
+        var req = new OccurrencePatternRequest(sourceOccurrenceName, parsedMode, countX, spacingXMm, countY, spacingYMm,
+            circularCount, centerXMm, centerYMm, radiusMm, startAngleDeg, totalAngleDeg, rotateWithPattern);
+        var res = await cad.PatternOccurrenceAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_auto_explode_assembly"), Description("Auto-explode the active assembly (.asm) with a configurable spread distance (mm).")]
+    public async Task<string> AutoExplodeAssemblyAsync(
+        [Description("Explode spread distance in mm (default 50).")] double spreadDistanceMm = 50.0,
+        [Description("Explode by individual part (true, default) or by subassembly level (false).")] bool byIndividualPart = true,
+        [Description("Bind all subassemblies together during explode (default false).")] bool bindAllSubassemblies = false,
+        CancellationToken ct = default)
+    {
+        var res = await cad.AutoExplodeAssemblyAsync(spreadDistanceMm, byIndividualPart, bindAllSubassemblies, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_manage_assembly_configuration"), Description("List, Add, or Apply named assembly display/explode configurations on the active assembly (.asm). Save the assembly before adding a configuration.")]
+    public async Task<string> ManageAssemblyConfigurationAsync(
+        [Description("Action: List, Add, or Apply.")] string action = "List",
+        [Description("Configuration name (required for Add and Apply).")] string? name = null,
+        CancellationToken ct = default)
+    {
+        var parsed = EnumParser.ParseStrict<AssemblyConfigAction>(action, nameof(action));
+        var res = await cad.ManageAssemblyConfigurationAsync(parsed, name, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_set_occurrence_grounded"), Description("Ground or unground an assembly occurrence (adds or removes its GroundRelation3d).")]
+    public async Task<string> SetOccurrenceGroundedAsync(
+        [Description("Occurrence name from cad_list_occurrences.")] string occurrenceName,
+        [Description("True to ground the occurrence, false to unground it so mates can move it.")] bool grounded,
+        CancellationToken ct = default)
+    {
+        var res = await cad.SetOccurrenceGroundedAsync(occurrenceName, grounded, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
 }

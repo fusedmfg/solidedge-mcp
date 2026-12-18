@@ -87,4 +87,98 @@ public sealed class SheetMetalTools(ICadBackend cad)
         var res = await cad.AddContourFlangeAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
+
+    [McpServerTool(Name = "cad_add_normal_cutout"), Description("Add a sheet metal normal cutout (through-all or finite depth, perpendicular to sheet thickness) using a Circle, Rectangle, or Polygon profile.")]
+    public async Task<string> AddNormalCutoutAsync(
+        [Description("Profile shape: Circle, Rectangle, or Polygon.")] string shapeType,
+        [Description("Center X in mm (for Circle/Rectangle).")] double centerXMm = 0,
+        [Description("Center Y in mm (for Circle/Rectangle).")] double centerYMm = 0,
+        [Description("Circle diameter in mm (when shapeType=Circle).")] double? diameterMm = null,
+        [Description("Rectangle width in mm (when shapeType=Rectangle).")] double? widthMm = null,
+        [Description("Rectangle depth/height in mm (when shapeType=Rectangle).")] double? depthMm = null,
+        [Description("JSON array of 2D points in mm (when shapeType=Polygon).")] string? polygonPointsJson = null,
+        [Description("Optional finite cut depth in mm (omit or null for ThroughAll).")] double? cutDepthMm = null,
+        [Description("Reference plane: TopXY, FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string plane = "TopXY",
+        [Description("Optional plane offset (mm).")] double planeOffsetMm = 0,
+        [Description("Flip cut direction side (default false).")] bool flipSide = false,
+        CancellationToken ct = default)
+    {
+        IReadOnlyList<Point2D>? poly = string.IsNullOrWhiteSpace(polygonPointsJson)
+            ? null
+            : JsonSerializer.Deserialize<List<Point2D>>(polygonPointsJson, JsonOpts)
+                ?? throw new ArgumentException("Invalid polygonPointsJson.", nameof(polygonPointsJson));
+        var req = new SheetMetalNormalCutoutRequest(shapeType, centerXMm, centerYMm, diameterMm, widthMm, depthMm, poly, cutDepthMm, PlaneReference.Parse(plane), planeOffsetMm, flipSide);
+        var res = await cad.AddSheetMetalNormalCutoutAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_sheet_metal_dimple"), Description("Add a formed sheet metal dimple using a Circle, Rectangle, or Polygon profile.")]
+    public async Task<string> AddSheetMetalDimpleAsync(
+        [Description("Profile shape: Circle, Rectangle, or Polygon.")] string shapeType,
+        [Description("Dimple forming depth (mm).")] double depthMm,
+        [Description("Center X in mm (for Circle/Rectangle).")] double centerXMm = 0,
+        [Description("Center Y in mm (for Circle/Rectangle).")] double centerYMm = 0,
+        [Description("Circle diameter in mm (when shapeType=Circle).")] double? diameterMm = null,
+        [Description("Rectangle width in mm (when shapeType=Rectangle).")] double? widthMm = null,
+        [Description("Rectangle depth/height in mm (when shapeType=Rectangle).")] double? profileDepthMm = null,
+        [Description("JSON array of 2D points in mm (when shapeType=Polygon).")] string? polygonPointsJson = null,
+        [Description("Optional punch radius (mm).")] double? punchRadiusMm = null,
+        [Description("Optional die radius (mm).")] double? dieRadiusMm = null,
+        [Description("Sidewall taper angle in degrees [0, 89), default 0.")] double taperAngleDeg = 0,
+        [Description("Reference plane: TopXY, FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string plane = "TopXY",
+        [Description("Optional plane offset (mm).")] double planeOffsetMm = 0,
+        [Description("Flip dimple forming direction (default false).")] bool flipDepthSide = false,
+        CancellationToken ct = default)
+    {
+        IReadOnlyList<Point2D>? poly = string.IsNullOrWhiteSpace(polygonPointsJson)
+            ? null
+            : JsonSerializer.Deserialize<List<Point2D>>(polygonPointsJson, JsonOpts)
+                ?? throw new ArgumentException("Invalid polygonPointsJson.", nameof(polygonPointsJson));
+        var req = new SheetMetalDimpleRequest(shapeType, depthMm, centerXMm, centerYMm, diameterMm, widthMm, profileDepthMm, poly,
+            punchRadiusMm, dieRadiusMm, taperAngleDeg, PlaneReference.Parse(plane), planeOffsetMm, flipDepthSide);
+        var res = await cad.AddSheetMetalDimpleAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_sheet_metal_louver"), Description("Add a sheet metal ventilation louver along a 2D line segment on the active sheet metal document.")]
+    public async Task<string> AddSheetMetalLouverAsync(
+        [Description("Louver line start X (mm).")] double startXMm,
+        [Description("Louver line start Y (mm).")] double startYMm,
+        [Description("Louver line end X (mm).")] double endXMm,
+        [Description("Louver line end Y (mm).")] double endYMm,
+        [Description("Louver depth (mm).")] double depthMm,
+        [Description("Louver height (mm).")] double heightMm,
+        [Description("True for formed end (default), false for lanced end.")] bool formedEnd = true,
+        [Description("Optional die radius (mm).")] double? dieRadiusMm = null,
+        [Description("Reference plane: TopXY, FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string plane = "TopXY",
+        [Description("Optional plane offset (mm).")] double planeOffsetMm = 0,
+        [Description("Flip louver depth direction (default false).")] bool flipDepthDirection = false,
+        [Description("Flip louver height normal direction (default false).")] bool flipHeightDirection = false,
+        CancellationToken ct = default)
+    {
+        var req = new SheetMetalLouverRequest(
+            new Point2D(startXMm, startYMm), new Point2D(endXMm, endYMm), depthMm, heightMm,
+            formedEnd, dieRadiusMm, PlaneReference.Parse(plane), planeOffsetMm, flipDepthDirection, flipHeightDirection);
+        var res = await cad.AddSheetMetalLouverAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_unbend_sheet_metal"), Description("Unbend (flatten) a cylindrical sheet metal bend relative to a stationary planar reference face. Omit indices to auto-select the largest planar face and first cylindrical bend.")]
+    public async Task<string> UnbendSheetMetalAsync(
+        [Description("Optional 1-based planar reference face index (omit to auto-select largest planar face).")] int? referenceFaceIndex = null,
+        [Description("Optional 1-based cylindrical bend face index (omit to auto-select first cylindrical bend).")] int? bendFaceIndex = null,
+        CancellationToken ct = default)
+    {
+        var res = await cad.UnbendSheetMetalAsync(referenceFaceIndex, bendFaceIndex, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_rebend_sheet_metal"), Description("Rebend a previously unbent sheet metal bend back to its 3D formed state. Omit unbentFaceIndex to auto-resolve from the latest Unbend feature.")]
+    public async Task<string> RebendSheetMetalAsync(
+        [Description("Optional 1-based face index of an unbent bend zone (omit to auto-resolve from latest Unbend feature).")] int? unbentFaceIndex = null,
+        CancellationToken ct = default)
+    {
+        var res = await cad.RebendSheetMetalAsync(unbentFaceIndex, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
 }

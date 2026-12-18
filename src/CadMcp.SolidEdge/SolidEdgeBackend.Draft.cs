@@ -275,4 +275,240 @@ public sealed partial class SolidEdgeBackend
             int partsLists = (int)draft.PartsLists.Count;
             return new DraftAnnotationsSummary(views, dims, balloons, partsLists);
         }, ct);
+
+    // === Tier 3: Multi-Sheet Management, Detail Views & Section Views ===
+
+    public Task<IReadOnlyList<DraftSheetInfo>> ListDraftSheetsAsync(CancellationToken ct = default) =>
+        _session.RunOnStaAsync<IReadOnlyList<DraftSheetInfo>>(() =>
+        {
+            dynamic draft = GetActiveDoc();
+            return EnumerateWorkingSheets(draft, _logger);
+        }, ct);
+
+    public Task<OperationResult> ManageDraftSheetAsync(
+        DraftSheetAction action,
+        string? sheetNameOrIndex = null,
+        string? newName = null,
+        CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            // Hoist all parameter validation before touching COM
+            if (!Enum.IsDefined(action))
+                throw new ArgumentOutOfRangeException(nameof(action), $"Unsupported draft sheet action: {action}.");
+            if (action is DraftSheetAction.Activate or DraftSheetAction.Rename or DraftSheetAction.Delete &&
+                string.IsNullOrWhiteSpace(sheetNameOrIndex))
+                throw new ArgumentException($"sheetNameOrIndex is required when action is {action}.", nameof(sheetNameOrIndex));
+            if (action == DraftSheetAction.Rename && string.IsNullOrWhiteSpace(newName))
+                throw new ArgumentException("newName is required when action is Rename.", nameof(newName));
+
+            dynamic draft = GetActiveDoc();
+            switch (action)
+            {
+                case DraftSheetAction.Add:
+                {
+                    int beforeCount = EnumerateWorkingSheets(draft, _logger).Count;
+                    string requestedName = string.IsNullOrWhiteSpace(sheetNameOrIndex) ? "" : sheetNameOrIndex.Trim();
+                    object nameArg = string.IsNullOrWhiteSpace(requestedName) ? Type.Missing : requestedName;
+                    dynamic? added = ComInterop.Invoke((object)draft.Sheets, "AddSheet", _logger, nameArg, SeConstants.IgWorkingSection);
+                    if (added is null)
+                        throw new InvalidOperationException("Solid Edge Sheets.AddSheet returned null.");
+                    added.Activate();
+                    string actualName = ComInterop.TryGetName(added, requestedName);
+                    var sheets = EnumerateWorkingSheets(draft, _logger);
+                    if (sheets.Count <= beforeCount)
+                        throw new InvalidOperationException($"AddSheet did not add a working sheet (count remained {sheets.Count}).");
+                    return new OperationResult(true, $"Added and activated draft sheet '{actualName}'.", actualName, new { WorkingSheetCount = sheets.Count });
+                }
+                case DraftSheetAction.Activate:
+                {
+                    dynamic target = ResolveWorkingSheet(draft, sheetNameOrIndex!, _logger);
+                    target.Activate();
+                    string actualName = ComInterop.TryGetName(target, sheetNameOrIndex!);
+                    string activeName = ComInterop.TryGetName(draft.ActiveSheet, "");
+                    if (!string.Equals(activeName, actualName, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException($"Failed to activate draft sheet '{actualName}' (active is '{activeName}').");
+                    return new OperationResult(true, $"Activated draft sheet '{actualName}'.", actualName);
+                }
+                case DraftSheetAction.Rename:
+                {
+                    dynamic target = ResolveWorkingSheet(draft, sheetNameOrIndex!, _logger);
+                    string oldName = ComInterop.TryGetName(target, sheetNameOrIndex!);
+                    string desired = newName!.Trim();
+                    target.Name = desired;
+                    string verified = ComInterop.TryGetName(target, "");
+                    if (!string.Equals(verified, desired, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException($"Failed to rename draft sheet '{oldName}' to '{desired}' (remained '{verified}').");
+                    return new OperationResult(true, $"Renamed draft sheet '{oldName}' to '{verified}'.", verified);
+                }
+                case DraftSheetAction.Delete:
+                {
+                    var working = EnumerateWorkingSheets(draft, _logger);
+                    if (working.Count <= 1)
+                        throw new InvalidOperationException("Cannot delete the last remaining working sheet in a Draft document.");
+                    dynamic target = ResolveWorkingSheet(draft, sheetNameOrIndex!, _logger);
+                    string targetName = ComInterop.TryGetName(target, sheetNameOrIndex!);
+                    target.Delete();
+                    int afterCount = EnumerateWorkingSheets(draft, _logger).Count;
+                    if (afterCount >= working.Count)
+                        throw new InvalidOperationException($"Failed to delete draft sheet '{targetName}' (working sheet count remained {afterCount}).");
+                    return new OperationResult(true, $"Deleted draft sheet '{targetName}'.", targetName, new { WorkingSheetCount = afterCount });
+                }
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(action), $"Unsupported draft sheet action: {action}.");
+            }
+        }, ct);
+
+    public Task<OperationResult> AddDetailViewAsync(DetailViewRequest request, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (request.SourceViewIndex < 1)
+                throw new ArgumentOutOfRangeException(nameof(request), "SourceViewIndex must be a 1-based drawing view index.");
+            if (!double.IsFinite(request.RadiusMm) || request.RadiusMm <= 0)
+                throw new ArgumentOutOfRangeException(nameof(request), "Detail envelope RadiusMm must be a finite positive number.");
+            if (!double.IsFinite(request.Scale) || request.Scale <= 0)
+                throw new ArgumentOutOfRangeException(nameof(request), "Detail view Scale must be a finite positive number.");
+            if (!double.IsFinite(request.CenterXMm) || !double.IsFinite(request.CenterYMm) ||
+                !double.IsFinite(request.TargetXMm) || !double.IsFinite(request.TargetYMm))
+                throw new ArgumentOutOfRangeException(nameof(request), "Detail view center and target coordinates must be finite.");
+
+            dynamic draft = GetActiveDoc();
+            dynamic sheet = draft.ActiveSheet;
+            dynamic views = sheet.DrawingViews;
+            int beforeCount = (int)views.Count;
+            if (request.SourceViewIndex > beforeCount)
+                throw new ArgumentOutOfRangeException(nameof(request), $"SourceViewIndex {request.SourceViewIndex} is out of range (1..{beforeCount}).");
+
+            dynamic parentView = views.Item(request.SourceViewIndex);
+            try { parentView.Update(); }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not update parent DrawingView #{Index} before detail view.", request.SourceViewIndex); }
+
+            dynamic? detailView = views.AddDetailView(
+                parentView,
+                SeConstants.MmToM(request.CenterXMm),
+                SeConstants.MmToM(request.CenterYMm),
+                SeConstants.MmToM(request.RadiusMm),
+                request.Scale,
+                SeConstants.MmToM(request.TargetXMm),
+                SeConstants.MmToM(request.TargetYMm),
+                request.Independent);
+
+            int afterCount = (int)views.Count;
+            if (detailView is null || afterCount <= beforeCount)
+                throw new InvalidOperationException($"Solid Edge failed to create a detail view from view #{request.SourceViewIndex}.");
+
+            try { detailView.Update(); }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not update newly created detail view #{Index}.", afterCount); }
+            return new OperationResult(
+                true,
+                $"Created detail view (scale {request.Scale:F2}:1, radius {request.RadiusMm:F1} mm) from view #{request.SourceViewIndex}.",
+                ComInterop.TryGetName(detailView, $"DetailView_{afterCount}"),
+                new { ViewIndex = afterCount, ViewCount = afterCount });
+        }, ct);
+
+    public Task<OperationResult> AddSectionViewAsync(SectionViewRequest request, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (request.SourceViewIndex < 1)
+                throw new ArgumentOutOfRangeException(nameof(request), "SourceViewIndex must be a 1-based drawing view index.");
+            if (!double.IsFinite(request.LineStartXMm) || !double.IsFinite(request.LineStartYMm) ||
+                !double.IsFinite(request.LineEndXMm) || !double.IsFinite(request.LineEndYMm) ||
+                !double.IsFinite(request.TargetXMm) || !double.IsFinite(request.TargetYMm))
+                throw new ArgumentOutOfRangeException(nameof(request), "Section view cutting line and target coordinates must be finite.");
+            if (double.Hypot(request.LineEndXMm - request.LineStartXMm, request.LineEndYMm - request.LineStartYMm) < 1e-3)
+                throw new ArgumentException("Cutting plane start and end points must be distinct.", nameof(request));
+
+            dynamic draft = GetActiveDoc();
+            dynamic sheet = draft.ActiveSheet;
+            dynamic views = sheet.DrawingViews;
+            int beforeCount = (int)views.Count;
+            if (request.SourceViewIndex > beforeCount)
+                throw new ArgumentOutOfRangeException(nameof(request), $"SourceViewIndex {request.SourceViewIndex} is out of range (1..{beforeCount}).");
+
+            dynamic parentView = views.Item(request.SourceViewIndex);
+            try { parentView.Update(); }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not update parent DrawingView #{Index} before section view.", request.SourceViewIndex); }
+
+            dynamic cuttingPlane = parentView.CuttingPlanes.Add();
+            cuttingPlane.Profile.Lines2d.AddBy2Points(
+                SeConstants.MmToM(request.LineStartXMm), SeConstants.MmToM(request.LineStartYMm),
+                SeConstants.MmToM(request.LineEndXMm), SeConstants.MmToM(request.LineEndYMm));
+
+            dynamic? secView = cuttingPlane.CreateView();
+            int afterCount = (int)views.Count;
+            if (secView is null || afterCount <= beforeCount)
+                throw new InvalidOperationException($"Solid Edge failed to create a section view from view #{request.SourceViewIndex}.");
+
+            secView.SetOrigin(SeConstants.MmToM(request.TargetXMm), SeConstants.MmToM(request.TargetYMm));
+            try { secView.Update(); }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not update newly created section view #{Index}.", afterCount); }
+
+            return new OperationResult(
+                true,
+                $"Created section view from view #{request.SourceViewIndex} placed at ({request.TargetXMm:F1}, {request.TargetYMm:F1}) mm.",
+                ComInterop.TryGetName(secView, $"SectionView_{afterCount}"),
+                new { ViewIndex = afterCount, ViewCount = afterCount });
+        }, ct);
+
+    private static List<DraftSheetInfo> EnumerateWorkingSheets(dynamic draft, ILogger logger)
+    {
+        dynamic sheets = draft.Sheets;
+        string activeName = "";
+        try { activeName = ComInterop.TryGetName(draft.ActiveSheet, ""); }
+        catch (Exception ex) { logger.LogDebug(ex, "Could not read ActiveSheet name."); }
+
+        int total = (int)sheets.Count;
+        var list = new List<DraftSheetInfo>();
+        int workingIdx = 0;
+        for (int i = 1; i <= total; i++)
+        {
+            dynamic sh = sheets.Item(i);
+            int secType = -1;
+            try { secType = Convert.ToInt32(sh.SectionType); }
+            catch (Exception ex) { logger.LogDebug(ex, "Could not read Sheet.SectionType for sheet #{Index}.", i); }
+            if (secType != SeConstants.IgWorkingSection)
+                continue;
+
+            workingIdx++;
+            string name = ComInterop.TryGetName(sh, $"Sheet{workingIdx}");
+            int viewCount = 0;
+            try { viewCount = (int)sh.DrawingViews.Count; }
+            catch (Exception ex) { logger.LogDebug(ex, "Could not read DrawingViews.Count on sheet '{Name}'.", name); }
+            bool isActive = string.Equals(name, activeName, StringComparison.OrdinalIgnoreCase);
+            list.Add(new DraftSheetInfo(workingIdx, name, isActive, viewCount));
+        }
+        return list;
+    }
+
+    private static dynamic ResolveWorkingSheet(dynamic draft, string nameOrIndex, ILogger logger)
+    {
+        dynamic sheets = draft.Sheets;
+        int total = (int)sheets.Count;
+        var workingSheets = new List<dynamic>();
+        for (int i = 1; i <= total; i++)
+        {
+            dynamic sh = sheets.Item(i);
+            int secType = -1;
+            try { secType = Convert.ToInt32(sh.SectionType); }
+            catch (Exception ex) { logger.LogDebug(ex, "Could not read Sheet.SectionType for sheet #{Index}.", i); }
+            if (secType == SeConstants.IgWorkingSection)
+                workingSheets.Add(sh);
+        }
+
+        string trimmed = nameOrIndex.Trim();
+        if (int.TryParse(trimmed, out int idx))
+        {
+            if (idx < 1 || idx > workingSheets.Count)
+                throw new ArgumentOutOfRangeException(nameof(nameOrIndex), $"Working sheet index {idx} is out of range (1..{workingSheets.Count}).");
+            return workingSheets[idx - 1];
+        }
+
+        foreach (dynamic sh in workingSheets)
+        {
+            string n = ComInterop.TryGetName(sh, "");
+            if (string.Equals(n, trimmed, StringComparison.OrdinalIgnoreCase))
+                return sh;
+        }
+
+        throw new KeyNotFoundException($"Working draft sheet '{trimmed}' not found.");
+    }
 }

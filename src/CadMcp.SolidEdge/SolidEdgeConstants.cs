@@ -168,6 +168,36 @@ internal static class SeConstants
     public const int SeMatPropModulusElasticity = 27;
     public const int SeMatPropYieldStress = 29;
 
+    // Tier 3: Assembly AutoExplode & GroundRelation3d
+    public const int SeTopLevelAssembly = 0;
+    public const int SeSubassembly = 1;
+    public const int SeBySubassemblyLevel = 0;
+    public const int SeByIndividualPart = 1;
+    public const int IgGroundRelation3d = 1959028688;
+
+    // Tier 3: Sheet Metal NormalCutout, Dimple, Louver
+    public const int IgSMMidPlaneCutout = 182;
+    public const int SeDimpleDepthLeft = 1;
+    public const int SeDimpleDepthRight = 2;
+    public const int SeDimpleProfileLeft = 5;
+    public const int SeDimpleProfileRight = 6;
+    public const int SeLouverDepthDirectionLeft = 1;
+    public const int SeLouverDepthDirectionRight = 2;
+    public const int SeLouverFormedEnd = 5;
+    public const int SeLouverLancedEnd = 6;
+    public const int SeLouverHeightNormal = 7;
+    public const int SeLouverHeightReverseNormal = 8;
+    public const int SeLouverRound = 9;
+    public const int SeLouverNoRound = 10;
+
+    // Tier 3: Draft SheetSectionTypeConstants
+    public const int IgWorkingSection = 0;
+
+    // GNTTypePropertyConstants (verified via Solid Edge 2026 live topology)
+    public const int GntPlane = -1909484335;
+    public const int GntCylinder = -114972029;
+    public const int GntCone = -114972030;
+
     // Unit conversions (Solid Edge internal API uses meters and radians)
     public static double MmToM(double mm) => mm / 1000.0;
     public static double MToMm(double m) => m * 1000.0;

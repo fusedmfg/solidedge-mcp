@@ -404,4 +404,364 @@ public sealed partial class SolidEdgeBackend
             includeInBom,
             isSub);
     }
+
+    // === Tier 3: Axial Mates, Occurrence Patterns, AutoExplode, Configurations & Grounding ===
+
+    public Task<OperationResult> AddAxialMateAsync(AxialMateRequest request, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (string.IsNullOrWhiteSpace(request.Occurrence1Name))
+                throw new ArgumentException("Occurrence1Name cannot be empty.", nameof(request));
+            if (string.IsNullOrWhiteSpace(request.Occurrence2Name))
+                throw new ArgumentException("Occurrence2Name cannot be empty.", nameof(request));
+            if (string.Equals(request.Occurrence1Name.Trim(), request.Occurrence2Name.Trim(), StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Cannot create an axial mate between an occurrence and itself.", nameof(request));
+            if (request.Face1Index < 0)
+                throw new ArgumentOutOfRangeException(nameof(request), "Face1Index must be 0 (auto-detect cylindrical face) or a 1-based face index.");
+            if (request.Face2Index < 0)
+                throw new ArgumentOutOfRangeException(nameof(request), "Face2Index must be 0 (auto-detect cylindrical face) or a 1-based face index.");
+
+            dynamic assy = GetActiveDoc();
+            dynamic occ1 = ReferenceResolver.FindOccurrence(assy, request.Occurrence1Name);
+            dynamic occ2 = ReferenceResolver.FindOccurrence(assy, request.Occurrence2Name);
+
+            string resolvedName1 = ComInterop.TryGetName(occ1, request.Occurrence1Name);
+            string resolvedName2 = ComInterop.TryGetName(occ2, request.Occurrence2Name);
+            if (string.Equals(resolvedName1, resolvedName2, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException($"Cannot create an axial mate between an occurrence and itself (both resolved to '{resolvedName1}').", nameof(request));
+
+            var (face1, resolvedIdx1) = ResolveAxialFace((object)occ1, resolvedName1, request.Face1Index);
+            var (face2, resolvedIdx2) = ResolveAxialFace((object)occ2, resolvedName2, request.Face2Index);
+
+            // Create both COM references before mutating occ2's ground state
+            dynamic ref1 = assy.CreateReference(occ1, face1);
+            dynamic ref2 = assy.CreateReference(occ2, face2);
+
+            if (request.UngroundSecond)
+                RemoveGroundRelations(occ2, _logger);
+
+            dynamic? rel = assy.Relations3d.AddAxial(ref2, ref1, !request.FlipAlignment);
+            if (rel is null)
+                throw new InvalidOperationException($"Solid Edge failed to create Axial mate between '{resolvedName1}' and '{resolvedName2}'.");
+
+            ReferenceResolver.ValidateRelationStatus(rel, "AxialMate");
+            var transformAfter = ReadOccurrenceTransform(occ2, resolvedName2);
+            ReferenceResolver.FitActiveView(assy);
+
+            return new OperationResult(
+                true,
+                $"Added Axial mate between '{resolvedName1}' (face #{resolvedIdx1}) and '{resolvedName2}' (face #{resolvedIdx2}).",
+                ComInterop.TryGetName(rel, "AxialMate"),
+                new { Face1Index = resolvedIdx1, Face2Index = resolvedIdx2, Occurrence2OriginMm = transformAfter.OriginMm });
+        }, ct);
+
+    public Task<OperationResult> PatternOccurrenceAsync(OccurrencePatternRequest request, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            // Hoist all validation before touching COM
+            if (string.IsNullOrWhiteSpace(request.SourceOccurrenceName))
+                throw new ArgumentException("SourceOccurrenceName cannot be empty.", nameof(request));
+            if (!Enum.IsDefined(request.Mode))
+                throw new ArgumentOutOfRangeException(nameof(request), $"Unsupported occurrence pattern mode: {request.Mode}.");
+
+            int expectedNew;
+            if (request.Mode == OccurrencePatternMode.Linear)
+            {
+                if (request.CountX < 1 || request.CountY < 1 || (request.CountX == 1 && request.CountY == 1))
+                    throw new ArgumentOutOfRangeException(nameof(request), "Linear occurrence pattern requires CountX >= 1, CountY >= 1, and at least 2 total instances.");
+                if (!double.IsFinite(request.SpacingXMm) || !double.IsFinite(request.SpacingYMm))
+                    throw new ArgumentOutOfRangeException(nameof(request), "Linear pattern spacings must be finite numbers.");
+                if (request.CountX > 1 && Math.Abs(request.SpacingXMm) < 1e-4)
+                    throw new ArgumentOutOfRangeException(nameof(request), "SpacingXMm must be non-zero when CountX > 1.");
+                if (request.CountY > 1 && Math.Abs(request.SpacingYMm) < 1e-4)
+                    throw new ArgumentOutOfRangeException(nameof(request), "SpacingYMm must be non-zero when CountY > 1.");
+                expectedNew = (request.CountX * request.CountY) - 1;
+            }
+            else
+            {
+                if (request.CircularCount < 2)
+                    throw new ArgumentOutOfRangeException(nameof(request), "Circular occurrence pattern requires CircularCount >= 2.");
+                if (!double.IsFinite(request.RadiusMm) || request.RadiusMm <= 0)
+                    throw new ArgumentOutOfRangeException(nameof(request), "Circular pattern RadiusMm must be a finite positive number.");
+                if (!double.IsFinite(request.CenterXMm) || !double.IsFinite(request.CenterYMm) || !double.IsFinite(request.StartAngleDeg) || !double.IsFinite(request.TotalAngleDeg) || Math.Abs(request.TotalAngleDeg) < 1e-4)
+                    throw new ArgumentOutOfRangeException(nameof(request), "Circular pattern center and angle parameters must be finite (TotalAngleDeg non-zero).");
+                expectedNew = request.CircularCount - 1;
+            }
+
+            dynamic assy = GetActiveDoc();
+            dynamic srcOcc = ReferenceResolver.FindOccurrence(assy, request.SourceOccurrenceName);
+            string filePath = (string)srcOcc.OccurrenceFileName;
+            if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+                throw new FileNotFoundException($"Source occurrence file not found on disk: '{filePath}'.", filePath);
+
+            int beforeCount = (int)assy.Occurrences.Count;
+            double ox = 0, oy = 0, oz = 0, ax = 0, ay = 0, az = 0;
+            srcOcc.GetTransform(ref ox, ref oy, ref oz, ref ax, ref ay, ref az);
+
+            var created = new List<string>(expectedNew);
+            if (request.Mode == OccurrencePatternMode.Linear)
+            {
+                for (int ix = 0; ix < request.CountX; ix++)
+                {
+                    for (int iy = 0; iy < request.CountY; iy++)
+                    {
+                        if (ix == 0 && iy == 0) continue;
+                        double nx = ox + SeConstants.MmToM(ix * request.SpacingXMm);
+                        double ny = oy + SeConstants.MmToM(iy * request.SpacingYMm);
+                        dynamic? occ = assy.Occurrences.AddWithTransform(filePath, nx, ny, oz, ax, ay, az);
+                        if (occ is null)
+                            throw new InvalidOperationException($"Solid Edge failed to place linear pattern instance ({ix},{iy}).");
+                        created.Add(ComInterop.TryGetName(occ, $"Pattern_{ix}_{iy}"));
+                    }
+                }
+            }
+            else
+            {
+                bool fullCircle = Math.Abs(Math.Abs(request.TotalAngleDeg) - 360.0) < 1e-4;
+                double stepDeg = fullCircle
+                    ? request.TotalAngleDeg / request.CircularCount
+                    : request.TotalAngleDeg / (request.CircularCount - 1);
+
+                double cxM = SeConstants.MmToM(request.CenterXMm);
+                double cyM = SeConstants.MmToM(request.CenterYMm);
+                double rM = SeConstants.MmToM(request.RadiusMm);
+
+                for (int i = 0; i < request.CircularCount; i++)
+                {
+                    double posRad = SeConstants.DegToRad(request.StartAngleDeg + i * stepDeg);
+                    double deltaRotRad = SeConstants.DegToRad(i * stepDeg);
+                    double nx = cxM + rM * Math.Cos(posRad);
+                    double ny = cyM + rM * Math.Sin(posRad);
+                    double naz = request.RotateWithPattern ? az + deltaRotRad : az;
+                    if (i == 0)
+                    {
+                        if (Math.Abs(nx - ox) > 1e-5 || Math.Abs(ny - oy) > 1e-5 || Math.Abs(naz - az) > 1e-5)
+                            srcOcc.PutTransform(nx, ny, oz, ax, ay, naz);
+                        continue;
+                    }
+                    dynamic? occ = assy.Occurrences.AddWithTransform(filePath, nx, ny, oz, ax, ay, naz);
+                    if (occ is null)
+                        throw new InvalidOperationException($"Solid Edge failed to place circular pattern instance #{i}.");
+                    created.Add(ComInterop.TryGetName(occ, $"CircPattern_{i}"));
+                }
+            }
+
+            int afterCount = (int)assy.Occurrences.Count;
+            if (afterCount != beforeCount + expectedNew)
+                throw new InvalidOperationException($"Expected {beforeCount + expectedNew} occurrences after {request.Mode} pattern, but assembly has {afterCount}.");
+
+            ReferenceResolver.FitActiveView(assy);
+            return new OperationResult(
+                true,
+                $"Created {request.Mode} occurrence pattern from '{request.SourceOccurrenceName}' ({created.Count} new instance(s) added).",
+                request.SourceOccurrenceName,
+                new { CreatedOccurrences = created, TotalOccurrences = afterCount });
+        }, ct);
+
+    public Task<OperationResult> AutoExplodeAssemblyAsync(
+        double spreadDistanceMm = 50.0,
+        bool byIndividualPart = true,
+        bool bindAllSubassemblies = false,
+        CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (!double.IsFinite(spreadDistanceMm) || spreadDistanceMm <= 0)
+                throw new ArgumentOutOfRangeException(nameof(spreadDistanceMm), "Spread distance must be a finite positive number.");
+
+            dynamic assy = GetActiveDoc();
+            int occCount = (int)assy.Occurrences.Count;
+            if (occCount < 2)
+                throw new InvalidOperationException("AutoExplode requires at least 2 occurrences in the active assembly.");
+
+            // Snapshot pre-explode origins to verify observable displacement post-condition
+            var beforeOrigins = new (double X, double Y, double Z)[occCount];
+            for (int i = 1; i <= occCount; i++)
+            {
+                double ox = 0, oy = 0, oz = 0, ax = 0, ay = 0, az = 0;
+                assy.Occurrences.Item(i).GetTransform(ref ox, ref oy, ref oz, ref ax, ref ay, ref az);
+                beforeOrigins[i - 1] = (ox, oy, oz);
+            }
+
+            int technique = byIndividualPart ? SeConstants.SeByIndividualPart : SeConstants.SeBySubassemblyLevel;
+            object?[] callArgs =
+            [
+                SeConstants.SeTopLevelAssembly,
+                bindAllSubassemblies,
+                technique,
+                "",
+                SeConstants.MmToM(spreadDistanceMm),
+                ComInterop.NullDispatch
+            ];
+            ComInterop.InvokeByRef((object)assy, "AutoExplode", [3], _logger, callArgs);
+            string statusMsg = callArgs[3]?.ToString() ?? "";
+
+            int movedCount = 0;
+            for (int i = 1; i <= occCount; i++)
+            {
+                double ox = 0, oy = 0, oz = 0, ax = 0, ay = 0, az = 0;
+                assy.Occurrences.Item(i).GetTransform(ref ox, ref oy, ref oz, ref ax, ref ay, ref az);
+                var prev = beforeOrigins[i - 1];
+                if (Math.Abs(ox - prev.X) > 1e-5 || Math.Abs(oy - prev.Y) > 1e-5 || Math.Abs(oz - prev.Z) > 1e-5)
+                    movedCount++;
+            }
+
+            if (movedCount == 0 && !string.IsNullOrWhiteSpace(statusMsg) && !statusMsg.Contains("success", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Solid Edge AutoExplode reported error: '{statusMsg}'.");
+
+            ReferenceResolver.FitActiveView(assy);
+            return new OperationResult(
+                true,
+                $"Auto-exploded assembly (spread {spreadDistanceMm:F2} mm, {movedCount} occurrence(s) displaced, technique: {(byIndividualPart ? "ByIndividualPart" : "BySubassemblyLevel")}).",
+                null,
+                new { Status = statusMsg, SpreadDistanceMm = spreadDistanceMm, DisplacedOccurrences = movedCount });
+        }, ct);
+
+    public Task<AssemblyConfigurationResult> ManageAssemblyConfigurationAsync(
+        AssemblyConfigAction action,
+        string? name = null,
+        CancellationToken ct = default) =>
+        _session.RunOnStaAsync<AssemblyConfigurationResult>(() =>
+        {
+            // Hoist all parameter validation before touching COM
+            if (!Enum.IsDefined(action))
+                throw new ArgumentOutOfRangeException(nameof(action), $"Unsupported assembly configuration action: {action}.");
+            if ((action == AssemblyConfigAction.Add || action == AssemblyConfigAction.Apply) && string.IsNullOrWhiteSpace(name))
+                throw new ArgumentException($"Configuration name is required when action is {action}.", nameof(name));
+
+            dynamic assy = GetActiveDoc();
+            string trimmedName = name?.Trim() ?? "";
+            string msg;
+
+            switch (action)
+            {
+                case AssemblyConfigAction.List:
+                    msg = "Listed assembly configurations.";
+                    break;
+                case AssemblyConfigAction.Add:
+                    string docPath = "";
+                    try { docPath = (string?)assy.FullName ?? ""; }
+                    catch (Exception ex) { _logger.LogDebug(ex, "Could not read AssemblyDocument.FullName."); }
+                    if (string.IsNullOrWhiteSpace(docPath) || !File.Exists(docPath))
+                        throw new InvalidOperationException("Save the assembly (.asm) to disk before adding a configuration (Solid Edge writes .cfg alongside the saved assembly).");
+                    assy.Configurations.Add(trimmedName);
+                    msg = $"Added assembly configuration '{trimmedName}'.";
+                    break;
+                case AssemblyConfigAction.Apply:
+                    assy.Configurations.Apply(trimmedName);
+                    msg = $"Applied assembly configuration '{trimmedName}'.";
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(action), $"Unsupported assembly configuration action: {action}.");
+            }
+
+            dynamic configs = assy.Configurations;
+            int count = (int)configs.Count;
+            var names = new List<string>(count);
+            for (int i = 1; i <= count; i++)
+                names.Add(ComInterop.TryGetName(configs.Item(i), $"Config_{i}"));
+
+            string active = "";
+            try { active = (string?)assy.ActiveConfiguration ?? ""; }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not read AssemblyDocument.ActiveConfiguration."); }
+
+            if (action == AssemblyConfigAction.Add && !names.Contains(trimmedName, StringComparer.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Solid Edge did not register configuration '{trimmedName}'.");
+            if (action == AssemblyConfigAction.Apply && !string.Equals(active, trimmedName, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Solid Edge did not activate configuration '{trimmedName}' (active is '{active}').");
+
+            return new AssemblyConfigurationResult(active, names, msg);
+        }, ct);
+
+    public Task<OperationResult> SetOccurrenceGroundedAsync(string occurrenceName, bool grounded, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (string.IsNullOrWhiteSpace(occurrenceName))
+                throw new ArgumentException("Occurrence name cannot be empty.", nameof(occurrenceName));
+
+            dynamic assy = GetActiveDoc();
+            dynamic occ = ReferenceResolver.FindOccurrence(assy, occurrenceName);
+            int removed = RemoveGroundRelations(occ, _logger);
+
+            if (grounded)
+            {
+                dynamic? rel = assy.Relations3d.AddGround(occ);
+                if (rel is null)
+                    throw new InvalidOperationException($"Solid Edge failed to ground occurrence '{occurrenceName}'.");
+                ReferenceResolver.ValidateRelationStatus(rel, "Ground");
+                return new OperationResult(
+                    true,
+                    $"Grounded occurrence '{occurrenceName}'.",
+                    ComInterop.TryGetName(rel, "Ground"),
+                    new { Grounded = true, RemovedPriorGroundRelations = removed });
+            }
+
+            return new OperationResult(
+                true,
+                removed > 0
+                    ? $"Ungrounded occurrence '{occurrenceName}' (removed {removed} ground relation(s))."
+                    : $"Occurrence '{occurrenceName}' was already ungrounded.",
+                occurrenceName,
+                new { Grounded = false, RemovedGroundRelations = removed });
+        }, ct);
+
+    private static (object Face, int FaceIndex) ResolveAxialFace(object occObj, string occName, int requestedFaceIndex)
+    {
+        dynamic occ = occObj;
+        dynamic partDoc = occ.OccurrenceDocument;
+        dynamic model = ReferenceResolver.GetPrimaryModel(partDoc, requireBody: true);
+        dynamic faces = model.Body.Faces(SeConstants.IgQueryAll);
+        int faceCount = (int)faces.Count;
+
+        if (requestedFaceIndex > 0)
+        {
+            if (requestedFaceIndex > faceCount)
+                throw new ArgumentOutOfRangeException(nameof(requestedFaceIndex),
+                    $"Face index {requestedFaceIndex} is out of range (1..{faceCount}) on occurrence '{occName}'.");
+            dynamic f = faces.Item(requestedFaceIndex);
+            int gType = Convert.ToInt32(f.Geometry.Type);
+            if (gType != SeConstants.GntCylinder && gType != SeConstants.GntCone)
+                throw new ArgumentException($"Face #{requestedFaceIndex} on '{occName}' is not cylindrical or conical (cannot be used for an Axial mate).");
+            return (f, requestedFaceIndex);
+        }
+
+        for (int i = 1; i <= faceCount; i++)
+        {
+            dynamic f = faces.Item(i);
+            int gType = Convert.ToInt32(f.Geometry.Type);
+            if (gType == SeConstants.GntCylinder || gType == SeConstants.GntCone)
+                return (f, i);
+        }
+
+        throw new InvalidOperationException($"No cylindrical or conical B-rep face was found on occurrence '{occName}'.");
+    }
+
+    private static int RemoveGroundRelations(dynamic occ, ILogger logger)
+    {
+        dynamic rels = occ.Relations3d;
+        int count = (int)rels.Count;
+        var toDelete = new List<dynamic>();
+        for (int i = 1; i <= count; i++)
+        {
+            dynamic r = rels.Item(i);
+            bool hasType = false;
+            int objType = 0;
+            try { objType = Convert.ToInt32(r.Type); hasType = true; }
+            catch (Exception ex) { logger.LogDebug(ex, "Could not read Relation3d.Type on relation #{Index}.", i); }
+
+            if (hasType)
+            {
+                if (objType == SeConstants.IgGroundRelation3d)
+                    toDelete.Add(r);
+            }
+            else
+            {
+                string typeName = ComInterop.TryGetName(r, "");
+                if (typeName.Contains("Ground", StringComparison.OrdinalIgnoreCase))
+                    toDelete.Add(r);
+            }
+        }
+        foreach (dynamic r in toDelete)
+            r.Delete();
+        return toDelete.Count;
+    }
 }

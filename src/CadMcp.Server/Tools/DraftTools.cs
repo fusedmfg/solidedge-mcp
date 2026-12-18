@@ -60,4 +60,56 @@ public sealed class DraftTools(ICadBackend cad)
         var res = await cad.ListDraftAnnotationsAsync(ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
+
+    [McpServerTool(Name = "cad_list_draft_sheets"), Description("List all working sheets in the active Draft (.dft) document, showing index, name, active state, and drawing view count.")]
+    public async Task<string> ListDraftSheetsAsync(CancellationToken ct = default)
+    {
+        var res = await cad.ListDraftSheetsAsync(ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_manage_draft_sheet"), Description("Add, Activate, Rename, or Delete a working sheet in the active Draft (.dft) document.")]
+    public async Task<string> ManageDraftSheetAsync(
+        [Description("Action: Add, Activate, Rename, or Delete.")] string action,
+        [Description("Working sheet name or 1-based index (optional for Add; required for Activate, Rename, Delete).")] string? sheetNameOrIndex = null,
+        [Description("New sheet name (required when action is Rename).")] string? newName = null,
+        CancellationToken ct = default)
+    {
+        var parsed = EnumParser.ParseStrict<DraftSheetAction>(action, nameof(action));
+        var res = await cad.ManageDraftSheetAsync(parsed, sheetNameOrIndex, newName, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_detail_view"), Description("Add a circular magnified detail view from an existing parent drawing view on the active Draft (.dft) sheet.")]
+    public async Task<string> AddDetailViewAsync(
+        [Description("1-based parent drawing view index (from cad_list_drawing_views).")] int sourceViewIndex,
+        [Description("Detail envelope center X on sheet (mm).")] double centerXMm,
+        [Description("Detail envelope center Y on sheet (mm).")] double centerYMm,
+        [Description("Detail envelope circle radius on sheet (mm).")] double radiusMm,
+        [Description("Magnification scale factor (e.g. 2.0 for 2:1).")] double scale,
+        [Description("Target detail view center X on sheet (mm).")] double targetXMm,
+        [Description("Target detail view center Y on sheet (mm).")] double targetYMm,
+        [Description("Create an independent detail view (default false).")] bool independent = false,
+        CancellationToken ct = default)
+    {
+        var req = new DetailViewRequest(sourceViewIndex, centerXMm, centerYMm, radiusMm, scale, targetXMm, targetYMm, independent);
+        var res = await cad.AddDetailViewAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_section_view"), Description("Add a 2D cross-section view by placing a cutting plane line across a parent drawing view on the active Draft (.dft) sheet.")]
+    public async Task<string> AddSectionViewAsync(
+        [Description("1-based parent drawing view index (from cad_list_drawing_views).")] int sourceViewIndex,
+        [Description("Cutting plane line start X on sheet (mm).")] double lineStartXMm,
+        [Description("Cutting plane line start Y on sheet (mm).")] double lineStartYMm,
+        [Description("Cutting plane line end X on sheet (mm).")] double lineEndXMm,
+        [Description("Cutting plane line end Y on sheet (mm).")] double lineEndYMm,
+        [Description("Target section view center X on sheet (mm).")] double targetXMm,
+        [Description("Target section view center Y on sheet (mm).")] double targetYMm,
+        CancellationToken ct = default)
+    {
+        var req = new SectionViewRequest(sourceViewIndex, lineStartXMm, lineStartYMm, lineEndXMm, lineEndYMm, targetXMm, targetYMm);
+        var res = await cad.AddSectionViewAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
 }

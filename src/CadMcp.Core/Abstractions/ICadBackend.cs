@@ -146,5 +146,31 @@ public interface ICadBackend : IAsyncDisposable
     Task<OperationResult> SplitBodyAsync(string bodyNameOrIndex, PlaneReference splitPlane, double planeOffsetMm = 0, CancellationToken ct = default);
     Task<OperationResult> CreateExtrudedSurfaceAsync(IReadOnlyList<Point2D> pathPointsMm, double depthMm, PlaneReference plane = default, double planeOffsetMm = 0, ExtrudeDirection direction = ExtrudeDirection.Positive, bool closedProfile = false, bool wantEndCaps = false, CancellationToken ct = default);
     Task<OperationResult> CreateOffsetSurfaceAsync(int faceIndex, double offsetMm, bool flipSide = false, CancellationToken ct = default);
-    Task<OperationResult> ThickenSurfaceAsync(int surfaceIndex, double thicknessMm, ExtrudeDirection direction = ExtrudeDirection.Positive, bool fromOffsetSurfaces = false, CancellationToken ct = default);
+    Task<OperationResult> ThickenSurfaceAsync(int surfaceIndex, double thicknessMm, ExtrudeDirection direction = ExtrudeDirection.Positive, bool fromOffsetSurfaces = false, string? surfaceCollection = null, CancellationToken ct = default);
+
+    // Tier 3: Assembly Cylindrical/Axial Mates, Occurrence Patterns, AutoExplode, Configurations & Grounding
+    Task<OperationResult> AddAxialMateAsync(AxialMateRequest request, CancellationToken ct = default);
+    Task<OperationResult> PatternOccurrenceAsync(OccurrencePatternRequest request, CancellationToken ct = default);
+    Task<OperationResult> AutoExplodeAssemblyAsync(double spreadDistanceMm = 50.0, bool byIndividualPart = true, bool bindAllSubassemblies = false, CancellationToken ct = default);
+    Task<AssemblyConfigurationResult> ManageAssemblyConfigurationAsync(AssemblyConfigAction action, string? name = null, CancellationToken ct = default);
+    Task<OperationResult> SetOccurrenceGroundedAsync(string occurrenceName, bool grounded, CancellationToken ct = default);
+
+    // Tier 3: Advanced Construction Surfaces & Face Deletion
+    Task<OperationResult> CreateRevolvedSurfaceAsync(IReadOnlyList<Point2D> pathPointsMm, Point2D axisStartMm, Point2D axisEndMm, double angleDeg = 360.0, PlaneReference plane = default, double planeOffsetMm = 0, bool closedProfile = false, bool wantEndCaps = false, bool flipDirection = false, CancellationToken ct = default);
+    Task<OperationResult> CreateCopySurfaceAsync(int faceIndex, CancellationToken ct = default);
+    Task<IReadOnlyList<ConstructionSurfaceInfo>> ListConstructionSurfacesAsync(CancellationToken ct = default);
+    Task<OperationResult> DeleteFacesAsync(string featureName, bool heal = true, CancellationToken ct = default);
+
+    // Tier 3: Sheet Metal Advanced Forming (Normal Cutout, Dimple, Louver, Unbend, Rebend)
+    Task<OperationResult> AddSheetMetalNormalCutoutAsync(SheetMetalNormalCutoutRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddSheetMetalDimpleAsync(SheetMetalDimpleRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddSheetMetalLouverAsync(SheetMetalLouverRequest request, CancellationToken ct = default);
+    Task<OperationResult> UnbendSheetMetalAsync(int? referenceFaceIndex = null, int? bendFaceIndex = null, CancellationToken ct = default);
+    Task<OperationResult> RebendSheetMetalAsync(int? unbentFaceIndex = null, CancellationToken ct = default);
+
+    // Tier 3: 2D Draft Multi-Sheet, Detail Views & Section Views
+    Task<IReadOnlyList<DraftSheetInfo>> ListDraftSheetsAsync(CancellationToken ct = default);
+    Task<OperationResult> ManageDraftSheetAsync(DraftSheetAction action, string? sheetNameOrIndex = null, string? newName = null, CancellationToken ct = default);
+    Task<OperationResult> AddDetailViewAsync(DetailViewRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddSectionViewAsync(SectionViewRequest request, CancellationToken ct = default);
 }
