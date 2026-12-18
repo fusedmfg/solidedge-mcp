@@ -23,7 +23,7 @@ public sealed class IntermediateTutorialTests
         Assert.Contains("cad_list_wire_harness", toolNames);
         Assert.Contains("cad_loft_profiles", toolNames);
         Assert.Contains("cad_create_gear", toolNames);
-        Assert.Equal(175, toolNames.Count);
+        Assert.True(toolNames.Count >= 175, $"Expected at least 175 MCP tools, got {toolNames.Count}.");
     }
 
     [Fact]

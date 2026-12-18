@@ -1059,8 +1059,13 @@ public sealed class RecordingCadBackend : ICadBackend
         Task.FromResult(new OperationResult(true, "GearMate", "GearMate_1"));
     public Task<OperationResult> AddAxialWithParallelOffsetMateAsync(AxialOffsetMateRequest request, CancellationToken ct = default) =>
         Task.FromResult(new OperationResult(true, "AxialOffsetMate", "AxialOffsetMate_1"));
-    public Task<OperationResult> AddAngularMateAsync(AngularMateRequest request, CancellationToken ct = default) =>
-        Task.FromResult(new OperationResult(true, "AngularMate", "AngularMate_1"));
+    public Task<OperationResult> AddAngularMateAsync(AngularMateRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        string range = request.RangeLowDeg.HasValue ? $",range=[{request.RangeLowDeg},{request.RangeHighDeg}]" : "";
+        _callLog.Add($"AddAngularMate({request.Occurrence1Name},{request.Occurrence2Name},deg={request.AngleDeg}{range})");
+        return Task.FromResult(new OperationResult(true, "AngularMate", "AngularMate_1"));
+    }
     public Task<OperationResult> AddTangentMateAsync(TangentMateRequest request, CancellationToken ct = default) =>
         Task.FromResult(new OperationResult(true, "TangentMate", "TangentMate_1"));
     public Task<OperationResult> AddPointMateAsync(PointMateRequest request, CancellationToken ct = default) =>
@@ -1155,6 +1160,41 @@ public sealed class RecordingCadBackend : ICadBackend
     {
         EnsureActiveDoc();
         return Task.FromResult(new WireHarnessSummary(1, 1, [new(1, "Wire 1", "Wire", "18AWG", 120.0, 120.0, 3.0, 255)]));
+    }
+
+    public Task<OperationResult> SetAssemblyRelationRangeAsync(int relationIndex, double rangeLow, double rangeHigh, bool enabled = true, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"SetRelationRange(#{relationIndex},[{rangeLow},{rangeHigh}],en={enabled})");
+        return Task.FromResult(new OperationResult(true, $"Range [{rangeLow}, {rangeHigh}] set on relation #{relationIndex}.", $"Relation_{relationIndex}"));
+    }
+
+    public Task<OperationResult> MoveToSynchronousAsync(string? featureName = null, bool extendSelection = true, bool ignoreWarnings = true, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"MoveToSynchronous({featureName ?? "all"})");
+        return Task.FromResult(new OperationResult(true, "Moved to Synchronous mode.", featureName ?? "Feature_1"));
+    }
+
+    public Task<OperationResult> SyncMoveFacesAsync(SyncMoveFacesRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"SyncMoveFaces({request.FaceIndices.Count}faces,d={request.DistanceMm})");
+        return Task.FromResult(new OperationResult(true, $"Moved {request.FaceIndices.Count} face(s) by {request.DistanceMm} mm.", "SyncLinearMove"));
+    }
+
+    public Task<OperationResult> SyncRotateFacesAsync(SyncRotateFacesRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"SyncRotateFaces({request.FaceIndices.Count}faces,deg={request.AngleDeg})");
+        return Task.FromResult(new OperationResult(true, $"Rotated {request.FaceIndices.Count} face(s) by {request.AngleDeg} deg.", "SyncRotate"));
+    }
+
+    public Task<OperationResult> SyncRadiateFacesAsync(SyncRadiateFacesRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"SyncRadiateFaces({request.FaceIndices.Count}faces,dr={request.DeltaRadiusMm})");
+        return Task.FromResult(new OperationResult(true, $"Radiated {request.FaceIndices.Count} face(s) by {request.DeltaRadiusMm} mm.", "SyncRadiate"));
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;

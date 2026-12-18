@@ -341,6 +341,13 @@ internal static class SeConstants
     public const int IgDimTypeLinear = 1;
     public const int IgDimAxisModeDefault = 1;
 
+    // Advanced Tutorials (#33) / Tier 7 (#6): Synchronous Direct Editing Constants
+    public const int SeMoveConnectedFaceTypeExtendTrim = 0;
+    public const int SeMoveConnectedFaceTypeTip = 1;
+    public const int SeMoveConnectedFaceTypeLift = 2;
+    public const int IgSelectSetMovePrecedence = 1;
+    public const int IgModelMovePrecedence = 2;
+
     // GNTTypePropertyConstants (verified via Solid Edge 2026 live topology)
     public const int GntPlane = -1909484335;
     public const int GntCylinder = -114972029;

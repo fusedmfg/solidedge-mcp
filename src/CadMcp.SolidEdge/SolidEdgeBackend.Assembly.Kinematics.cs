@@ -143,6 +143,15 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentException("Occurrence2Name cannot be empty.", nameof(request));
             if (!double.IsFinite(request.AngleDeg))
                 throw new ArgumentOutOfRangeException(nameof(request), "AngleDeg must be a finite number.");
+            if (request.RangeLowDeg.HasValue != request.RangeHighDeg.HasValue)
+                throw new ArgumentException("Both RangeLowDeg and RangeHighDeg must be provided together when configuring an angular range limit.", nameof(request));
+            if (request.RangeLowDeg.HasValue && request.RangeHighDeg.HasValue)
+            {
+                if (!double.IsFinite(request.RangeLowDeg.Value) || !double.IsFinite(request.RangeHighDeg.Value))
+                    throw new ArgumentOutOfRangeException(nameof(request), "RangeLowDeg and RangeHighDeg must be finite numbers.");
+                if (request.RangeLowDeg.Value > request.RangeHighDeg.Value)
+                    throw new ArgumentOutOfRangeException(nameof(request), $"RangeLowDeg ({request.RangeLowDeg.Value}) cannot exceed RangeHighDeg ({request.RangeHighDeg.Value}).");
+            }
 
             dynamic assy = GetActiveDoc();
             ReferenceResolver.RequireDocumentType(assy, "AddAngularMate", SeConstants.IgAssemblyDocument, SeConstants.IgSyncAssemblyDocument);
@@ -189,15 +198,143 @@ public sealed partial class SolidEdgeBackend
                 throw new InvalidOperationException($"Solid Edge failed to create Angular mate between '{name1}' and '{name2}'.");
 
             dynamic rel = relObj;
+            if (request.RangeLowDeg.HasValue && request.RangeHighDeg.HasValue)
+            {
+                try
+                {
+                    ApplyRelationRange((object)rel, true, request.RangeLowDeg.Value, request.RangeHighDeg.Value, true);
+                }
+                catch
+                {
+                    TryDeleteRelation(rel, "AngularMate");
+                    throw;
+                }
+            }
             ValidateOrDeleteRelation(rel, "AngularMate");
             double actualDeg = Math.Round(SeConstants.RadToDeg(Convert.ToDouble(rel.Angle)), 4);
+            double? actualLowDeg = request.RangeLowDeg.HasValue ? Math.Round(SeConstants.RadToDeg(Convert.ToDouble(rel.RangeLow)), 4) : null;
+            double? actualHighDeg = request.RangeHighDeg.HasValue ? Math.Round(SeConstants.RadToDeg(Convert.ToDouble(rel.RangeHigh)), 4) : null;
             ReferenceResolver.FitActiveView(assy);
+            string rangeNote = actualLowDeg.HasValue ? $", range [{actualLowDeg:F2}, {actualHighDeg:F2}] deg" : "";
             return new OperationResult(
                 true,
-                $"Added Angular mate ({actualDeg:F2} deg) between '{name1}' and '{name2}'.",
+                $"Added Angular mate ({actualDeg:F2} deg{rangeNote}) between '{name1}' and '{name2}'.",
                 ComInterop.TryGetName(rel, "AngularMate"),
-                new { AngleDeg = actualDeg });
+                new { AngleDeg = actualDeg, RangeLowDeg = actualLowDeg, RangeHighDeg = actualHighDeg });
         }, ct);
+
+    public Task<OperationResult> SetAssemblyRelationRangeAsync(int relationIndex, double rangeLow, double rangeHigh, bool enabled = true, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (relationIndex < 1)
+                throw new ArgumentOutOfRangeException(nameof(relationIndex), "relationIndex must be >= 1.");
+            if (!double.IsFinite(rangeLow) || !double.IsFinite(rangeHigh))
+                throw new ArgumentOutOfRangeException(nameof(rangeLow), "rangeLow and rangeHigh must be finite numbers.");
+            if (enabled && rangeLow > rangeHigh)
+                throw new ArgumentOutOfRangeException(nameof(rangeLow), $"rangeLow ({rangeLow}) cannot exceed rangeHigh ({rangeHigh}).");
+
+            dynamic assy = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(assy, "SetAssemblyRelationRange", SeConstants.IgAssemblyDocument, SeConstants.IgSyncAssemblyDocument);
+            dynamic rels = assy.Relations3d;
+            int count = (int)rels.Count;
+            if (relationIndex > count)
+                throw new ArgumentOutOfRangeException(nameof(relationIndex), $"relationIndex {relationIndex} is out of range (1..{count}).");
+
+            dynamic rel = rels.Item(relationIndex);
+            int typeCode = Convert.ToInt32(rel.Type);
+            bool isAngular = typeCode == SeConstants.IgAngularRelation3d;
+            bool isPlanar = typeCode == SeConstants.IgPlanarRelation3d;
+            if (!isAngular && !isPlanar)
+                throw new NotSupportedException($"Relation #{relationIndex} ({DescribeRelationType(typeCode)}) does not support range limits. Only Angular and Planar relations support range limits.");
+
+            bool priorEnabled = isAngular ? (bool)rel.RangedAngle : (bool)rel.RangedOffset;
+            double? priorLow = priorEnabled ? Convert.ToDouble(rel.RangeLow) : null;
+            double? priorHigh = priorEnabled ? Convert.ToDouble(rel.RangeHigh) : null;
+
+            try
+            {
+                ApplyRelationRange((object)rel, isAngular, rangeLow, rangeHigh, enabled);
+                ReferenceResolver.ValidateRelationStatus(rel, isAngular ? "AngularRange" : "PlanarRange");
+            }
+            catch
+            {
+                try
+                {
+                    if (isAngular) rel.RangedAngle = priorEnabled;
+                    else rel.RangedOffset = priorEnabled;
+                    if (priorEnabled && priorLow.HasValue && priorHigh.HasValue)
+                    {
+                        double curHigh = Convert.ToDouble(rel.RangeHigh);
+                        if (priorLow.Value > curHigh) { rel.RangeHigh = priorHigh.Value; rel.RangeLow = priorLow.Value; }
+                        else { rel.RangeLow = priorLow.Value; rel.RangeHigh = priorHigh.Value; }
+                    }
+                }
+                catch (Exception rollbackEx)
+                {
+                    _logger.LogDebug(rollbackEx, "Best-effort rollback of relation #{Index} range state failed.", relationIndex);
+                }
+                throw;
+            }
+
+            double? actualLow = enabled
+                ? (isAngular ? Math.Round(SeConstants.RadToDeg(Convert.ToDouble(rel.RangeLow)), 4) : Math.Round(SeConstants.MToMm(Convert.ToDouble(rel.RangeLow)), 4))
+                : null;
+            double? actualHigh = enabled
+                ? (isAngular ? Math.Round(SeConstants.RadToDeg(Convert.ToDouble(rel.RangeHigh)), 4) : Math.Round(SeConstants.MToMm(Convert.ToDouble(rel.RangeHigh)), 4))
+                : null;
+            string unit = isAngular ? "deg" : "mm";
+            return new OperationResult(
+                true,
+                enabled
+                    ? $"Set {(isAngular ? "Angular" : "Planar")} relation #{relationIndex} range limit to [{actualLow:F2}, {actualHigh:F2}] {unit}."
+                    : $"Disabled range limit on {(isAngular ? "Angular" : "Planar")} relation #{relationIndex}.",
+                ComInterop.TryGetName(rel, $"Relation_{relationIndex}"),
+                new { RelationIndex = relationIndex, Enabled = enabled, RangeLow = actualLow, RangeHigh = actualHigh, Units = unit });
+        }, ct);
+
+    private static void ApplyRelationRange(dynamic rel, bool isAngular, double rangeLow, double rangeHigh, bool enabled)
+    {
+        if (isAngular)
+            rel.RangedAngle = enabled;
+        else
+            rel.RangedOffset = enabled;
+
+        bool actualEnabled = isAngular ? (bool)rel.RangedAngle : (bool)rel.RangedOffset;
+        if (actualEnabled != enabled)
+            throw new InvalidOperationException($"Solid Edge did not update {(isAngular ? "RangedAngle" : "RangedOffset")} to {enabled}.");
+
+        if (!enabled)
+            return;
+
+        double lowSi = isAngular ? SeConstants.DegToRad(rangeLow) : SeConstants.MmToM(rangeLow);
+        double highSi = isAngular ? SeConstants.DegToRad(rangeHigh) : SeConstants.MmToM(rangeHigh);
+
+        // Solid Edge silently clamps RangeLow if assigned above the current RangeHigh (which defaults to 0).
+        // Set whichever bound expands the interval first so neither assignment is clamped.
+        double currentHigh = Convert.ToDouble(rel.RangeHigh);
+        if (lowSi > currentHigh)
+        {
+            rel.RangeHigh = highSi;
+            rel.RangeLow = lowSi;
+        }
+        else
+        {
+            rel.RangeLow = lowSi;
+            rel.RangeHigh = highSi;
+        }
+
+        double readLow = Convert.ToDouble(rel.RangeLow);
+        double readHigh = Convert.ToDouble(rel.RangeHigh);
+        double tol = isAngular ? 1e-3 : 1e-5;
+        if (Math.Abs(readLow - lowSi) > tol || Math.Abs(readHigh - highSi) > tol)
+        {
+            string unit = isAngular ? "deg" : "mm";
+            double gotLow = isAngular ? SeConstants.RadToDeg(readLow) : SeConstants.MToMm(readLow);
+            double gotHigh = isAngular ? SeConstants.RadToDeg(readHigh) : SeConstants.MToMm(readHigh);
+            throw new InvalidOperationException(
+                $"Solid Edge did not persist range [{rangeLow:F2}, {rangeHigh:F2}] {unit} (read back [{gotLow:F2}, {gotHigh:F2}] {unit}). Ensure the current mate value lies within the range.");
+        }
+    }
 
     public Task<OperationResult> AddTangentMateAsync(TangentMateRequest request, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>

@@ -254,4 +254,11 @@ public interface ICadBackend : IAsyncDisposable
     // Electrical Wire Harness & 3D Route Paths (#32 / Tier 9 #12)
     Task<OperationResult> AddWireHarnessConductorAsync(WireHarnessConductorRequest request, CancellationToken ct = default);
     Task<WireHarnessSummary> ListWireHarnessAsync(CancellationToken ct = default);
+
+    // Advanced Tutorials (#33): Assembly Range Limits (G9) & Synchronous Direct Editing (G10 / Tier 7 #6)
+    Task<OperationResult> SetAssemblyRelationRangeAsync(int relationIndex, double rangeLow, double rangeHigh, bool enabled = true, CancellationToken ct = default);
+    Task<OperationResult> MoveToSynchronousAsync(string? featureName = null, bool extendSelection = true, bool ignoreWarnings = true, CancellationToken ct = default);
+    Task<OperationResult> SyncMoveFacesAsync(SyncMoveFacesRequest request, CancellationToken ct = default);
+    Task<OperationResult> SyncRotateFacesAsync(SyncRotateFacesRequest request, CancellationToken ct = default);
+    Task<OperationResult> SyncRadiateFacesAsync(SyncRadiateFacesRequest request, CancellationToken ct = default);
 }

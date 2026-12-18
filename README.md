@@ -4,8 +4,8 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4.svg)](https://dotnet.microsoft.com/)
-[![MCP Tools: 175](https://img.shields.io/badge/MCP%20Tools-175-0ea5e9.svg)](#complete-tool-catalog-175-mcp-tools)
-[![Live Solid Edge 2026 Verified](https://img.shields.io/badge/Solid%20Edge%202026-208%2F208%20Tests%20Passing-16a34a.svg)](#live-verified-engineering-benchmark)
+[![MCP Tools: 180](https://img.shields.io/badge/MCP%20Tools-180-0ea5e9.svg)](#complete-tool-catalog-180-mcp-tools)
+[![Live Solid Edge 2026 Verified](https://img.shields.io/badge/Solid%20Edge%202026-215%2F215%20Tests%20Passing-16a34a.svg)](#live-verified-engineering-benchmark)
 
 **SolidEdge-MCP** is an open-source [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that gives AI agents—**Claude, Gemini, Cursor, VS Code Copilot, Windsurf, and OpenAI Codex**—direct, reliable control over **Siemens Solid Edge 2026**.
 
@@ -33,6 +33,13 @@ Instead of generating fragile STL meshes or hallucinated macros, your AI assista
 | :---: | :---: | :---: |
 | ![F1 Racecar](docs/showcase/intermediate-05-f1-racecar.png) | ![KitBot Chassis](docs/showcase/intermediate-06-kitbot-chassis.png) | ![FIRST Robot Wiring](docs/showcase/intermediate-07-robot-wiring.png) |
 | Smooth `Ellipse`-lofted monocoque, sidepods, cockpit cutout, carbon wings, gold-rimmed slicks, phase-clocked zero-interference rear drive gears | Sheet-metal C-channel rails, 4× drive wheels, 18T:36T phase-clocked gearbox (`cad_create_gear` + `cad_add_gear_mate`) with verified 40°:20° zero-interference kinematic sweep | Control board with 12V battery, PDP, roboRIO, 2× motor controllers, and 5 color-coded 3D physical conductors (`cad_add_wire_harness_conductor` + `cad_list_wire_harness`) |
+
+*Advanced Tier — Issue [#33](https://github.com/fusedmfg/solidedge-mcp/issues/33) (3 end-to-end tutorials closing generalized gaps G9–G10: Assembly Mate Range Limits and Synchronous Direct Editing — `MoveToSynchronous`, `SyncMoveFaces`, `SyncRotateFaces`, `SyncRadiateFaces`):*
+
+| #1 Robot Claw (Meshing Gears + Range Limits) | #2 Building a Wind Turbine (Airfoil Loft + 3D Print) | #3 Edit the Wind Turbine (GeoCAM Sync Edits) |
+| :---: | :---: | :---: |
+| ![Robot Claw](docs/showcase/advanced-01-robot-claw.png) | ![Wind Turbine](docs/showcase/advanced-02-wind-turbine.png) | ![GeoCAM Wind Turbine Sync Edit](docs/showcase/advanced-03-geocam-wind-turbine-edit.png) |
+| Machined chassis with lightening slot & end-stop lugs, dual stepped stainless shafts, phase-clocked 18T:18T spur gears (`cad_create_gear` + `cad_add_gear_mate`), opposing pincer jaws, ranged angular mate (`cad_set_assembly_relation_range`), verified 0-interference coupled articulation | 4-station twisted NACA-airfoil spline-lofted blades (`cad_loft_profiles`, 0-fault manifold + 3D-print `.stl`), revolved ogive spinner hub, nacelle, tapered tower & 6-bolt baseplate assembled with 3×120° blades | Ordered-to-Synchronous conversion (`cad_move_to_synchronous`), +22 mm nacelle stretch (`cad_sync_move_faces`), 8° aerodynamic roof tilt (`cad_sync_rotate_faces`), Ø36→Ø44 mm hub radiate (`cad_sync_radiate_faces`), and `BlueSurf` dorsal fairing |
 
 ---
 
@@ -70,7 +77,7 @@ Instead of generating fragile STL meshes or hallucinated macros, your AI assista
 
 ## Live-Verified Engineering Benchmark
 
-Every release is validated against a **190-test automated suite** including **18 real-world multi-domain CAD models** and dedicated **Tier 1–Tier 6 live COM integration tests** executed end-to-end inside live **Siemens Solid Edge 2026**, asserting real physical and kinematic post-conditions (positive volume, exact Boolean/scale/split/thicken volume conservation, lofted/swept/stitched/trimmed/ruled/bounded/BlueSurf/mid-surface/extended/intersected surface area & face counts, 3D construction curves, coupled gear ratios, stepped kinematic collision sweeps, axial/angular/tangent/point/center-plane/CSYS/rigid-set mates, adjustable subassemblies, family of assemblies & alternate position members, 3D PMI/MBD dimensions & GD&T, bent/unbent/rebent sheet metal heights, dimples/louvers/normal cutouts/gussets/closed corners/etches, parts lists, multi-sheet detail/section/auxiliary/broken-out views, weld/datum-target/edge-condition/GD&T symbols, bend & general tables, non-empty CAD exports, and rendered PNG sizes):
+Every release is validated against a **215-test automated suite** including **18 real-world multi-domain CAD models**, **13 end-to-end Solid Edge tutorials (Beginner → Intermediate → Advanced)**, and dedicated **Tier 1–Tier 6 live COM integration tests** executed end-to-end inside live **Siemens Solid Edge 2026**, asserting real physical and kinematic post-conditions (positive volume, exact Boolean/scale/split/thicken volume conservation, lofted/swept/stitched/trimmed/ruled/bounded/BlueSurf/mid-surface/extended/intersected surface area & face counts, 3D construction curves, coupled gear ratios, ranged assembly mate limits, synchronous direct face edits, stepped kinematic collision sweeps, axial/angular/tangent/point/center-plane/CSYS/rigid-set mates, adjustable subassemblies, family of assemblies & alternate position members, 3D PMI/MBD dimensions & GD&T, bent/unbent/rebent sheet metal heights, dimples/louvers/normal cutouts/gussets/closed corners/etches, parts lists, multi-sheet detail/section/auxiliary/broken-out views, weld/datum-target/edge-condition/GD&T symbols, bend & general tables, non-empty CAD exports, and rendered PNG sizes):
 
 * **Power Transmission:** ISO spur gear (`24T m=2`), ANSI helical pinion (`18T DP=12, 15°`), matched 2:1 gear reduction plate
 * **Fasteners & Shafts:** ISO M12×1.75 hex bolt (3D thread), ANSI 1/4-20 UNC hex nut (3D internal thread), stepped drive shaft with M10×1.25 fine thread
@@ -102,7 +109,7 @@ solidedge-mcp configure claude   # or: cursor | vscode | windsurf | codex
 dotnet build SolidEdgeMcp.slnx --nologo -v q
 dotnet test SolidEdgeMcp.slnx --nologo -v q
 
-# Run full live Siemens Solid Edge 2026 verification suite (190/190 tests)
+# Run full live Siemens Solid Edge 2026 verification suite (215/215 tests)
 $env:SOLIDEDGE_LIVE_TESTS = "1"
 dotnet test SolidEdgeMcp.slnx --no-build --nologo -v q
 
@@ -114,20 +121,21 @@ For step-by-step setup with **Claude Desktop, Cursor, VS Code Copilot, Gemini CL
 
 ---
 
-## Complete Tool Catalog (175 MCP Tools)
+## Complete Tool Catalog (180 MCP Tools)
 
 <details>
-<summary><strong>Click to expand all 175 MCP tools across 13 domains</strong></summary>
+<summary><strong>Click to expand all 180 MCP tools across 14 domains</strong></summary>
 
 * **Session & Documents (7):** `cad_connect`, `cad_status`, `cad_new_part`, `cad_open_document`, `cad_save_document`, `cad_close_document`, `cad_list_documents`
 * **3D Parametric Modeling (12):** `cad_extrude_box`, `cad_extrude_cylinder`, `cad_extrude_polygon`, `cad_extrude_slot`, `cad_extrude_spline`, `cad_extrude_sketch`, `cad_extrude_text`, `cad_revolve_profile`, `cad_create_hole`, `cad_fillet_all_edges`, `cad_chamfer_all_edges`, `cad_list_features`
+* **Synchronous Direct Editing (4):** `cad_move_to_synchronous`, `cad_sync_move_faces`, `cad_sync_rotate_faces`, `cad_sync_radiate_faces`
 * **Feature Lifecycle (4):** `cad_set_feature_suppressed`, `cad_rename_feature`, `cad_reorder_feature`, `cad_delete_feature`
 * **Multi-Body, Booleans, Scaling & Splitting (6):** `cad_list_bodies`, `cad_add_body`, `cad_activate_body`, `cad_boolean_bodies`, `cad_scale_body`, `cad_split_body`
 * **Construction Surfaces, Surface Editing, 3D Curves, Face Deletion & Thicken (22):** `cad_create_extruded_surface`, `cad_create_offset_surface`, `cad_create_revolved_surface`, `cad_create_copy_surface`, `cad_create_lofted_surface`, `cad_create_swept_surface`, `cad_stitch_surfaces`, `cad_trim_surface`, `cad_extend_surface`, `cad_intersect_surfaces`, `cad_split_curve`, `cad_create_intersection_curve`, `cad_create_derived_curve`, `cad_create_cross_curve`, `cad_create_isocline_curve`, `cad_create_ruled_surface`, `cad_create_bounded_surface`, `cad_create_blue_surf`, `cad_create_mid_surface`, `cad_list_construction_surfaces`, `cad_delete_faces`, `cad_thicken_surface`
 * **Topology Query, Selective Finishing & Patterns (7):** `cad_query_faces`, `cad_query_edges`, `cad_fillet_edges`, `cad_chamfer_edges`, `cad_circular_pattern`, `cad_linear_pattern`, `cad_mirror_features`
 * **Advanced Solid Features (6):** `cad_loft_profiles`, `cad_sweep_profile`, `cad_shell_body`, `cad_add_draft`, `cad_add_rib`, `cad_create_datum_plane`
 * **ISO & ANSI Engineering (5):** `cad_calculate_thread`, `cad_list_standard_threads`, `cad_create_thread`, `cad_calculate_gear`, `cad_create_gear`
-* **Assemblies, Complete 3D Mates, Kinematics, Wire Harness, Patterns, Explode, Families, Interference & BOM (31):** `cad_new_assembly`, `cad_add_occurrence`, `cad_list_occurrences`, `cad_add_mate`, `cad_add_axial_mate`, `cad_add_axial_offset_mate`, `cad_add_gear_mate`, `cad_add_angular_mate`, `cad_add_tangent_mate`, `cad_add_point_mate`, `cad_add_center_plane_mate`, `cad_add_coordinate_system_mate`, `cad_add_rigid_set`, `cad_list_assembly_relations`, `cad_manage_assembly_relation`, `cad_drag_component`, `cad_kinematic_sweep`, `cad_add_wire_harness_conductor`, `cad_list_wire_harness`, `cad_pattern_occurrence`, `cad_auto_explode_assembly`, `cad_manage_assembly_configuration`, `cad_set_occurrence_grounded`, `cad_set_subassembly_adjustable`, `cad_create_assembly_family`, `cad_manage_assembly_family_member`, `cad_check_interference`, `cad_get_occurrence_transform`, `cad_set_occurrence_transform`, `cad_update_occurrence`, `cad_extract_assembly_bom`
+* **Assemblies, Complete 3D Mates, Range Limits, Kinematics, Wire Harness, Patterns, Explode, Families, Interference & BOM (32):** `cad_new_assembly`, `cad_add_occurrence`, `cad_list_occurrences`, `cad_add_mate`, `cad_add_axial_mate`, `cad_add_axial_offset_mate`, `cad_add_gear_mate`, `cad_add_angular_mate`, `cad_add_tangent_mate`, `cad_add_point_mate`, `cad_add_center_plane_mate`, `cad_add_coordinate_system_mate`, `cad_add_rigid_set`, `cad_list_assembly_relations`, `cad_manage_assembly_relation`, `cad_set_assembly_relation_range`, `cad_drag_component`, `cad_kinematic_sweep`, `cad_add_wire_harness_conductor`, `cad_list_wire_harness`, `cad_pattern_occurrence`, `cad_auto_explode_assembly`, `cad_manage_assembly_configuration`, `cad_set_occurrence_grounded`, `cad_set_subassembly_adjustable`, `cad_create_assembly_family`, `cad_manage_assembly_family_member`, `cad_check_interference`, `cad_get_occurrence_transform`, `cad_set_occurrence_transform`, `cad_update_occurrence`, `cad_extract_assembly_bom`
 * **Sheet Metal, Forming & Bend Tables (17):** `cad_new_sheet_metal`, `cad_add_sheet_metal_tab`, `cad_add_sheet_metal_flange`, `cad_export_flat_pattern_dxf`, `cad_get_sheet_metal_bend_table`, `cad_set_sheet_metal_globals`, `cad_add_sheet_metal_hem`, `cad_add_sheet_metal_jog`, `cad_add_contour_flange`, `cad_add_normal_cutout`, `cad_add_sheet_metal_dimple`, `cad_add_sheet_metal_louver`, `cad_unbend_sheet_metal`, `cad_rebend_sheet_metal`, `cad_add_sheet_metal_gusset`, `cad_add_sheet_metal_close_corner`, `cad_add_sheet_metal_etch`
 * **2D Engineering Drawings, Multi-Sheet, Views, Engineering Symbols, GD&T & Tables (24):** `cad_new_draft`, `cad_add_drawing_views`, `cad_export_drawing_pdf`, `cad_list_drawing_views`, `cad_add_drawing_dimension`, `cad_add_drawing_callout`, `cad_add_parts_list`, `cad_list_draft_annotations`, `cad_list_draft_sheets`, `cad_manage_draft_sheet`, `cad_add_detail_view`, `cad_add_section_view`, `cad_add_auxiliary_view`, `cad_add_broken_out_section`, `cad_add_center_mark`, `cad_add_center_line`, `cad_add_feature_control_frame`, `cad_add_datum_frame`, `cad_add_surface_finish_symbol`, `cad_add_weld_symbol`, `cad_add_datum_target`, `cad_add_edge_condition_symbol`, `cad_add_draft_bend_table`, `cad_add_draft_table`
 * **Variables & Expressions (3):** `cad_list_variables`, `cad_set_variable`, `cad_add_variable`

@@ -239,10 +239,13 @@ public sealed class AssemblyTools(ICadBackend cad)
         [Description("Measure from positive side (default true).")] bool measureFromPositiveSide = true,
         [Description("Measure counter-clockwise (default true).")] bool measureCcw = true,
         [Description("Unground occurrence 2 before mating (default true).")] bool ungroundSecond = true,
+        [Description("Optional minimum allowed angle in degrees for a ranged angular mate.")] double? rangeLowDeg = null,
+        [Description("Optional maximum allowed angle in degrees for a ranged angular mate.")] double? rangeHighDeg = null,
         CancellationToken ct = default)
     {
         var req = new AngularMateRequest(occurrence1Name, occurrence2Name, angleDeg, referencePlane1Index, referencePlane2Index,
-            measurePlane1Index, reverseElement1, reverseElement2, measureToPositiveSide, measureFromPositiveSide, measureCcw, ungroundSecond);
+            measurePlane1Index, reverseElement1, reverseElement2, measureToPositiveSide, measureFromPositiveSide, measureCcw, ungroundSecond,
+            rangeLowDeg, rangeHighDeg);
         var res = await cad.AddAngularMateAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
@@ -343,6 +346,18 @@ public sealed class AssemblyTools(ICadBackend cad)
     {
         var act = EnumParser.ParseStrict<AssemblyRelationAction>(action, nameof(action));
         var res = await cad.ManageAssemblyRelationAsync(relationIndex, act, value, flag, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_set_assembly_relation_range"), Description("Enable, update, or disable mechanical motion range limits on an Angular (degrees) or Planar (mm) assembly relationship by 1-based index.")]
+    public async Task<string> SetAssemblyRelationRangeAsync(
+        [Description("1-based relation index from cad_list_assembly_relations.")] int relationIndex,
+        [Description("Minimum allowed angle (degrees for Angular) or offset (mm for Planar).")] double rangeLow,
+        [Description("Maximum allowed angle (degrees for Angular) or offset (mm for Planar).")] double rangeHigh,
+        [Description("Enable ranged motion limit (true, default) or disable it (false).")] bool enabled = true,
+        CancellationToken ct = default)
+    {
+        var res = await cad.SetAssemblyRelationRangeAsync(relationIndex, rangeLow, rangeHigh, enabled, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 

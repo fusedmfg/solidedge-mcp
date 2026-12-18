@@ -982,7 +982,9 @@ public sealed record AngularMateRequest(
     bool MeasureToPositiveSide = true,
     bool MeasureFromPositiveSide = true,
     bool MeasureCcw = true,
-    bool UngroundSecond = true);
+    bool UngroundSecond = true,
+    double? RangeLowDeg = null,
+    double? RangeHighDeg = null);
 
 public sealed record TangentMateRequest(
     string Occurrence1Name,
@@ -1377,3 +1379,36 @@ public sealed record WireHarnessSummary(
     int PathCount,
     int HarnessCount,
     IReadOnlyList<WireHarnessConductorInfo> Conductors);
+
+// === Advanced Tutorials (#33) / Tier 7 (#6): Synchronous Direct Editing (G10) ===
+
+public enum SyncConnectedFaceBehavior
+{
+    ExtendTrim = 0,
+    Tip = 1,
+    Lift = 2
+}
+
+public sealed record SyncMoveFacesRequest(
+    IReadOnlyList<int> FaceIndices,
+    double DirectionX,
+    double DirectionY,
+    double DirectionZ,
+    double DistanceMm,
+    SyncConnectedFaceBehavior ConnectedFaceBehavior = SyncConnectedFaceBehavior.ExtendTrim,
+    bool Copy = false,
+    bool Detach = false);
+
+public sealed record SyncRotateFacesRequest(
+    IReadOnlyList<int> FaceIndices,
+    Point3D AxisStartMm,
+    Point3D AxisEndMm,
+    double AngleDeg,
+    SyncConnectedFaceBehavior ConnectedFaceBehavior = SyncConnectedFaceBehavior.ExtendTrim,
+    bool Copy = false,
+    bool Detach = false);
+
+public sealed record SyncRadiateFacesRequest(
+    IReadOnlyList<int> FaceIndices,
+    double DeltaRadiusMm,
+    bool RadiateAllCoaxialFaces = true);
