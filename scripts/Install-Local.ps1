@@ -28,6 +28,10 @@
 
 .PARAMETER SkipPathUpdate
     Do not modify the user PATH environment variable.
+
+.PARAMETER UpdateProxy
+    Force re-publishing the thin hot-swapping proxy (solidedge-mcp-proxy.exe).
+    By default the proxy is installed once when missing and left untouched on server upgrades.
 #>
 [CmdletBinding()]
 param(
@@ -37,7 +41,8 @@ param(
     [switch]$SelfContained,
     [ValidateRange(0, 20)]
     [int]$KeepPrevious = 2,
-    [switch]$SkipPathUpdate
+    [switch]$SkipPathUpdate,
+    [switch]$UpdateProxy
 )
 
 Set-StrictMode -Version Latest
@@ -45,6 +50,7 @@ $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $projectPath = Join-Path $repoRoot "src\CadMcp.Server\CadMcp.Server.csproj"
+$proxyProjectPath = Join-Path $repoRoot "src\CadMcp.Proxy\CadMcp.Proxy.csproj"
 $propsPath = Join-Path $repoRoot "Directory.Build.props"
 
 if (-not (Test-Path $projectPath)) {
@@ -121,6 +127,31 @@ if (Test-Path -LiteralPath $currentLink) {
 
 New-Item -ItemType Junction -Path $currentLink -Target $targetDir | Out-Null
 Write-Host "Updated junction: $currentLink -> $targetDir" -ForegroundColor Green
+
+# Install the permanent hot-swapping stdio proxy once (or when -UpdateProxy is requested)
+$proxyDir = Join-Path $InstallRoot "proxy"
+$proxyExe = Join-Path $proxyDir "solidedge-mcp-proxy.exe"
+if ((Test-Path -LiteralPath $proxyProjectPath) -and ($UpdateProxy -or -not (Test-Path -LiteralPath $proxyExe))) {
+    Write-Host "Publishing hot-swap stdio proxy -> $proxyDir" -ForegroundColor Cyan
+    New-Item -ItemType Directory -Path $proxyDir -Force | Out-Null
+    $proxyPublishArgs = @(
+        "publish", $proxyProjectPath,
+        "-c", $Configuration,
+        "-r", "win-x64",
+        "-o", $proxyDir,
+        "--nologo", "-v", "q"
+    )
+    if ($SelfContained) {
+        $proxyPublishArgs += @("--self-contained", "true", "-p:PublishSingleFile=true", "-p:IncludeNativeLibrariesForSelfExtract=true")
+    } else {
+        $proxyPublishArgs += @("--self-contained", "false")
+    }
+    & dotnet @proxyPublishArgs
+    if ($LASTEXITCODE -ne 0) {
+        throw "dotnet publish for CadMcp.Proxy failed with exit code $LASTEXITCODE."
+    }
+    Write-Host "Hot-swap proxy ready: $proxyExe" -ForegroundColor Green
+}
 
 # Ensure $currentLink is ahead of %USERPROFILE%\.dotnet\tools in User PATH
 if (-not $SkipPathUpdate) {

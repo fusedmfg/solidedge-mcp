@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>CadMcp.Proxy</RootNamespace>
+    <AssemblyName>solidedge-mcp-proxy</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <Description>Zero-downtime hot-swapping stdio MCP proxy for solidedge-mcp.</Description>
+  </PropertyGroup>
+</Project>

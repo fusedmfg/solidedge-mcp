@@ -12,14 +12,14 @@
 - **Uninstall:** `dotnet tool uninstall --global FusedMfg.SolidEdgeMcp`
 - **Build locally:** `dotnet pack src/CadMcp.Server/CadMcp.Server.csproj -c Release -o artifacts/nupkg`
 
-### Local Side-by-Side Dev/Workstation Install (Zero-Downtime Patching on Windows)
-Because `dotnet tool update -g` cannot overwrite a locked `.exe` while an MCP client session is running `solidedge-mcp.exe`, local workstation upgrades use versioned directories + an NTFS `current` junction:
+### Local Side-by-Side Dev/Workstation Install (Zero-Downtime Hot-Swap on Windows)
+Because `dotnet tool update -g` cannot overwrite a locked `.exe` while an MCP client session is running `solidedge-mcp.exe` — and shared-host clients like Antigravity keep one persistent stdio MCP process across conversations — local workstation upgrades use versioned directories + an NTFS `current` junction + a permanent thin hot-swapping stdio proxy (`CadMcp.Proxy`):
 
 ```powershell
-pwsh -File scripts/Install-Local.ps1
+pwsh -NoProfile -File scripts/Install-Local.ps1
 ```
 
-This publishes into `%LOCALAPPDATA%\SolidEdgeMcp\versions\<version>-<sha>\`, flips the `%LOCALAPPDATA%\SolidEdgeMcp\current` junction, prepends it to User `PATH`, and prunes old unlocked versions (skipping any still in use by active sessions). Running MCP sessions stay undisturbed, and any newly launched session immediately picks up the new build.
+This publishes `CadMcp.Server` into `%LOCALAPPDATA%\SolidEdgeMcp\versions\<version>-<sha>\`, flips the `%LOCALAPPDATA%\SolidEdgeMcp\current` junction, installs `%LOCALAPPDATA%\SolidEdgeMcp\proxy\solidedge-mcp-proxy.exe` on first run, and prunes old unlocked versions. Point your MCP client's `command` once at `%LOCALAPPDATA%\SolidEdgeMcp\proxy\solidedge-mcp-proxy.exe`: whenever `Install-Local.ps1` flips `current`, the proxy waits until zero tool calls are in flight, transparently swaps the child `solidedge-mcp.exe` to the new version, replays `initialize`, and emits `notifications/tools/list_changed` — with zero manual MCP reload.
 
 ### Channel B: Self-Contained Windows Single-File Binary + WinGet (Zero-Runtime End Users)
 For Solid Edge engineers who do not have the .NET SDK installed:

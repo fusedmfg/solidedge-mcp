@@ -12,5 +12,6 @@
     <ProjectReference Include="..\..\src\CadMcp.Core\CadMcp.Core.csproj" />
     <ProjectReference Include="..\..\src\CadMcp.SolidEdge\CadMcp.SolidEdge.csproj" />
     <ProjectReference Include="..\..\src\CadMcp.Server\CadMcp.Server.csproj" />
+    <ProjectReference Include="..\..\src\CadMcp.Proxy\CadMcp.Proxy.csproj" />
   </ItemGroup>
 </Project>
