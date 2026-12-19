@@ -36,10 +36,10 @@ Instead of generating fragile STL meshes or hallucinated macros, your AI assista
 
 *Advanced Tier — Issue [#33](https://github.com/fusedmfg/solidedge-mcp/issues/33) (3 end-to-end tutorials closing generalized gaps G9–G10: Assembly Mate Range Limits and Synchronous Direct Editing — `MoveToSynchronous`, `SyncMoveFaces`, `SyncRotateFaces`, `SyncRadiateFaces`):*
 
-| #1 Robot Claw (Meshing Gears + Range Limits) | #2 Building a Wind Turbine (Airfoil Loft + 3D Print) | #3 Edit the Wind Turbine (GeoCAM Sync Edits) |
+| #1 Robot Claw (Meshing Gears + Range Limits) | #2 Building a Wind Turbine (Airfoil Loft + Spinning Rotor) | #3 Edit the Wind Turbine (GeoCAM Sync Edits + Spinning Rotor) |
 | :---: | :---: | :---: |
-| ![Robot Claw](docs/showcase/advanced-01-robot-claw.png) | ![Wind Turbine](docs/showcase/advanced-02-wind-turbine.png) | ![GeoCAM Wind Turbine Sync Edit](docs/showcase/advanced-03-geocam-wind-turbine-edit.png) |
-| Machined chassis with lightening slot & end-stop lugs, dual stepped stainless shafts, phase-clocked 18T:18T spur gears (`cad_create_gear` + `cad_add_gear_mate`), opposing pincer jaws, ranged angular mate (`cad_set_assembly_relation_range`), verified 0-interference coupled articulation | 4-station twisted NACA-airfoil spline-lofted blades (`cad_loft_profiles`, 0-fault manifold + 3D-print `.stl`), revolved ogive spinner hub, nacelle, tapered tower & 6-bolt baseplate assembled with 3×120° blades | Ordered-to-Synchronous conversion (`cad_move_to_synchronous`), +22 mm nacelle stretch (`cad_sync_move_faces`), 8° aerodynamic roof tilt (`cad_sync_rotate_faces`), Ø36→Ø44 mm hub radiate (`cad_sync_radiate_faces`), and `BlueSurf` dorsal fairing |
+| ![Robot Claw](docs/showcase/advanced-01-robot-claw.gif) | ![Wind Turbine](docs/showcase/advanced-02-wind-turbine.gif) | ![GeoCAM Wind Turbine Sync Edit](docs/showcase/advanced-03-geocam-wind-turbine-edit.gif) |
+| Machined chassis with lightening slot & end-stop lugs, dual stepped stainless shafts, phase-clocked 18T:18T spur gears (`cad_create_gear` + `cad_add_gear_mate`), opposing pincer jaws, ranged angular mate (`cad_set_assembly_relation_range`), verified 0-interference solver-driven articulation | 4-station twisted NACA-airfoil spline-lofted blades (`cad_loft_profiles`, 0-fault manifold + 3D-print `.stl`), revolved ogive spinner hub, nacelle, tapered tower & 6-bolt baseplate; hub + 3 blades bound via `cad_add_rigid_set` + `cad_add_axial_mate` and spun 120° via `cad_kinematic_sweep` | Ordered-to-Synchronous conversion (`cad_move_to_synchronous`), +22 mm nacelle stretch (`cad_sync_move_faces`), 8° aerodynamic roof tilt (`cad_sync_rotate_faces`), Ø36→Ø44 mm hub radiate (`cad_sync_radiate_faces`), `BlueSurf` dorsal fairing, and solver-constrained 120° spinning rotor |
 
 ---
 

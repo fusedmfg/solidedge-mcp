@@ -95,6 +95,16 @@ public sealed class AdvancedTutorialTests
         return path;
     }
 
+    private static string? ResolveAnimFramesDir(string subFolder)
+    {
+        string? animRoot = Environment.GetEnvironmentVariable("SOLIDEDGE_ANIM_DIR");
+        if (string.IsNullOrWhiteSpace(animRoot))
+            return null;
+        string dir = Path.Combine(animRoot!, subFolder);
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
     /// <summary>
     /// Generates a closed CCW NACA-style symmetric/cambered airfoil spline contour
     /// rotated by twistDeg around its quarter-chord aerodynamic center.
@@ -325,11 +335,24 @@ public sealed class AdvancedTutorialTests
             Assert.True(meshCheck.InterferenceCount == 0,
                 $"Expected 0 interference between jawL and jawR: {System.Text.Json.JsonSerializer.Serialize(new { meshCheck, tl, tr })}");
 
-            // Temporarily unlock the ranged Angular mate to drive to 12 deg (inside [0, 28] deg), verify coupled
-            // 18:18 gear counter-rotation and zero tooth interference, then re-engage [0, 28] deg range limits!
+            // Temporarily unlock the ranged Angular mate to drive through [0..24] deg (inside [0, 28] deg),
+            // verifying coupled 18:18 gear counter-rotation and zero tooth interference, then re-engage [0, 28] deg range limits!
             var beforeJawL = await backend.GetOccurrenceTransformAsync(jawL.Name);
             var beforeJawR = await backend.GetOccurrenceTransformAsync(jawR.Name);
             Assert.True((await backend.SetAssemblyRelationRangeAsync(angRel.Index, 0.0, 28.0, enabled: false)).Success);
+
+            string? clawAnimDir = ResolveAnimFramesDir("advanced-01-robot-claw");
+            if (clawAnimDir is not null)
+            {
+                await backend.SetCameraViewAsync(CameraPreset.Isometric);
+                double[] angles = [0.0, 3.0, 6.0, 9.0, 12.0, 15.0, 18.0, 21.0, 24.0];
+                for (int fi = 0; fi < angles.Length; fi++)
+                {
+                    Assert.True((await backend.ManageAssemblyRelationAsync(angRel.Index, AssemblyRelationAction.SetAngle, value: angles[fi])).Success);
+                    await backend.CaptureViewportAsync(Path.Combine(clawAnimDir, $"frame_{fi + 1:D3}.png"), 1280, 720);
+                }
+            }
+
             Assert.True((await backend.ManageAssemblyRelationAsync(angRel.Index, AssemblyRelationAction.SetAngle, value: 12.0)).Success);
             var afterJawL = await backend.GetOccurrenceTransformAsync(jawL.Name);
             var afterJawR = await backend.GetOccurrenceTransformAsync(jawR.Name);
@@ -462,11 +485,23 @@ public sealed class AdvancedTutorialTests
             Assert.True((await backend.SaveDocumentAsync(towerPath)).Success);
             await backend.CloseDocumentAsync(false);
 
-            // --- Assemble Complete 3-Blade Wind Turbine ---
+            // --- Part 5: Dedicated Grounded Rotor Shaft Pin (clean cylindrical axis for hub Axial mate) ---
+            string shaftPath = Path.Combine(tmpDir, "turbine_shaft.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(10.0, 42.0, Direction: ExtrudeDirection.Positive))).Success);
+            await backend.SetMaterialAsync("Stainless Steel, 316");
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("Turbine_Shaft_Chrome", FaceStyleTarget.Body, Red: 0.78, Green: 0.80, Blue: 0.83));
+            Assert.True((await backend.SaveDocumentAsync(shaftPath)).Success);
+            await backend.CloseDocumentAsync(false);
+
+            // --- Assemble Complete 3-Blade Wind Turbine with Solver-Constrained Spinning Rotor ---
             string assyPath = Path.Combine(tmpDir, "wind_turbine.asm");
             await backend.CreateNewAssemblyAsync();
             var towerOcc = await backend.AddAssemblyOccurrenceAsync(towerPath, 0, 0, 0);
             var nacelleOcc = await backend.AddAssemblyOccurrenceAsync(nacellePath, 0, 0, 198);
+            var shaftOcc = await backend.AddAssemblyOccurrenceAsync(shaftPath, 0, -30, 216);
+            await backend.SetOccurrenceTransformAsync(shaftOcc.Name, 0, -30, 216, rotXDeg: 90, rotYDeg: 0, rotZDeg: 0);
+
             var hubOcc = await backend.AddAssemblyOccurrenceAsync(hubPath, 0, -45, 216);
             await backend.SetOccurrenceTransformAsync(hubOcc.Name, 0, -45, 216, rotXDeg: 90, rotYDeg: 0, rotZDeg: 0);
 
@@ -478,11 +513,47 @@ public sealed class AdvancedTutorialTests
             var blade3 = await backend.AddAssemblyOccurrenceAsync(bladePath, 0, -54, 216);
             await backend.SetOccurrenceTransformAsync(blade3.Name, 0, -54, 216, rotXDeg: 0, rotYDeg: 240, rotZDeg: 0);
 
+            // Constrain rotor hub coaxially to the grounded rotor shaft (FixedRotate = false => free spin about Y axis)
+            Assert.True((await backend.AddAxialMateAsync(new AxialMateRequest(shaftOcc.Name, hubOcc.Name, FixedRotate: false, UngroundSecond: true))).Success);
+            // Lock axial position along Y so rotor spins cleanly in-plane without sliding off the shaft
+            Assert.True((await backend.AddAssemblyMateAsync(new AssemblyMateRequest(shaftOcc.Name, hubOcc.Name, "Planar", 1, 1, FlipAlignment: true))).Success);
+            var planarRel = (await backend.ListAssemblyRelationsAsync()).Last(r => r.RelationType == "Planar");
+            Assert.True((await backend.ManageAssemblyRelationAsync(planarRel.Index, AssemblyRelationAction.SetOffset, value: 15.0)).Success);
+
+            // Unground all 3 blades and bind Hub + 3 Blades into one rigid rotating rotor via RigidSet!
+            Assert.True((await backend.SetOccurrenceGroundedAsync(blade1.Name, false)).Success);
+            Assert.True((await backend.SetOccurrenceGroundedAsync(blade2.Name, false)).Success);
+            Assert.True((await backend.SetOccurrenceGroundedAsync(blade3.Name, false)).Success);
+            Assert.True((await backend.AddRigidSetAsync([hubOcc.Name, blade1.Name, blade2.Name, blade3.Name])).Success);
+
             var occs = await backend.ListAssemblyOccurrencesAsync();
-            Assert.Equal(6, occs.Count);
+            Assert.Equal(7, occs.Count);
 
             Assert.True((await backend.SaveDocumentAsync(assyPath)).Success);
             await backend.SetCameraViewAsync(CameraPreset.Isometric);
+
+            // Drive a solver-constrained 120° kinematic rotation sweep (exact 3-blade periodic symmetry!)
+            string? turbineAnimDir = ResolveAnimFramesDir("advanced-02-wind-turbine");
+            var beforeHub = await backend.GetOccurrenceTransformAsync(hubOcc.Name);
+            var sweep = await backend.KinematicSweepAsync(new KinematicSweepRequest(
+                OccurrenceName: hubOcc.Name,
+                Mode: DragComponentMode.Rotation,
+                TotalAmount: 120.0,
+                Steps: turbineAnimDir is not null ? 12 : 4,
+                DirectionX: 0, DirectionY: 1, DirectionZ: 0,
+                TrackedOccurrences: [hubOcc.Name, blade1.Name, blade2.Name, blade3.Name],
+                DetectInterference: false,
+                StopOnCollision: false,
+                CaptureFramesDirectory: turbineAnimDir,
+                FrameWidth: 1280,
+                FrameHeight: 720));
+            Assert.True(sweep.CompletedSteps >= 4, $"Expected rotor kinematic sweep to complete, got {sweep.CompletedSteps} steps.");
+            Assert.True(sweep.Steps.Count >= 4);
+            // Verify the first step actually rotated the hub+blades via Solid Edge's solver
+            var midHub = sweep.Steps[sweep.Steps.Count / 2].TrackedTransforms.First(t => t.Name == hubOcc.Name);
+            double midDelta = Math.Abs(midHub.RotXDeg - beforeHub.RotXDeg) + Math.Abs(midHub.RotYDeg - beforeHub.RotYDeg) + Math.Abs(midHub.RotZDeg - beforeHub.RotZDeg);
+            Assert.True(midDelta > 20.0, $"Expected solver-constrained rotor to rotate visibly mid-sweep, got total Euler delta={midDelta:F2} deg.");
+
             var shot = await backend.CaptureViewportAsync(renderPath, 1280, 720);
             Assert.True(File.Exists(shot.OutputPath));
             Assert.True(shot.FileSizeBytes > 8000, $"Wind Turbine render unexpectedly small ({shot.FileSizeBytes} bytes).");
@@ -609,11 +680,23 @@ public sealed class AdvancedTutorialTests
             Assert.True((await backend.SaveDocumentAsync(towerPath)).Success);
             await backend.CloseDocumentAsync(false);
 
-            // --- Assemble Upgraded GeoCAM Wind Turbine ---
+            // --- Part 5: Dedicated Grounded Rotor Shaft Pin ---
+            string shaftPath = Path.Combine(tmpDir, "geocam_shaft.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(10.0, 42.0, Direction: ExtrudeDirection.Positive))).Success);
+            await backend.SetMaterialAsync("Stainless Steel, 316");
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("GeoCAM_Shaft_Chrome", FaceStyleTarget.Body, Red: 0.78, Green: 0.80, Blue: 0.83));
+            Assert.True((await backend.SaveDocumentAsync(shaftPath)).Success);
+            await backend.CloseDocumentAsync(false);
+
+            // --- Assemble Upgraded GeoCAM Wind Turbine with Solver-Constrained Spinning Rotor ---
             string assyPath = Path.Combine(tmpDir, "geocam_wind_turbine.asm");
             await backend.CreateNewAssemblyAsync();
             await backend.AddAssemblyOccurrenceAsync(towerPath, 0, 0, 0);
             await backend.AddAssemblyOccurrenceAsync(nacellePath, 0, 0, 200);
+            var shaftOcc = await backend.AddAssemblyOccurrenceAsync(shaftPath, 0, -25, 218);
+            await backend.SetOccurrenceTransformAsync(shaftOcc.Name, 0, -25, 218, rotXDeg: 90, rotYDeg: 0, rotZDeg: 0);
+
             var hubOcc = await backend.AddAssemblyOccurrenceAsync(hubPath, 0, -34, 218);
             await backend.SetOccurrenceTransformAsync(hubOcc.Name, 0, -34, 218, rotXDeg: 90, rotYDeg: 0, rotZDeg: 0);
 
@@ -624,11 +707,43 @@ public sealed class AdvancedTutorialTests
             var b3 = await backend.AddAssemblyOccurrenceAsync(bladePath, 0, -47, 218);
             await backend.SetOccurrenceTransformAsync(b3.Name, 0, -47, 218, rotXDeg: 0, rotYDeg: 240, rotZDeg: 0);
 
+            // Constrain upgraded gold rotor hub coaxially to grounded shaft (FixedRotate = false) + Planar axial lock + RigidSet with 3 blades
+            Assert.True((await backend.AddAxialMateAsync(new AxialMateRequest(shaftOcc.Name, hubOcc.Name, FixedRotate: false, UngroundSecond: true))).Success);
+            Assert.True((await backend.AddAssemblyMateAsync(new AssemblyMateRequest(shaftOcc.Name, hubOcc.Name, "Planar", 1, 1, FlipAlignment: true))).Success);
+            var planarRel = (await backend.ListAssemblyRelationsAsync()).Last(r => r.RelationType == "Planar");
+            Assert.True((await backend.ManageAssemblyRelationAsync(planarRel.Index, AssemblyRelationAction.SetOffset, value: 9.0)).Success);
+
+            Assert.True((await backend.SetOccurrenceGroundedAsync(b1.Name, false)).Success);
+            Assert.True((await backend.SetOccurrenceGroundedAsync(b2.Name, false)).Success);
+            Assert.True((await backend.SetOccurrenceGroundedAsync(b3.Name, false)).Success);
+            Assert.True((await backend.AddRigidSetAsync([hubOcc.Name, b1.Name, b2.Name, b3.Name])).Success);
+
             var occs = await backend.ListAssemblyOccurrencesAsync();
-            Assert.Equal(6, occs.Count);
+            Assert.Equal(7, occs.Count);
 
             Assert.True((await backend.SaveDocumentAsync(assyPath)).Success);
             await backend.SetCameraViewAsync(CameraPreset.Isometric);
+
+            // Drive solver-constrained 120° kinematic rotation sweep of upgraded GeoCAM rotor
+            string? geocamAnimDir = ResolveAnimFramesDir("advanced-03-geocam-wind-turbine-edit");
+            var beforeHub = await backend.GetOccurrenceTransformAsync(hubOcc.Name);
+            var sweep = await backend.KinematicSweepAsync(new KinematicSweepRequest(
+                OccurrenceName: hubOcc.Name,
+                Mode: DragComponentMode.Rotation,
+                TotalAmount: 120.0,
+                Steps: geocamAnimDir is not null ? 12 : 4,
+                DirectionX: 0, DirectionY: 1, DirectionZ: 0,
+                TrackedOccurrences: [hubOcc.Name, b1.Name, b2.Name, b3.Name],
+                DetectInterference: false,
+                StopOnCollision: false,
+                CaptureFramesDirectory: geocamAnimDir,
+                FrameWidth: 1280,
+                FrameHeight: 720));
+            Assert.True(sweep.CompletedSteps >= 4, $"Expected GeoCAM rotor sweep to complete, got {sweep.CompletedSteps} steps.");
+            var midHub = sweep.Steps[sweep.Steps.Count / 2].TrackedTransforms.First(t => t.Name == hubOcc.Name);
+            double midDelta = Math.Abs(midHub.RotXDeg - beforeHub.RotXDeg) + Math.Abs(midHub.RotYDeg - beforeHub.RotYDeg) + Math.Abs(midHub.RotZDeg - beforeHub.RotZDeg);
+            Assert.True(midDelta > 20.0, $"Expected solver-constrained GeoCAM rotor to rotate visibly mid-sweep, got total Euler delta={midDelta:F2} deg.");
+
             var shot = await backend.CaptureViewportAsync(renderPath, 1280, 720);
             Assert.True(File.Exists(shot.OutputPath));
             Assert.True(shot.FileSizeBytes > 8000, $"GeoCAM Wind Turbine render unexpectedly small ({shot.FileSizeBytes} bytes).");
