@@ -68,6 +68,31 @@ public sealed class IntermediateTutorialTests
         Assert.Contains("\"Success\": true", result, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task AdvancedModelingTools_ChamferEdges_AcceptsUnequalSetbacks()
+    {
+        var mock = new CadMcp.Tests.ModelLibrary.RecordingCadBackend();
+        await mock.CreateNewPartAsync();
+        var tools = new AdvancedModelingTools(mock);
+        string result = await tools.ChamferEdgesAsync("[1]", setbackMm: 838.0, setback2Mm: 550.0, referenceFaceIndex: 2);
+        Assert.Contains("\"Success\": true", result, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(mock.CallLog, entry => entry.Contains("C1=838", StringComparison.Ordinal) && entry.Contains("C2=550", StringComparison.Ordinal) && entry.Contains("refFace=2", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(0.0, null, null)]
+    [InlineData(-5.0, null, null)]
+    [InlineData(double.NaN, null, null)]
+    [InlineData(10.0, 5.0, null)]
+    [InlineData(10.0, null, 2)]
+    [InlineData(10.0, 0.0, 2)]
+    [InlineData(10.0, 5.0, 0)]
+    public void SolidEdgeBackend_ValidateChamferArguments_RejectsInvalidInputs(double setback1, double? setback2, int? refFace)
+    {
+        Assert.ThrowsAny<ArgumentException>(() =>
+            CadMcp.SolidEdge.SolidEdgeBackend.ValidateChamferArguments([1], setback1, setback2, refFace));
+    }
+
     private static string ResolveRenderPath(string tmpDir, string fileName)
     {
         string? outRoot = Environment.GetEnvironmentVariable("SOLIDEDGE_TUTORIAL_DIR");
@@ -432,9 +457,12 @@ public sealed class IntermediateTutorialTests
     }
 
     /// <summary>
-    /// Intermediate Tutorial #3: Front Loader (Skid Loader)
-    /// Multi-part chassis/cab, 4 rugged wheels, twin angled lift arms, front scoop bucket,
-    /// assembled in .asm + 2D Draft engineering drawing PDF with BOM Parts List & Auto-Balloons.
+    /// Tutorial 07 (Batch 3): Front Loader Machine — docs/tutorials/07-front-loader.md
+    /// Authentic ST7 Getting Started workflow: Bucket.par modeled from scratch (910x1980x650mm base,
+    /// G12 unequal 2-setback chamfer 838x550mm, 30mm corner rounds, 25mm thin-wall shell, 2x2 patterned
+    /// Ø25mm mounting holes on 380x200mm, symmetric cutting wear-blade with 2nd unequal chamfer 14x88mm),
+    /// 4-level hierarchical Front_Loader.asm (Main_Body, 2x Wheel_Axle, 2x Piston_Rod, Arm_Skid_Plate,
+    /// Cage_Seat, Bucket, Right/Left Fairings), EXPLODED configuration + 2D BOM Draft PDF.
     /// </summary>
     [Fact]
     [Trait("Category", "Live")]
@@ -443,7 +471,7 @@ public sealed class IntermediateTutorialTests
         if (!string.Equals(Environment.GetEnvironmentVariable("SOLIDEDGE_LIVE_TESTS"), "1", StringComparison.Ordinal))
             return;
 
-        string tmpDir = Path.Combine(Path.GetTempPath(), $"se_tut_i03_{Guid.NewGuid():N}");
+        string tmpDir = Path.Combine(Path.GetTempPath(), $"se_tut_07_{Guid.NewGuid():N}");
         Directory.CreateDirectory(tmpDir);
         string renderPath = ResolveRenderPath(tmpDir, "intermediate-03-front-loader.png");
 
@@ -452,87 +480,252 @@ public sealed class IntermediateTutorialTests
 
         try
         {
-            // Part 1: Skid Loader Chassis + Sloped Engine Hood + ROPS Operator Cab
-            string chassisPath = Path.Combine(tmpDir, "LoaderChassis.par");
+            // 1. Bucket.par (Activity 1 — modeled from scratch with G12 unequal 2-setback chamfers)
+            string bucketPath = Path.Combine(tmpDir, "Bucket.par");
             await backend.CreateNewPartAsync();
-            // Lower tub: 130 x 72 x 34 mm (Z = 0..34)
-            await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(130.0, 72.0, 34.0, Direction: ExtrudeDirection.Positive));
-            // Operator cab block: 62 x 58 x 44 mm on top (Z = 34..78, X = -5)
-            await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(62.0, 58.0, 44.0, CenterXMm: -5.0, Plane: PlaneReference.TopXY, PlaneOffsetMm: 34.0, Direction: ExtrudeDirection.Positive));
-            // Cab side window cutout through Y (FrontXZ)
-            await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(44.0, 28.0, 70.0, CenterXMm: -5.0, CenterYMm: 56.0, Plane: PlaneReference.FrontXZ, Direction: ExtrudeDirection.Symmetric, IsCutout: true));
-            // Rear axle & front axle pivot holes
-            await backend.CreateHoleAsync(new HoleRequest(-40.0, 12.0, 12.0, 80.0, ThroughAll: true, Plane: PlaneReference.FrontXZ, PlaneOffsetMm: 40.0, Direction: ExtrudeDirection.Negative));
-            await backend.CreateHoleAsync(new HoleRequest(40.0, 12.0, 12.0, 80.0, ThroughAll: true, Plane: PlaneReference.FrontXZ, PlaneOffsetMm: 40.0, Direction: ExtrudeDirection.Negative));
-            await backend.SetFaceStyleAsync(new FaceStyleRequest("LoaderYellow", FaceStyleTarget.Body, Red: 0.94, Green: 0.72, Blue: 0.05));
-            await backend.SaveDocumentAsync(chassisPath);
-            await backend.CloseDocumentAsync(false);
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(910.0, 1980.0, 650.0, Direction: ExtrudeDirection.Positive))).Success);
+            double volBeforeChamfer = (await backend.GetMassPropertiesAsync()).VolumeCubicMm;
 
-            // Part 2: Heavy-Duty Wheel + Yellow Rim
-            string wheelPath = Path.Combine(tmpDir, "LoaderWheel.par");
-            await backend.CreateNewPartAsync();
-            await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(48.0, 22.0, Plane: PlaneReference.FrontXZ, Direction: ExtrudeDirection.Symmetric));
-            await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(28.0, 24.0, Plane: PlaneReference.FrontXZ, Direction: ExtrudeDirection.Symmetric, IsCutout: true));
-            var hubRes = await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(28.0, 14.0, Plane: PlaneReference.FrontXZ, Direction: ExtrudeDirection.Symmetric));
-            await backend.CreateHoleAsync(new HoleRequest(0, 0, 12.0, 30.0, ThroughAll: true, Plane: PlaneReference.FrontXZ, PlaneOffsetMm: 20.0, Direction: ExtrudeDirection.Negative));
-            await backend.SetFaceStyleAsync(new FaceStyleRequest("TireRubber", FaceStyleTarget.Body, Red: 0.14, Green: 0.14, Blue: 0.15));
-            await backend.SetFaceStyleAsync(new FaceStyleRequest("RimYellow", FaceStyleTarget.Feature, FeatureName: hubRes.FeatureName, Red: 0.94, Green: 0.72, Blue: 0.05));
-            await backend.SaveDocumentAsync(wheelPath);
-            await backend.CloseDocumentAsync(false);
+            // Step 2: Unequal 2-setback chamfer (838mm along top face, 550mm down front face)
+            var topFace = (await backend.QueryFacesAsync("Planar")).OrderByDescending(f => f.CenterMm.Z).First();
+            var frontTopEdge = (await backend.QueryEdgesAsync("Line"))
+                .Where(e => e.ApproxLengthMm > 1900.0 && e.MidpointMm.X > 400.0 && e.MidpointMm.Z > 600.0)
+                .First();
+            var unequalChamfer = await backend.ChamferEdgesAsync([frontTopEdge.Index], setbackMm: 838.0, setback2Mm: 550.0, referenceFaceIndex: topFace.Index);
+            Assert.True(unequalChamfer.Success, $"Bucket unequal chamfer failed: {unequalChamfer.Message}");
+            double volAfterChamfer = (await backend.GetMassPropertiesAsync()).VolumeCubicMm;
+            double removedMm3 = volBeforeChamfer - volAfterChamfer;
+            Assert.InRange(removedMm3, 440_000_000.0, 470_000_000.0); // exact = 0.5 * 838 * 550 * 1980 = 456,291,000 mm³
 
-            // Part 3: Twin Lift Arm (Boom)
-            string armPath = Path.Combine(tmpDir, "LiftArm.par");
-            await backend.CreateNewPartAsync();
-            await backend.ExtrudeSlotAsync(new ExtrudeSlotRequest(new Point2D(0, 0), new Point2D(105, 0), 16.0, 8.0, Plane: PlaneReference.FrontXZ, Direction: ExtrudeDirection.Symmetric, IsCutout: false));
-            await backend.CreateHoleAsync(new HoleRequest(0, 0, 8.0, 16.0, ThroughAll: true, Plane: PlaneReference.FrontXZ, PlaneOffsetMm: 10.0, Direction: ExtrudeDirection.Negative));
-            await backend.CreateHoleAsync(new HoleRequest(105, 0, 8.0, 16.0, ThroughAll: true, Plane: PlaneReference.FrontXZ, PlaneOffsetMm: 10.0, Direction: ExtrudeDirection.Negative));
-            await backend.SetFaceStyleAsync(new FaceStyleRequest("ArmYellow", FaceStyleTarget.Body, Red: 0.90, Green: 0.66, Blue: 0.04));
-            await backend.SaveDocumentAsync(armPath);
-            await backend.CloseDocumentAsync(false);
+            // Step 5: 30mm rounds on back-top and back-bottom horizontal edges
+            var backHorizEdges = (await backend.QueryEdgesAsync("Line"))
+                .Where(e => e.ApproxLengthMm > 1900.0 && e.MidpointMm.X < -400.0)
+                .Select(e => e.Index)
+                .ToList();
+            Assert.Equal(2, backHorizEdges.Count);
+            Assert.True((await backend.FilletEdgesAsync(backHorizEdges, 30.0)).Success);
 
-            // Part 4: Front Scoop Bucket
-            string bucketPath = Path.Combine(tmpDir, "LoaderBucket.par");
-            await backend.CreateNewPartAsync();
-            var bucketProfile = new List<Point2D>
-            {
-                new(0, 0), new(48, 0), new(48, 4), new(8, 4), new(4, 34), new(0, 34)
-            };
-            await backend.ExtrudePolygonAsync(new SketchPolygonRequest(PlaneReference.FrontXZ, 0.0, bucketProfile), 96.0, ExtrudeDirection.Symmetric);
-            // Side walls of bucket
-            await backend.ExtrudePolygonAsync(new SketchPolygonRequest(PlaneReference.FrontXZ, 45.0, [new(0, 0), new(48, 0), new(4, 34), new(0, 34)]), 3.0, ExtrudeDirection.Positive);
-            await backend.ExtrudePolygonAsync(new SketchPolygonRequest(PlaneReference.FrontXZ, -48.0, [new(0, 0), new(48, 0), new(4, 34), new(0, 34)]), 3.0, ExtrudeDirection.Positive);
-            await backend.SetFaceStyleAsync(new FaceStyleRequest("BucketSteel", FaceStyleTarget.Body, Red: 0.22, Green: 0.24, Blue: 0.27));
+            // Step 6: 25mm thin-wall shell opening the top and angled front mouth faces
+            var planarFaces = await backend.QueryFacesAsync("Planar");
+            var mouthTop = planarFaces.OrderByDescending(f => f.CenterMm.Z).First();
+            var mouthSlope = planarFaces
+                .Where(f => f.Index != mouthTop.Index && f.CenterMm.X > -50.0 && f.CenterMm.Z > 200.0)
+                .OrderByDescending(f => f.AreaSquareMm)
+                .First();
+            Assert.True((await backend.ShellBodyAsync(25.0, [mouthTop.Index, mouthSlope.Index])).Success);
+
+            // Step 7 & 8: Ø25mm mounting hole on back wall + 2x2 rectangular pattern (380 x 200 mm)
+            var holeRes = await backend.CreateHoleAsync(new HoleRequest(
+                -190.0, 220.0, 25.0, 60.0, ThroughAll: false,
+                Plane: PlaneReference.RightYZ, PlaneOffsetMm: -455.0, Direction: ExtrudeDirection.Positive));
+            Assert.True(holeRes.Success);
+            Assert.True((await backend.LinearPatternAsync(new LinearPatternRequest(
+                [holeRes.FeatureName!], CountX: 2, CountY: 2, SpacingXMm: 380.0, SpacingYMm: 200.0,
+                Plane: PlaneReference.RightYZ))).Success);
+
+            // Step 9 & 10: Cutting wear-blade + 2nd unequal 2-setback chamfer (14 x 88 mm)
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(
+                95.0, 1980.0, 25.0, CenterXMm: 500.0, CenterYMm: 0.0,
+                Plane: PlaneReference.TopXY, PlaneOffsetMm: 0.0, Direction: ExtrudeDirection.Positive))).Success);
+            var bladeTop = (await backend.QueryFacesAsync("Planar"))
+                .Where(f => f.CenterMm.X > 460.0 && Math.Abs(f.CenterMm.Z - 25.0) < 2.0)
+                .OrderByDescending(f => f.AreaSquareMm)
+                .First();
+            var bladeFrontEdge = (await backend.QueryEdgesAsync("Line"))
+                .Where(e => e.ApproxLengthMm > 1900.0 && e.MidpointMm.X > 540.0 && Math.Abs(e.MidpointMm.Z - 25.0) < 2.0)
+                .First();
+            Assert.True((await backend.ChamferEdgesAsync([bladeFrontEdge.Index], setbackMm: 88.0, setback2Mm: 14.0, referenceFaceIndex: bladeTop.Index)).Success);
+
+            Assert.Equal(0, (await backend.CheckBodyGeometryAsync()).PrimaryFaultCount);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("BucketBlack", FaceStyleTarget.Body, Red: 0.14, Green: 0.15, Blue: 0.17));
             await backend.SaveDocumentAsync(bucketPath);
             await backend.CloseDocumentAsync(false);
 
-            // Assembly: Chassis + 4 Wheels + 2 Lift Arms + Bucket
-            string asmPath = Path.Combine(tmpDir, "FrontLoader.asm");
+            // 2. Main_Body.par (2466 x 1286 x 1342 mm Caterpillar Yellow loader chassis)
+            string mainBodyPath = Path.Combine(tmpDir, "Main_Body.par");
+            await backend.CreateNewPartAsync();
+            var bodySide = new List<Point2D>
+            {
+                new(-100.0, 140.0), new(2365.0, 140.0), new(2365.0, 620.0),
+                new(1650.0, 720.0), new(920.0, 720.0), new(820.0, 1320.0),
+                new(120.0, 1340.0), new(-100.0, 1080.0)
+            };
+            Assert.True((await backend.ExtrudePolygonAsync(new SketchPolygonRequest(PlaneReference.FrontXZ, 0.0, bodySide), 1240.0, ExtrudeDirection.Symmetric)).Success);
+            // Front & rear axle bores (X = 625, 2100, Z = 215)
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(70.0, 1300.0, CenterXMm: 625.0, CenterYMm: 215.0, Plane: PlaneReference.FrontXZ, Direction: ExtrudeDirection.Symmetric, IsCutout: true))).Success);
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(70.0, 1300.0, CenterXMm: 2100.0, CenterYMm: 215.0, Plane: PlaneReference.FrontXZ, Direction: ExtrudeDirection.Symmetric, IsCutout: true))).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("LoaderYellow", FaceStyleTarget.Body, Red: 0.94, Green: 0.72, Blue: 0.05));
+            await backend.SaveDocumentAsync(mainBodyPath);
+            await backend.CloseDocumentAsync(false);
+
+            // 3. Axle.par (Ø65 x 1590), Rim.par (Ø435 x 370), Tire.par (Ø823.5 x 410) -> Wheel.asm -> Wheel_Axle.asm
+            string axlePath = Path.Combine(tmpDir, "Axle.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(65.0, 1590.0, Plane: PlaneReference.FrontXZ, Direction: ExtrudeDirection.Symmetric))).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("AxleSteel", FaceStyleTarget.Body, Red: 0.42, Green: 0.45, Blue: 0.48));
+            await backend.SaveDocumentAsync(axlePath);
+            await backend.CloseDocumentAsync(false);
+
+            string rimPath = Path.Combine(tmpDir, "Rim.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(435.0, 370.0, Plane: PlaneReference.FrontXZ, Direction: ExtrudeDirection.Symmetric))).Success);
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(66.0, 400.0, Plane: PlaneReference.FrontXZ, Direction: ExtrudeDirection.Symmetric, IsCutout: true))).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("RimYellow", FaceStyleTarget.Body, Red: 0.94, Green: 0.72, Blue: 0.05));
+            await backend.SaveDocumentAsync(rimPath);
+            await backend.CloseDocumentAsync(false);
+
+            string tirePath = Path.Combine(tmpDir, "Tire.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeSketchAsync(new ExtrudeSketchRequest(
+                [new("Circle", 0, 0, RadiusMm: 411.7), new("Circle", 0, 0, RadiusMm: 217.5)],
+                DepthMm: 410.0, Plane: PlaneReference.FrontXZ, Direction: ExtrudeDirection.Symmetric))).Success);
+            Assert.True((await backend.AddChamferAllEdgesAsync(35.0)).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("TireRubber", FaceStyleTarget.Body, Red: 0.13, Green: 0.13, Blue: 0.14));
+            await backend.SaveDocumentAsync(tirePath);
+            await backend.CloseDocumentAsync(false);
+
+            string wheelAsmPath = Path.Combine(tmpDir, "Wheel.asm");
             await backend.CreateNewAssemblyAsync();
-            await backend.AddAssemblyOccurrenceAsync(chassisPath, 0, 0, 0);
-            await backend.AddAssemblyOccurrenceAsync(wheelPath, -40, 48, 12);
-            await backend.AddAssemblyOccurrenceAsync(wheelPath, 40, 48, 12);
-            await backend.AddAssemblyOccurrenceAsync(wheelPath, -40, -48, 12);
-            await backend.AddAssemblyOccurrenceAsync(wheelPath, 40, -48, 12);
-            var armL = await backend.AddAssemblyOccurrenceAsync(armPath, -32, 41, 46);
-            await backend.SetOccurrenceTransformAsync(armL.Name, -32, 41, 46, rotXDeg: 0, rotYDeg: 18, rotZDeg: 0);
-            var armR = await backend.AddAssemblyOccurrenceAsync(armPath, -32, -41, 46);
-            await backend.SetOccurrenceTransformAsync(armR.Name, -32, -41, 46, rotXDeg: 0, rotYDeg: 18, rotZDeg: 0);
-            await backend.AddAssemblyOccurrenceAsync(bucketPath, 68, 0, 8);
+            await backend.AddAssemblyOccurrenceAsync(rimPath, 0, 0, 0);
+            await backend.AddAssemblyOccurrenceAsync(tirePath, 0, 0, 0);
+            await backend.SaveDocumentAsync(wheelAsmPath);
+            await backend.CloseDocumentAsync(false);
+
+            string wheelAxleAsmPath = Path.Combine(tmpDir, "Wheel_Axle.asm");
+            await backend.CreateNewAssemblyAsync();
+            await backend.AddAssemblyOccurrenceAsync(axlePath, 0, 0, 0);
+            await backend.AddAssemblyOccurrenceAsync(wheelAsmPath, 0, -762.5, 0);
+            await backend.AddAssemblyOccurrenceAsync(wheelAsmPath, 0, 762.5, 0);
+            await backend.SaveDocumentAsync(wheelAxleAsmPath);
+            await backend.CloseDocumentAsync(false);
+
+            // 4. Piston_Rod.asm (Ø80x1270 barrel + Ø40x1400 chrome rod)
+            string pistonPath = Path.Combine(tmpDir, "Piston.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(80.0, 1270.0, Plane: PlaneReference.RightYZ, Direction: ExtrudeDirection.Positive))).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("CylinderBlack", FaceStyleTarget.Body, Red: 0.16, Green: 0.17, Blue: 0.19));
+            await backend.SaveDocumentAsync(pistonPath);
+            await backend.CloseDocumentAsync(false);
+
+            string rodPath = Path.Combine(tmpDir, "Rod.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(40.0, 1400.0, Plane: PlaneReference.RightYZ, Direction: ExtrudeDirection.Positive))).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("RodChrome", FaceStyleTarget.Body, Red: 0.80, Green: 0.83, Blue: 0.87));
+            await backend.SaveDocumentAsync(rodPath);
+            await backend.CloseDocumentAsync(false);
+
+            string pistonRodAsmPath = Path.Combine(tmpDir, "Piston_Rod.asm");
+            await backend.CreateNewAssemblyAsync();
+            await backend.AddAssemblyOccurrenceAsync(pistonPath, 0, 0, 0);
+            await backend.AddAssemblyOccurrenceAsync(rodPath, 312.6, 0, 0);
+            await backend.SaveDocumentAsync(pistonRodAsmPath);
+            await backend.CloseDocumentAsync(false);
+
+            // 5. Arm_Skid_Plate.asm (twin-boom Arm 2955x1266x772 + Skid Plate 170x1312x475)
+            string armPath = Path.Combine(tmpDir, "Arm.par");
+            await backend.CreateNewPartAsync();
+            // Cross torque tube first so left & right mirrored booms form a single connected solid body
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(110.0, 1180.0, CenterXMm: 2250.0, CenterYMm: -360.0, Plane: PlaneReference.FrontXZ, Direction: ExtrudeDirection.Symmetric))).Success);
+            var boomProfile = new List<Point2D>
+            {
+                new(0.0, 50.0), new(1850.0, 50.0), new(2890.0, -680.0),
+                new(2750.0, -710.0), new(1760.0, -110.0), new(0.0, -110.0)
+            };
+            var leftBoom = await backend.ExtrudePolygonAsync(new SketchPolygonRequest(PlaneReference.FrontXZ, 550.0, boomProfile), 85.0, ExtrudeDirection.Positive);
+            Assert.True(leftBoom.Success);
+            Assert.True((await backend.MirrorFeaturesAsync(new MirrorFeaturesRequest([leftBoom.FeatureName!], PlaneReference.FrontXZ))).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("BoomYellow", FaceStyleTarget.Body, Red: 0.92, Green: 0.68, Blue: 0.04));
+            await backend.SaveDocumentAsync(armPath);
+            await backend.CloseDocumentAsync(false);
+
+            string skidPlatePath = Path.Combine(tmpDir, "Skid_Plate.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(170.0, 1312.0, 475.0, CenterXMm: 85.0, Plane: PlaneReference.TopXY, Direction: ExtrudeDirection.Positive))).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("SkidGray", FaceStyleTarget.Body, Red: 0.28, Green: 0.30, Blue: 0.33));
+            await backend.SaveDocumentAsync(skidPlatePath);
+            await backend.CloseDocumentAsync(false);
+
+            string armSkidAsmPath = Path.Combine(tmpDir, "Arm_Skid_Plate.asm");
+            await backend.CreateNewAssemblyAsync();
+            await backend.AddAssemblyOccurrenceAsync(armPath, 0, 0, 0);
+            await backend.AddAssemblyOccurrenceAsync(skidPlatePath, 2750.0, 0, -900.0);
+            await backend.SaveDocumentAsync(armSkidAsmPath);
+            await backend.CloseDocumentAsync(false);
+
+            // 6. Cage_Seat.asm (ROPS Cage 1122x900x1050 + Operator Seat 639x550x798)
+            string cagePath = Path.Combine(tmpDir, "Cage.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(1122.0, 900.0, 1050.0, Direction: ExtrudeDirection.Positive))).Success);
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(920.0, 740.0, 900.0, Plane: PlaneReference.TopXY, PlaneOffsetMm: 0.0, Direction: ExtrudeDirection.Positive, IsCutout: true))).Success);
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(920.0, 720.0, 960.0, CenterXMm: 0.0, CenterYMm: 560.0, Plane: PlaneReference.FrontXZ, Direction: ExtrudeDirection.Symmetric, IsCutout: true))).Success);
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(740.0, 720.0, 1200.0, CenterXMm: 0.0, CenterYMm: 560.0, Plane: PlaneReference.RightYZ, Direction: ExtrudeDirection.Symmetric, IsCutout: true))).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("ROPSCharcoal", FaceStyleTarget.Body, Red: 0.18, Green: 0.20, Blue: 0.22));
+            await backend.SaveDocumentAsync(cagePath);
+            await backend.CloseDocumentAsync(false);
+
+            string seatPath = Path.Combine(tmpDir, "Seat.par");
+            await backend.CreateNewPartAsync();
+            var seatProfile = new List<Point2D> { new(0, 0), new(500, 0), new(500, 140), new(150, 140), new(110, 790), new(-40, 770) };
+            Assert.True((await backend.ExtrudePolygonAsync(new SketchPolygonRequest(PlaneReference.FrontXZ, 0.0, seatProfile), 520.0, ExtrudeDirection.Symmetric)).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("SeatSlate", FaceStyleTarget.Body, Red: 0.22, Green: 0.24, Blue: 0.27));
+            await backend.SaveDocumentAsync(seatPath);
+            await backend.CloseDocumentAsync(false);
+
+            string cageSeatAsmPath = Path.Combine(tmpDir, "Cage_Seat.asm");
+            await backend.CreateNewAssemblyAsync();
+            await backend.AddAssemblyOccurrenceAsync(cagePath, 0, 0, 0);
+            await backend.AddAssemblyOccurrenceAsync(seatPath, -120.0, 0, 20.0);
+            await backend.SaveDocumentAsync(cageSeatAsmPath);
+            await backend.CloseDocumentAsync(false);
+
+            // 7. Right & Left Fairings (778 x 28 x 1127 mm)
+            string fairingPath = Path.Combine(tmpDir, "Side_Fairing.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(778.0, 28.0, 780.0, Direction: ExtrudeDirection.Positive))).Success);
+            Assert.True((await backend.AddFilletAllEdgesAsync(10.0)).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("FairingYellow", FaceStyleTarget.Body, Red: 0.94, Green: 0.72, Blue: 0.05));
+            await backend.SaveDocumentAsync(fairingPath);
+            await backend.CloseDocumentAsync(false);
+
+            // 8. Top-Level Assembly: Front_Loader.asm (10 occurrences, EXPLODED configuration)
+            string asmPath = Path.Combine(tmpDir, "Front_Loader.asm");
+            await backend.CreateNewAssemblyAsync();
+            await backend.AddAssemblyOccurrenceAsync(mainBodyPath, 0, 0, 0);
+            await backend.AddAssemblyOccurrenceAsync(wheelAxleAsmPath, 625.0, 0, 215.0);
+            await backend.AddAssemblyOccurrenceAsync(wheelAxleAsmPath, 2100.0, 0, 215.0);
+            var p1 = await backend.AddAssemblyOccurrenceAsync(pistonRodAsmPath, 328.4, -592.8, 751.8);
+            await backend.SetOccurrenceTransformAsync(p1.Name, 328.4, -592.8, 751.8, 0, -12, 0);
+            var p2 = await backend.AddAssemblyOccurrenceAsync(pistonRodAsmPath, 328.6, 592.8, 751.3);
+            await backend.SetOccurrenceTransformAsync(p2.Name, 328.6, 592.8, 751.3, 0, -12, 0);
+            await backend.AddAssemblyOccurrenceAsync(armSkidAsmPath, 440.7, 0, 1192.4);
+            await backend.AddAssemblyOccurrenceAsync(cageSeatAsmPath, 1380.0, 0, 720.0);
+            await backend.AddAssemblyOccurrenceAsync(bucketPath, 3810.0, 0, 160.0);
+            await backend.AddAssemblyOccurrenceAsync(fairingPath, 440.7, -645.0, 480.0);
+            await backend.AddAssemblyOccurrenceAsync(fairingPath, 440.7, 645.0, 480.0);
+
+            var occs = await backend.ListAssemblyOccurrencesAsync();
+            Assert.Equal(10, occs.Count);
 
             await backend.SaveDocumentAsync(asmPath);
             await backend.SetCameraViewAsync(CameraPreset.Isometric);
             var shot = await backend.CaptureViewportAsync(renderPath, 1280, 720);
             Assert.True(shot.FileSizeBytes > 8000);
+
+            // Step 6: Automatic Explode & save EXPLODED configuration
+            var explodeRes = await backend.AutoExplodeAssemblyAsync(spreadDistanceMm: 220.0);
+            Assert.True(explodeRes.Success, $"AutoExplode failed: {explodeRes.Message}");
+            var cfgRes = await backend.ManageAssemblyConfigurationAsync(AssemblyConfigAction.Add, "EXPLODED");
+            Assert.Contains("EXPLODED", cfgRes.Configurations, StringComparer.OrdinalIgnoreCase);
             await backend.CloseDocumentAsync(false);
 
-            // Detailed 2D Engineering Drawing (.dft -> .pdf)
+            // Step 7: 2D Production Drawing (.dft -> .pdf) with Parts List (BOM) & Auto-Balloons
             await backend.CreateNewDraftAsync();
             var viewRes = await backend.AddDrawingViewsAsync(new DrawingViewsRequest(
-                asmPath, Scale: 0.5, IncludeIsometric: true, ShadedWithEdges: true));
+                asmPath, Scale: 0.04, IncludeIsometric: true, ShadedWithEdges: true));
             Assert.True(viewRes.Success);
             var plRes = await backend.AddPartsListAsync(viewIndex: 1, autoBalloon: true);
-            Assert.True(plRes.RowCount >= 4, $"Expected >= 4 BOM rows for Front Loader, got {plRes.RowCount}");
-            var pdfRes = await backend.ExportDrawingPdfAsync(Path.Combine(tmpDir, "FrontLoader.pdf"));
+            Assert.True(plRes.RowCount >= 6, $"Expected >= 6 BOM rows for Front Loader, got {plRes.RowCount}");
+            var pdfRes = await backend.ExportDrawingPdfAsync(Path.Combine(tmpDir, "Front_Loader_BOM.pdf"));
             Assert.True(pdfRes.FileSizeBytes > 8000);
         }
         finally
@@ -543,10 +736,12 @@ public sealed class IntermediateTutorialTests
     }
 
     /// <summary>
-    /// Intermediate Tutorial #4: Create a Rocket (Advanced CAD Design)
-    /// Revolved ogive nose cone, cylindrical fuselage with patterned vent holes,
-    /// Sheet Metal fin bracket (.psm + flat pattern DXF), De Laval motor nozzle,
-    /// assembled in .asm + 2D Draft BOM drawing PDF.
+    /// Tutorial 08 (Batch 3): Rocket &amp; Sheet-Metal Cradle — docs/tutorials/08-rocket.md
+    /// Authentic 5-component CAAP Rocket tutorial: Rocket-1001-Body-A (Ø30x100, M20 &amp; M12 tapped holes,
+    /// revolved Ø17 internal relief, 0.5x45° chamfers, White ABS), Rocket-1002-Head-A (revolved Ø40x40 20° cone,
+    /// 2x45° chamfer, Blue ABS), Rocket-1003-Tail-A (revolved 83mm thruster, M20 stud, internal 20° cone),
+    /// Rocket-1004-Front Piece-A (revolved 66mm nose spike, M10 stud), Rocket-2001-Base-A.psm (1mm Steel
+    /// Z-bent contour flange, Ø55 &amp; Ø44 cutouts, flat pattern DXF), coaxial/planar Assembly + Draft BOM PDF.
     /// </summary>
     [Fact]
     [Trait("Category", "Live")]
@@ -555,7 +750,7 @@ public sealed class IntermediateTutorialTests
         if (!string.Equals(Environment.GetEnvironmentVariable("SOLIDEDGE_LIVE_TESTS"), "1", StringComparison.Ordinal))
             return;
 
-        string tmpDir = Path.Combine(Path.GetTempPath(), $"se_tut_i04_{Guid.NewGuid():N}");
+        string tmpDir = Path.Combine(Path.GetTempPath(), $"se_tut_08_{Guid.NewGuid():N}");
         Directory.CreateDirectory(tmpDir);
         string renderPath = ResolveRenderPath(tmpDir, "intermediate-04-rocket.png");
 
@@ -564,74 +759,124 @@ public sealed class IntermediateTutorialTests
 
         try
         {
-            // Part 1: Revolved Tangent-Ogive Nose Cone (Ø44mm base, 75mm tall)
-            string nosePath = Path.Combine(tmpDir, "RocketNoseCone.par");
+            // 1. Rocket-1001-Body-A.par (Ø30 x 100mm, M20x30 bottom tap, M12x19.5 top tap, internal Ø17 revolved relief, 0.5mm chamfers)
+            string bodyPath = Path.Combine(tmpDir, "Rocket-1001-Body-A.par");
             await backend.CreateNewPartAsync();
-            var ogive = new List<Point2D> { new(0.0, 0.0), new(22.0, 0.0) };
-            for (int i = 1; i <= 12; i++)
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(30.0, 100.0, Plane: PlaneReference.TopXY, Direction: ExtrudeDirection.Positive))).Success);
+            // Bottom M20x30 tapped hole (at Z=0 going +Z) and Top M12x19.5 tapped hole (at Z=100 going -Z)
+            Assert.True((await backend.CreateHoleAsync(new HoleRequest(0.0, 0.0, 17.5, 30.0, ThroughAll: false, Plane: PlaneReference.TopXY, PlaneOffsetMm: 0.0, Direction: ExtrudeDirection.Positive, ThreadDesignation: "M20"))).Success);
+            Assert.True((await backend.CreateHoleAsync(new HoleRequest(0.0, 0.0, 10.2, 19.5, ThroughAll: false, Plane: PlaneReference.TopXY, PlaneOffsetMm: 100.0, Direction: ExtrudeDirection.Negative, ThreadDesignation: "M12"))).Success);
+            // Internal revolved relief chamber: Ø17mm from Z=30 to Z=78.5, tapering 30° over 2mm to Ø10.2 at Z=80.5
+            var reliefPts = new List<Point2D>
             {
-                double t = i / 12.0;
-                double y = t * 75.0;
-                double r = 22.0 * Math.Pow(1.0 - t * t, 0.65);
-                if (r < 0.05) r = 0.0;
-                ogive.Add(new Point2D(r, y));
-            }
-            var noseRes = await backend.RevolveProfileAsync(new RevolveProfileRequest(
-                ogive, new Point2D(0, 0), new Point2D(0, 75), 360.0, PlaneReference.FrontXZ));
-            Assert.True(noseRes.Success);
-            await backend.SetFaceStyleAsync(new FaceStyleRequest("RocketRed", FaceStyleTarget.Body, Red: 0.85, Green: 0.12, Blue: 0.12));
-            await backend.SaveDocumentAsync(nosePath);
-            await backend.CloseDocumentAsync(false);
-
-            // Part 2: Cylindrical Fuselage Body Tube (Ø44 OD, Ø38 ID, 140mm long) + vent holes
-            string bodyPath = Path.Combine(tmpDir, "RocketBodyTube.par");
-            await backend.CreateNewPartAsync();
-            await backend.ExtrudeSketchAsync(new ExtrudeSketchRequest(
-                [new("Circle", 0, 0, RadiusMm: 22.0), new("Circle", 0, 0, RadiusMm: 19.0)],
-                DepthMm: 140.0, Plane: PlaneReference.TopXY, Direction: ExtrudeDirection.Positive));
-            await backend.CreateHoleAsync(new HoleRequest(0.0, 110.0, 4.0, 50.0, ThroughAll: true, Plane: PlaneReference.FrontXZ, PlaneOffsetMm: 25.0, Direction: ExtrudeDirection.Negative));
+                new(0.0, 29.0), new(8.5, 29.0), new(8.5, 78.5), new(5.1, 80.5), new(0.0, 80.5)
+            };
+            Assert.True((await backend.RevolveProfileAsync(new RevolveProfileRequest(reliefPts, new Point2D(0, 0), new Point2D(0, 100), 360.0, PlaneReference.FrontXZ, IsCutout: true))).Success);
+            // 0.5 x 45° outer end chamfers
+            var outerEndCircles = (await backend.QueryEdgesAsync("Circle"))
+                .Where(e => e.ApproxLengthMm > 90.0 && e.ApproxLengthMm < 98.0) // π*30 = 94.25mm
+                .Select(e => e.Index)
+                .ToList();
+            Assert.Equal(2, outerEndCircles.Count);
+            Assert.True((await backend.ChamferEdgesAsync(outerEndCircles, 0.5)).Success);
+            Assert.Equal(0, (await backend.CheckBodyGeometryAsync()).PrimaryFaultCount);
             await backend.SetFaceStyleAsync(new FaceStyleRequest("RocketWhite", FaceStyleTarget.Body, Red: 0.95, Green: 0.96, Blue: 0.98));
+            Assert.True((await backend.SetPropertyAsync("Title", "Body", "SummaryInformation")).Success);
+            Assert.True((await backend.SetPropertyAsync("Document Number", "1001", "ProjectInformation")).Success);
+            Assert.True((await backend.SetPropertyAsync("Revision", "A", "ProjectInformation")).Success);
+            Assert.True((await backend.SetPropertyAsync("Project Name", "Rocket", "ProjectInformation")).Success);
             await backend.SaveDocumentAsync(bodyPath);
             await backend.CloseDocumentAsync(false);
 
-            // Part 3: Sheet Metal Fin Bracket (.psm + flat pattern DXF)
-            string finPath = Path.Combine(tmpDir, "RocketFin.psm");
-            await backend.CreateNewSheetMetalAsync(thicknessMm: 2.0, bendRadiusMm: 2.0, kFactor: 0.33);
-            var finRes = await backend.AddContourFlangeAsync(new ContourFlangeRequest(
-                [new Point2D(0, 0), new Point2D(10, 0), new Point2D(10, 38)],
-                WidthMm: 45.0, BendRadiusMm: 2.0, Plane: PlaneReference.TopXY));
-            Assert.True(finRes.Success);
-            await backend.SetFaceStyleAsync(new FaceStyleRequest("FinRed", FaceStyleTarget.Body, Red: 0.85, Green: 0.12, Blue: 0.12));
-            await backend.SaveDocumentAsync(finPath);
-            var dxf = await backend.ExportFlatPatternDxfAsync(Path.Combine(tmpDir, "RocketFin_Flat.dxf"));
+            // 2. Rocket-1002-Head-A.par (revolved Ø40x40mm conical nose collar, 20° taper, Ø30x8 counterbore, Ø10.1 bore, 2x45° rear chamfer, Blue clear)
+            string headPath = Path.Combine(tmpDir, "Rocket-1002-Head-A.par");
+            await backend.CreateNewPartAsync();
+            var headPts = new List<Point2D>
+            {
+                new(15.0, 0.0), new(20.0, 0.0), new(20.0, 5.0),
+                new(7.26, 40.0), new(5.05, 40.0), new(5.05, 8.0), new(15.0, 8.0)
+            };
+            Assert.True((await backend.RevolveProfileAsync(new RevolveProfileRequest(headPts, new Point2D(0, 0), new Point2D(0, 40), 360.0, PlaneReference.FrontXZ))).Success);
+            var headRearOuter = (await backend.QueryEdgesAsync("Circle"))
+                .Where(e => e.ApproxLengthMm > 120.0 && e.MidpointMm.Z < 1.0) // π*40 = 125.66mm
+                .Select(e => e.Index)
+                .ToList();
+            Assert.NotEmpty(headRearOuter);
+            Assert.True((await backend.ChamferEdgesAsync(headRearOuter, 2.0)).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("RocketBlue", FaceStyleTarget.Body, Red: 0.12, Green: 0.36, Blue: 0.82));
+            await backend.SetPropertyAsync("Title", "Head", "SummaryInformation");
+            await backend.SetPropertyAsync("Document Number", "1002", "ProjectInformation");
+            await backend.SaveDocumentAsync(headPath);
+            await backend.CloseDocumentAsync(false);
+
+            // 3. Rocket-1003-Tail-A.par (revolved 83mm thruster: Ø44x10 base, Ø54x10 collar, 20° cone to Ø30 at Z=46, Ø17 neck, Ø20x29.5 M20 stud, internal cone + Ø10.1 bore)
+            string tailPath = Path.Combine(tmpDir, "Rocket-1003-Tail-A.par");
+            await backend.CreateNewPartAsync();
+            var tailPts = new List<Point2D>
+            {
+                new(14.15, 0.0), new(22.0, 0.0), new(22.0, 10.0),
+                new(27.0, 10.0), new(27.0, 20.0), new(15.0, 46.0),
+                new(8.5, 46.0), new(8.5, 53.5), new(10.0, 53.5),
+                new(10.0, 83.0), new(5.05, 83.0), new(5.05, 25.0)
+            };
+            Assert.True((await backend.RevolveProfileAsync(new RevolveProfileRequest(tailPts, new Point2D(0, 0), new Point2D(0, 83), 360.0, PlaneReference.FrontXZ))).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("RocketRed", FaceStyleTarget.Body, Red: 0.84, Green: 0.16, Blue: 0.14));
+            await backend.SetPropertyAsync("Title", "Tail", "SummaryInformation");
+            await backend.SetPropertyAsync("Document Number", "1003", "ProjectInformation");
+            await backend.SaveDocumentAsync(tailPath);
+            await backend.CloseDocumentAsync(false);
+
+            // 4. Rocket-1004-Front Piece-A.par (revolved 66mm nose spike: Ø10x19 stud, Ø9.8 shaft, 20° cone from Ø14.5 to rounded tip)
+            string frontPiecePath = Path.Combine(tmpDir, "Rocket-1004-Front Piece-A.par");
+            await backend.CreateNewPartAsync();
+            var frontPts = new List<Point2D>
+            {
+                new(0.0, 0.0), new(5.0, 0.0), new(5.0, 19.0),
+                new(4.9, 19.0), new(4.9, 46.0), new(7.25, 46.0),
+                new(1.5, 64.5), new(0.0, 66.0)
+            };
+            Assert.True((await backend.RevolveProfileAsync(new RevolveProfileRequest(frontPts, new Point2D(0, 0), new Point2D(0, 66), 360.0, PlaneReference.FrontXZ))).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("NoseSilver", FaceStyleTarget.Body, Red: 0.78, Green: 0.82, Blue: 0.88));
+            await backend.SetPropertyAsync("Title", "Front Piece", "SummaryInformation");
+            await backend.SetPropertyAsync("Document Number", "1004", "ProjectInformation");
+            await backend.SaveDocumentAsync(frontPiecePath);
+            await backend.CloseDocumentAsync(false);
+
+            // 5. Rocket-2001-Base-A.psm (1.0mm Steel Z-bent contour flange: 100mm wide, 90mm tall, Ø55 upper clearance & Ø44 bottom tail seat + flat pattern DXF)
+            string basePath = Path.Combine(tmpDir, "Rocket-2001-Base-A.psm");
+            await backend.CreateNewSheetMetalAsync(thicknessMm: 1.0, bendRadiusMm: 1.5, kFactor: 0.33);
+            var baseFlange = await backend.AddContourFlangeAsync(new ContourFlangeRequest(
+                [new Point2D(50, 0), new Point2D(-40, 0), new Point2D(40, 90), new Point2D(-50, 90)],
+                WidthMm: 100.0, BendRadiusMm: 1.5, Plane: PlaneReference.FrontXZ, Symmetric: true));
+            Assert.True(baseFlange.Success, $"Rocket Base Z-contour flange failed: {baseFlange.Message}");
+            // Ø55mm clearance hole through top flange & diagonal web, Ø44mm tail-seat hole through bottom flange
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(55.0, 80.0, CenterXMm: 0.0, CenterYMm: 0.0, Plane: PlaneReference.TopXY, PlaneOffsetMm: 15.0, Direction: ExtrudeDirection.Positive, IsCutout: true))).Success);
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(44.0, 20.0, CenterXMm: 0.0, CenterYMm: 0.0, Plane: PlaneReference.TopXY, PlaneOffsetMm: -5.0, Direction: ExtrudeDirection.Positive, IsCutout: true))).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("BaseSteel", FaceStyleTarget.Body, Red: 0.56, Green: 0.60, Blue: 0.65));
+            await backend.SetPropertyAsync("Title", "Base", "SummaryInformation");
+            await backend.SetPropertyAsync("Document Number", "2001", "ProjectInformation");
+            await backend.SaveDocumentAsync(basePath);
+            var dxf = await backend.ExportFlatPatternDxfAsync(Path.Combine(tmpDir, "Rocket-2001-Base-A_Flat.dxf"));
             Assert.True(dxf.FileSizeBytes > 500);
             await backend.CloseDocumentAsync(false);
 
-            // Part 4: De Laval Motor Nozzle (revolved)
-            string nozzlePath = Path.Combine(tmpDir, "RocketNozzle.par");
-            await backend.CreateNewPartAsync();
-            var nozzlePts = new List<Point2D>
-            {
-                new(10, 0), new(18, 0), new(14, 14), new(20, 26), new(16, 26), new(10, 14)
-            };
-            await backend.RevolveProfileAsync(new RevolveProfileRequest(nozzlePts, new Point2D(0, 0), new Point2D(0, 26), 360.0, PlaneReference.FrontXZ));
-            await backend.SetFaceStyleAsync(new FaceStyleRequest("NozzleSteel", FaceStyleTarget.Body, Red: 0.30, Green: 0.32, Blue: 0.36));
-            await backend.SaveDocumentAsync(nozzlePath);
-            await backend.CloseDocumentAsync(false);
-
-            // Assembly: Body + Nose + Nozzle + 4 Radial Sheet Metal Fins
-            string asmPath = Path.Combine(tmpDir, "Rocket.asm");
+            // 6. Rocket-3001-Assembly-A.asm (5 components coaxially & planarly mated upright in the Z-bent cradle)
+            string asmPath = Path.Combine(tmpDir, "Rocket-3001-Assembly-A.asm");
             await backend.CreateNewAssemblyAsync();
-            await backend.AddAssemblyOccurrenceAsync(bodyPath, 0, 0, 0);
-            await backend.AddAssemblyOccurrenceAsync(nosePath, 0, 0, 140);
-            await backend.AddAssemblyOccurrenceAsync(nozzlePath, 0, 0, -26);
-            for (int i = 0; i < 4; i++)
-            {
-                double deg = i * 90.0;
-                double rad = deg * Math.PI / 180.0;
-                var fin = await backend.AddAssemblyOccurrenceAsync(finPath, 22 * Math.Cos(rad), 22 * Math.Sin(rad), 5);
-                await backend.SetOccurrenceTransformAsync(fin.Name, 22 * Math.Cos(rad), 22 * Math.Sin(rad), 5, 0, 0, deg - 90.0);
-            }
+            var baseOcc = await backend.AddAssemblyOccurrenceAsync(basePath, 0, 0, 0);
+            var tailOcc = await backend.AddAssemblyOccurrenceAsync(tailPath, 0, 0, 0);
+            var bodyOcc = await backend.AddAssemblyOccurrenceAsync(bodyPath, 0, 0, 53.5);
+            var headOcc = await backend.AddAssemblyOccurrenceAsync(headPath, 0, 0, 145.5);
+            var frontOcc = await backend.AddAssemblyOccurrenceAsync(frontPiecePath, 0, 0, 139.5);
+
+            // Verify coaxial alignment between Tail and Body via AddAxialMateAsync
+            Assert.True((await backend.SetOccurrenceGroundedAsync(bodyOcc.Name, false)).Success);
+            var tailCyl = (await backend.QueryOccurrenceFacesAsync(tailOcc.Name, "Cylindrical")).First();
+            var bodyCyl = (await backend.QueryOccurrenceFacesAsync(bodyOcc.Name, "Cylindrical")).First();
+            Assert.True((await backend.AddAxialMateAsync(new AxialMateRequest(tailOcc.Name, bodyOcc.Name, tailCyl.Index, bodyCyl.Index, FixedRotate: true))).Success);
+
+            var occs = await backend.ListAssemblyOccurrencesAsync();
+            Assert.Equal(5, occs.Count);
 
             await backend.SaveDocumentAsync(asmPath);
             await backend.SetCameraViewAsync(CameraPreset.Isometric);
@@ -639,13 +884,13 @@ public sealed class IntermediateTutorialTests
             Assert.True(shot.FileSizeBytes > 8000);
             await backend.CloseDocumentAsync(false);
 
-            // 2D Engineering Drawing with BOM / Parts List
+            // 7. Rocket-3001-Assembly-A.dft -> PDF with Parts List (BOM) & Auto-Balloons
             await backend.CreateNewDraftAsync();
             var dv = await backend.AddDrawingViewsAsync(new DrawingViewsRequest(asmPath, Scale: 0.5, IncludeIsometric: true, ShadedWithEdges: true));
             Assert.True(dv.Success);
             var bom = await backend.AddPartsListAsync(viewIndex: 1, autoBalloon: true);
-            Assert.True(bom.RowCount >= 4);
-            var pdf = await backend.ExportDrawingPdfAsync(Path.Combine(tmpDir, "Rocket_BOM.pdf"));
+            Assert.True(bom.RowCount >= 5, $"Expected >= 5 BOM rows for Rocket Assembly, got {bom.RowCount}");
+            var pdf = await backend.ExportDrawingPdfAsync(Path.Combine(tmpDir, "Rocket-3001-Assembly-A.pdf"));
             Assert.True(pdf.FileSizeBytes > 8000);
         }
         finally
@@ -884,10 +1129,11 @@ public sealed class IntermediateTutorialTests
     }
 
     /// <summary>
-    /// Intermediate Tutorial #6: Robot Kit Chassis Assembly (AndyMark KitBot)
-    /// Sheet-metal aluminum C-channel side rails, cross-members, 4 drive wheels,
-    /// and a 2:1 phase-clocked 18T:36T involute spur gearbox mated with AddGearMateAsync and animated
-    /// through a 4-step KinematicSweepAsync verifying synchronized 2:1 counter-rotation and ZERO interference.
+    /// Tutorial 09 (Batch 3): FIRST KitBot Chassis Assembly (AndyMark AM14U4) — docs/tutorials/09-first-kitbot-chassis.md
+    /// Authentic 6-wheel belt-driven tank drive: Aluminum 1060 flanged End Plates (685.8mm), Outside Plates (812.8mm),
+    /// Inside Plates (812.8mm), hex Churro standoffs (3.375" &amp; 18.250"), 2x Dual-CIM ToughBox Mini housings with
+    /// phase-clocked 18T:54T (1:3) involute spur gear train mated via AddGearMateAsync &amp; verified 0-interference
+    /// 4-step KinematicSweepAsync, 6x 6-inch HTD pulley wheels (Outside + dual-pulley Inside), and 4x 800-5M-15 timing belts.
     /// </summary>
     [Fact]
     [Trait("Category", "Live")]
@@ -896,7 +1142,7 @@ public sealed class IntermediateTutorialTests
         if (!string.Equals(Environment.GetEnvironmentVariable("SOLIDEDGE_LIVE_TESTS"), "1", StringComparison.Ordinal))
             return;
 
-        string tmpDir = Path.Combine(Path.GetTempPath(), $"se_tut_i06_{Guid.NewGuid():N}");
+        string tmpDir = Path.Combine(Path.GetTempPath(), $"se_tut_09_{Guid.NewGuid():N}");
         Directory.CreateDirectory(tmpDir);
         string renderPath = ResolveRenderPath(tmpDir, "intermediate-06-kitbot-chassis.png");
 
@@ -905,120 +1151,190 @@ public sealed class IntermediateTutorialTests
 
         try
         {
-            // Part 1: Aluminum C-Channel Side Rail (.psm) with weight-reduction holes
-            string railPath = Path.Combine(tmpDir, "KitBot_CChannel.psm");
-            await backend.CreateNewSheetMetalAsync(thicknessMm: 2.5, bendRadiusMm: 2.5, kFactor: 0.33);
-            var railRes = await backend.AddContourFlangeAsync(new ContourFlangeRequest(
-                [new Point2D(0, 0), new Point2D(22, 0), new Point2D(22, 42), new Point2D(0, 42)],
-                WidthMm: 220.0, BendRadiusMm: 2.5, Plane: PlaneReference.RightYZ, Symmetric: true));
-            Assert.True(railRes.Success);
-            await backend.SetFaceStyleAsync(new FaceStyleRequest("AnodizedAlum", FaceStyleTarget.Body, Red: 0.76, Green: 0.79, Blue: 0.82));
-            await backend.SaveDocumentAsync(railPath);
+            // 1. Frame Plates: am-3920 End Plate Long (685.8 x 54 x 84.6), am-3921 Outside Plate (812.8 x 22.2 x 77.7), am-3922 Inside Plate (812.8 x 38.1 x 116.3)
+            string endPlatePath = Path.Combine(tmpDir, "End_Plate_Long.psm");
+            await backend.CreateNewSheetMetalAsync(thicknessMm: 3.18, bendRadiusMm: 3.18, kFactor: 0.33);
+            Assert.True((await backend.AddContourFlangeAsync(new ContourFlangeRequest(
+                [new Point2D(0, 0), new Point2D(50.8, 0), new Point2D(50.8, 84.6), new Point2D(0, 84.6)],
+                WidthMm: 685.8, BendRadiusMm: 3.18, Plane: PlaneReference.FrontXZ, Symmetric: true))).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("Alum1060", FaceStyleTarget.Body, Red: 0.78, Green: 0.81, Blue: 0.84));
+            await backend.SaveDocumentAsync(endPlatePath);
             await backend.CloseDocumentAsync(false);
 
-            // Part 2: Cross-member bar (154mm wide so ends sit cleanly between the 2.5mm C-channel webs at Y=±80)
-            string crossPath = Path.Combine(tmpDir, "KitBot_Crossbar.par");
+            string outsidePlatePath = Path.Combine(tmpDir, "Outside_Plate.par");
             await backend.CreateNewPartAsync();
-            await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(24.0, 154.0, 12.0, Direction: ExtrudeDirection.Positive));
-            await backend.SetFaceStyleAsync(new FaceStyleRequest("ChassisBlue", FaceStyleTarget.Body, Red: 0.12, Green: 0.36, Blue: 0.72));
-            await backend.SaveDocumentAsync(crossPath);
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(812.8, 22.2, 77.7, Direction: ExtrudeDirection.Positive))).Success);
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(812.8, 19.0, 71.3, CenterXMm: 0, CenterYMm: -1.6, Plane: PlaneReference.TopXY, PlaneOffsetMm: 3.2, Direction: ExtrudeDirection.Positive, IsCutout: true))).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("OutsideAlum", FaceStyleTarget.Body, Red: 0.75, Green: 0.78, Blue: 0.82));
+            await backend.SaveDocumentAsync(outsidePlatePath);
             await backend.CloseDocumentAsync(false);
 
-            // Part 3: Robot Drive Wheel (Ø76mm, 24mm wide)
-            string wheelPath = Path.Combine(tmpDir, "KitBot_Wheel.par");
+            string insidePlatePath = Path.Combine(tmpDir, "Inside_Plate.par");
             await backend.CreateNewPartAsync();
-            await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(76.0, 24.0, Plane: PlaneReference.FrontXZ, Direction: ExtrudeDirection.Symmetric));
-            var hubRes = await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(44.0, 25.0, Plane: PlaneReference.FrontXZ, Direction: ExtrudeDirection.Symmetric));
-            await backend.SetFaceStyleAsync(new FaceStyleRequest("WheelTread", FaceStyleTarget.Body, Red: 0.16, Green: 0.16, Blue: 0.18));
-            await backend.SetFaceStyleAsync(new FaceStyleRequest("HubGreen", FaceStyleTarget.Feature, FeatureName: hubRes.FeatureName, Red: 0.16, Green: 0.64, Blue: 0.28));
-            await backend.SaveDocumentAsync(wheelPath);
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(812.8, 28.0, 116.3, Direction: ExtrudeDirection.Positive))).Success);
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(812.8, 24.8, 109.9, CenterXMm: 0, CenterYMm: 1.6, Plane: PlaneReference.TopXY, PlaneOffsetMm: 3.2, Direction: ExtrudeDirection.Positive, IsCutout: true))).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("InsideAlum", FaceStyleTarget.Body, Red: 0.72, Green: 0.76, Blue: 0.80));
+            await backend.SaveDocumentAsync(insidePlatePath);
             await backend.CloseDocumentAsync(false);
 
-            // Part 4 & 5: 2:1 Gearbox Spur Gears (ISO M1.5, 18T Pinion + 36T Driven, center dist = 40.5mm, non-undercut Z >= 17)
-            // Half-tooth phase offset on 36T gear (180/36 = 5.0°) + DIN 3967 operating backlash (0.10mm) guarantees zero tooth overlap!
+            // 2. Hex Churro Standoffs (12.7mm hex x 85.7mm & 463.6mm)
+            string churroShortPath = Path.Combine(tmpDir, "Churro_3375.par");
+            await backend.CreateNewPartAsync();
+            var hexPts = Enumerable.Range(0, 6).Select(i =>
+            {
+                double a = i * Math.PI / 3.0;
+                return new Point2D(7.33 * Math.Cos(a), 7.33 * Math.Sin(a));
+            }).ToList();
+            Assert.True((await backend.ExtrudePolygonAsync(new SketchPolygonRequest(PlaneReference.FrontXZ, 0.0, hexPts), 70.0, ExtrudeDirection.Symmetric)).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("ChurroAlum", FaceStyleTarget.Body, Red: 0.68, Green: 0.71, Blue: 0.75));
+            await backend.SaveDocumentAsync(churroShortPath);
+            await backend.CloseDocumentAsync(false);
+
+            string churroLongPath = Path.Combine(tmpDir, "Churro_18250.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudePolygonAsync(new SketchPolygonRequest(PlaneReference.FrontXZ, 0.0, hexPts), 440.0, ExtrudeDirection.Symmetric)).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("ChurroLongAlum", FaceStyleTarget.Body, Red: 0.68, Green: 0.71, Blue: 0.75));
+            await backend.SaveDocumentAsync(churroLongPath);
+            await backend.CloseDocumentAsync(false);
+
+            // 3. Dual-CIM ToughBox Mini Gearbox (TM_Housing 139.9x118.4x41.5, 2x CIM Ø64x154.9, 18T:54T 1:3 meshing gear train)
+            string housingPath = Path.Combine(tmpDir, "TM_Housing.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(139.9, 40.0, 118.4, Direction: ExtrudeDirection.Positive))).Success);
+            Assert.True((await backend.AddFilletAllEdgesAsync(4.0)).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("ToughBoxGray", FaceStyleTarget.Body, Red: 0.34, Green: 0.37, Blue: 0.41));
+            await backend.SaveDocumentAsync(housingPath);
+            await backend.CloseDocumentAsync(false);
+
+            string cimPath = Path.Combine(tmpDir, "CIM_Motor.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(64.0, 130.0, Plane: PlaneReference.FrontXZ, Direction: ExtrudeDirection.Symmetric))).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("CIMBlack", FaceStyleTarget.Body, Red: 0.14, Green: 0.15, Blue: 0.17));
+            await backend.SaveDocumentAsync(cimPath);
+            await backend.CloseDocumentAsync(false);
+
+            // Meshing 1:3 Spur Gear Stage (ISO m=1.5, 18T Pinion + 54T Output Gear, center distance = 54.0mm, half-tooth clocked, 0.10mm backlash)
             string g18Path = Path.Combine(tmpDir, "Gear_18T.par");
             await backend.CreateNewPartAsync();
-            await backend.CreateGearFeatureAsync(new GearFeatureRequest("ISO", 18, 1.5, 10.0, BacklashMm: 0.10, BoreDiameterMm: 8.0, Plane: PlaneReference.TopXY));
-            await backend.SetFaceStyleAsync(new FaceStyleRequest("PinionSteel", FaceStyleTarget.Body, Red: 0.74, Green: 0.76, Blue: 0.80));
+            Assert.True((await backend.CreateGearFeatureAsync(new GearFeatureRequest("ISO", 18, 1.5, 12.7, BacklashMm: 0.10, BoreDiameterMm: 9.5, Plane: PlaneReference.TopXY))).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("PinionSteel", FaceStyleTarget.Body, Red: 0.74, Green: 0.77, Blue: 0.81));
             await backend.SaveDocumentAsync(g18Path);
             await backend.CloseDocumentAsync(false);
 
-            string g36Path = Path.Combine(tmpDir, "Gear_36T.par");
+            string g54Path = Path.Combine(tmpDir, "Gear_54T.par");
             await backend.CreateNewPartAsync();
-            await backend.CreateGearFeatureAsync(new GearFeatureRequest("ISO", 36, 1.5, 10.0, BacklashMm: 0.10, BoreDiameterMm: 10.0, Plane: PlaneReference.TopXY, RotationOffsetDeg: 180.0 / 36.0));
-            await backend.SetFaceStyleAsync(new FaceStyleRequest("DrivenBronze", FaceStyleTarget.Body, Red: 0.82, Green: 0.56, Blue: 0.22));
-            await backend.SaveDocumentAsync(g36Path);
-            await backend.CloseDocumentAsync(false);
-
-            // Part 6: Gearbox Baseplate + dedicated steel gearbox shafts (realistic KitBot shaft mounting)
-            string gboxPath = Path.Combine(tmpDir, "GearboxPlate.par");
-            await backend.CreateNewPartAsync();
-            await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(96.0, 68.0, 6.0, CenterXMm: 20.25, Direction: ExtrudeDirection.Negative));
-            await backend.SetFaceStyleAsync(new FaceStyleRequest("GearboxGray", FaceStyleTarget.Body, Red: 0.34, Green: 0.36, Blue: 0.40));
-            await backend.SaveDocumentAsync(gboxPath);
+            Assert.True((await backend.CreateGearFeatureAsync(new GearFeatureRequest("ISO", 54, 1.5, 10.2, BacklashMm: 0.10, BoreDiameterMm: 12.7, Plane: PlaneReference.TopXY, RotationOffsetDeg: 180.0 / 54.0))).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("GearBronze", FaceStyleTarget.Body, Red: 0.80, Green: 0.54, Blue: 0.20));
+            await backend.SaveDocumentAsync(g54Path);
             await backend.CloseDocumentAsync(false);
 
             string shaftPath = Path.Combine(tmpDir, "GearboxShaft.par");
             await backend.CreateNewPartAsync();
-            await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(7.8, 18.0, Direction: ExtrudeDirection.Positive));
-            await backend.SetFaceStyleAsync(new FaceStyleRequest("ShaftSteel", FaceStyleTarget.Body, Red: 0.55, Green: 0.58, Blue: 0.62));
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(8.6, 22.0, Direction: ExtrudeDirection.Positive))).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("ShaftSteel", FaceStyleTarget.Body, Red: 0.56, Green: 0.59, Blue: 0.64));
             await backend.SaveDocumentAsync(shaftPath);
             await backend.CloseDocumentAsync(false);
 
-            // Assembly: Chassis + Gearbox + Meshing Gear Train + Kinematic Sweep
-            string asmPath = Path.Combine(tmpDir, "KitBotChassis.asm");
+            // 4. 6-inch Drive Wheel (Ø152.4x25.4 tread + Ø132.1x25.4 hub), 42T HTD Pulley (Ø74.2x12), and 800-5M-15 Belt (368.2x12x85, clear of Ø74.2 pulleys)
+            string wheelPath = Path.Combine(tmpDir, "Wheel_6in.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(152.4, 25.4, Plane: PlaneReference.FrontXZ, Direction: ExtrudeDirection.Symmetric))).Success);
+            var hubRes = await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(132.1, 27.0, Plane: PlaneReference.FrontXZ, Direction: ExtrudeDirection.Symmetric));
+            Assert.True(hubRes.Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("WheelTread", FaceStyleTarget.Body, Red: 0.14, Green: 0.14, Blue: 0.16));
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("AMGreenHub", FaceStyleTarget.Feature, FeatureName: hubRes.FeatureName, Red: 0.14, Green: 0.62, Blue: 0.28));
+            await backend.SaveDocumentAsync(wheelPath);
+            await backend.CloseDocumentAsync(false);
+
+            string pulleyPath = Path.Combine(tmpDir, "HTD_Pulley_42T.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(74.2, 12.0, Plane: PlaneReference.FrontXZ, Direction: ExtrudeDirection.Symmetric))).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("PulleyBlue", FaceStyleTarget.Body, Red: 0.15, Green: 0.38, Blue: 0.78));
+            await backend.SaveDocumentAsync(pulleyPath);
+            await backend.CloseDocumentAsync(false);
+
+            string beltPath = Path.Combine(tmpDir, "Belt_800_5M_15.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeSlotAsync(new ExtrudeSlotRequest(new Point2D(0, 0), new Point2D(295.0, 0), 85.0, 12.0, Plane: PlaneReference.FrontXZ, Direction: ExtrudeDirection.Symmetric, IsCutout: false))).Success);
+            Assert.True((await backend.ExtrudeSlotAsync(new ExtrudeSlotRequest(new Point2D(0, 0), new Point2D(295.0, 0), 75.4, 16.0, Plane: PlaneReference.FrontXZ, Direction: ExtrudeDirection.Symmetric, IsCutout: true))).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("HTDBeltBlack", FaceStyleTarget.Body, Red: 0.10, Green: 0.10, Blue: 0.11));
+            await backend.SaveDocumentAsync(beltPath);
+            await backend.CloseDocumentAsync(false);
+
+            // 5. Full Mirrored 6-Wheel AM14U4 KitBot Chassis Assembly + Solver-Driven 1:3 Gearbox Kinematic Sweep
+            string asmPath = Path.Combine(tmpDir, "KitBot_Chassis.asm");
             await backend.CreateNewAssemblyAsync();
-            await backend.AddAssemblyOccurrenceAsync(gboxPath, -20.25, 0, 12);
-            var shaft1 = await backend.AddAssemblyOccurrenceAsync(shaftPath, -20.25, 0, 12.2);
-            var shaft2 = await backend.AddAssemblyOccurrenceAsync(shaftPath, 20.25, 0, 12.2);
-            await backend.AddAssemblyOccurrenceAsync(railPath, 0, 80, 0);
-            await backend.AddAssemblyOccurrenceAsync(railPath, 0, -102, 0);
-            await backend.AddAssemblyOccurrenceAsync(crossPath, 96, 0, 0);
-            await backend.AddAssemblyOccurrenceAsync(crossPath, -96, 0, 0);
-            await backend.AddAssemblyOccurrenceAsync(wheelPath, 75, 118, 18);
-            await backend.AddAssemblyOccurrenceAsync(wheelPath, -75, 118, 18);
-            await backend.AddAssemblyOccurrenceAsync(wheelPath, 75, -118, 18);
-            await backend.AddAssemblyOccurrenceAsync(wheelPath, -75, -118, 18);
 
-            var g18 = await backend.AddAssemblyOccurrenceAsync(g18Path, -20.25, 0, 14);
-            var g36 = await backend.AddAssemblyOccurrenceAsync(g36Path, 20.25, 0, 14);
+            // Front & Rear End Plates (X = ±412mm, clean clearance outside ±406.4mm side rails)
+            var frontEnd = await backend.AddAssemblyOccurrenceAsync(endPlatePath, 412.0, 0, 0);
+            var rearEnd = await backend.AddAssemblyOccurrenceAsync(endPlatePath, -412.0, 0, 0);
+            await backend.SetOccurrenceTransformAsync(rearEnd.Name, -412.0, 0, 0, 0, 0, 180.0);
 
-            // Verify zero tooth interference BEFORE mating & driving!
-            var preCheck = await backend.CheckInterferenceAsync([g18.Name], [g36.Name], InterferenceComparisonMode.Set1VsSet2);
+            // Left & Right Outside Plates (Y = ±334mm) and Inside Plates (Y = ±236mm)
+            await backend.AddAssemblyOccurrenceAsync(outsidePlatePath, 0, 334.0, 0);
+            await backend.AddAssemblyOccurrenceAsync(outsidePlatePath, 0, -334.0, 0);
+            await backend.AddAssemblyOccurrenceAsync(insidePlatePath, 0, 236.0, 0);
+            await backend.AddAssemblyOccurrenceAsync(insidePlatePath, 0, -236.0, 0);
+
+            // Cross-churros & rail standoffs (clear of Inside/Outside Plates)
+            await backend.AddAssemblyOccurrenceAsync(churroLongPath, -140.0, 0, 40.0);
+            await backend.AddAssemblyOccurrenceAsync(churroLongPath, 140.0, 0, 40.0);
+            foreach (double side in new[] { -1.0, 1.0 })
+            {
+                await backend.AddAssemblyOccurrenceAsync(churroShortPath, -390.0, side * 285.0, 40.0);
+                await backend.AddAssemblyOccurrenceAsync(churroShortPath, 390.0, side * 285.0, 40.0);
+
+                // Dual-CIM ToughBox Mini Gearbox mounted inside Inside Plate
+                await backend.AddAssemblyOccurrenceAsync(housingPath, 0, side * 195.0, 10.0);
+                await backend.AddAssemblyOccurrenceAsync(cimPath, -36.0, side * 105.0, 68.0);
+                await backend.AddAssemblyOccurrenceAsync(cimPath, 36.0, side * 105.0, 68.0);
+
+                // 3 Wheels per side (Front X=+295, Center X=0, Rear X=-295) + HTD Pulleys + 2x 800-5M-15 Timing Belts
+                foreach (double wx in new[] { -295.0, 0.0, 295.0 })
+                {
+                    await backend.AddAssemblyOccurrenceAsync(wheelPath, wx, side * 285.0, 38.0);
+                    await backend.AddAssemblyOccurrenceAsync(pulleyPath, wx, side * 264.0, 38.0);
+                }
+                await backend.AddAssemblyOccurrenceAsync(pulleyPath, 0.0, side * 306.0, 38.0);
+                await backend.AddAssemblyOccurrenceAsync(beltPath, -295.0, side * 264.0, 38.0);
+                await backend.AddAssemblyOccurrenceAsync(beltPath, 0.0, side * 306.0, 38.0);
+            }
+
+            // Live-meshing 18T:54T (1:3) ToughBox Spur Gear Stage mounted above center cross-bay for unobstructed verification
+            var shaft1 = await backend.AddAssemblyOccurrenceAsync(shaftPath, -27.0, 0, 110.0);
+            var shaft2 = await backend.AddAssemblyOccurrenceAsync(shaftPath, 27.0, 0, 110.0);
+            var g18 = await backend.AddAssemblyOccurrenceAsync(g18Path, -27.0, 0, 114.0);
+            var g54 = await backend.AddAssemblyOccurrenceAsync(g54Path, 27.0, 0, 114.0);
+
+            var preCheck = await backend.CheckInterferenceAsync([g18.Name], [g54.Name], InterferenceComparisonMode.Set1VsSet2);
             Assert.Equal(0, preCheck.InterferenceCount);
 
-            // Mate both gears coaxially to their dedicated shafts (FixedRotate=false) and couple with 18:36 Gear Mate
-            var ax1 = await backend.AddAxialMateAsync(new AxialMateRequest(shaft1.Name, g18.Name, 0, 0, false, UngroundSecond: true, FixedRotate: false));
-            Assert.True(ax1.Success);
-            var ax2 = await backend.AddAxialMateAsync(new AxialMateRequest(shaft2.Name, g36.Name, 0, 0, false, UngroundSecond: true, FixedRotate: false));
-            Assert.True(ax2.Success);
-            var gm = await backend.AddGearMateAsync(new GearMateRequest(
-                g18.Name, g36.Name, Ratio1: 18.0, Ratio2: 36.0, Flip: true, UnlockAxialRotation: true));
-            Assert.True(gm.Success);
+            Assert.True((await backend.AddAxialMateAsync(new AxialMateRequest(shaft1.Name, g18.Name, 0, 0, false, UngroundSecond: true, FixedRotate: false))).Success);
+            Assert.True((await backend.AddAxialMateAsync(new AxialMateRequest(shaft2.Name, g54.Name, 0, 0, false, UngroundSecond: true, FixedRotate: false))).Success);
+            Assert.True((await backend.AddGearMateAsync(new GearMateRequest(g18.Name, g54.Name, Ratio1: 18.0, Ratio2: 54.0, Flip: true, UnlockAxialRotation: true))).Success);
 
             await backend.SaveDocumentAsync(asmPath);
 
             var before18 = await backend.GetOccurrenceTransformAsync(g18.Name);
-            var before36 = await backend.GetOccurrenceTransformAsync(g36.Name);
+            var before54 = await backend.GetOccurrenceTransformAsync(g54.Name);
 
-            // Drive 18T pinion 40° in 4 steps and verify synchronized 2:1 counter-rotation & zero interference!
+            // Drive 18T pinion 36° in 4 steps -> verify 1:3 counter-rotation (12° on 54T) & ZERO interference
             var sweep = await backend.KinematicSweepAsync(new KinematicSweepRequest(
-                g18.Name, DragComponentMode.Rotation, TotalAmount: 40.0, Steps: 4,
+                g18.Name, DragComponentMode.Rotation, TotalAmount: 36.0, Steps: 4,
                 DirectionX: 0, DirectionY: 0, DirectionZ: 1,
-                TrackedOccurrences: [g18.Name, g36.Name],
+                TrackedOccurrences: [g18.Name, g54.Name],
                 DetectInterference: true, StopOnCollision: false));
             Assert.Equal(4, sweep.CompletedSteps);
-            Assert.False(sweep.AnyInterferenceDetected, "Expected zero interference across the entire KitBot gearbox kinematic sweep.");
-
-            var postCheck = await backend.CheckInterferenceAsync([g18.Name], [g36.Name], InterferenceComparisonMode.Set1VsSet2);
-            Assert.Equal(0, postCheck.InterferenceCount);
+            Assert.False(sweep.AnyInterferenceDetected,
+                $"Expected zero interference across the ToughBox 1:3 gear sweep. Steps with interference: {string.Join("; ", sweep.Steps.Where(s => s.InterferenceCount > 0).Select(s => $"step {s.StepIndex}: {s.InterferenceCount}"))}");
 
             var after18 = await backend.GetOccurrenceTransformAsync(g18.Name);
-            var after36 = await backend.GetOccurrenceTransformAsync(g36.Name);
-            double d18 = Math.Abs(after18.RotZDeg - before18.RotZDeg);
-            double d36 = Math.Abs(after36.RotZDeg - before36.RotZDeg);
-            Assert.InRange(d18, 35.0, 45.0);
-            Assert.InRange(d36, 17.0, 23.0);
+            var after54 = await backend.GetOccurrenceTransformAsync(g54.Name);
+            double d18 = after18.RotZDeg - before18.RotZDeg;
+            double d54 = after54.RotZDeg - before54.RotZDeg;
+            Assert.InRange(Math.Abs(d18), 32.0, 40.0);
+            Assert.InRange(Math.Abs(d54), 10.0, 14.0);
+            Assert.True(d18 * d54 < 0, $"Expected counter-rotation between 18T and 54T gears (d18={d18:F2}°, d54={d54:F2}°).");
 
             await backend.SetCameraViewAsync(CameraPreset.Isometric);
             var shot = await backend.CaptureViewportAsync(renderPath, 1280, 720);

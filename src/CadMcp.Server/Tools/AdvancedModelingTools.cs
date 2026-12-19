@@ -44,14 +44,16 @@ public sealed class AdvancedModelingTools(ICadBackend cad)
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 
-    [McpServerTool(Name = "cad_chamfer_edges"), Description("Apply a 45° equal-setback chamfer in mm to specific 1-based edge indices returned by cad_query_edges.")]
+    [McpServerTool(Name = "cad_chamfer_edges"), Description("Apply an equal-setback (45°) or unequal 2-setback chamfer in mm to specific 1-based edge indices returned by cad_query_edges. For unequal chamfers, supply both setback2Mm and referenceFaceIndex (the face along which setbackMm is measured).")]
     public async Task<string> ChamferEdgesAsync(
         [Description("JSON array of 1-based edge indices, e.g. [2, 5].")] string edgeIndicesJson,
-        [Description("Chamfer setback distance in millimeters.")] double setbackMm,
+        [Description("Primary chamfer setback distance in millimeters (measured along referenceFaceIndex for unequal chamfers).")] double setbackMm,
+        [Description("Optional second setback distance in millimeters for an unequal 2-setback chamfer (requires referenceFaceIndex).")] double? setback2Mm = null,
+        [Description("Optional 1-based reference face index from cad_query_faces along which setbackMm is measured (required when setback2Mm is provided).")] int? referenceFaceIndex = null,
         CancellationToken ct = default)
     {
         var indices = JsonSerializer.Deserialize<List<int>>(edgeIndicesJson) ?? throw new ArgumentException("Invalid edgeIndicesJson.");
-        var res = await cad.ChamferEdgesAsync(indices, setbackMm, ct);
+        var res = await cad.ChamferEdgesAsync(indices, setbackMm, setback2Mm, referenceFaceIndex, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 

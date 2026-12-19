@@ -327,10 +327,36 @@ public sealed partial class SolidEdgeBackend
             return new OperationResult(true, $"Applied R{radiusMm:F2} mm fillet to {selected.Length} selected edges.", ComInterop.TryGetName(round, "Round"));
         }, ct);
 
-    public Task<OperationResult> ChamferEdgesAsync(IReadOnlyList<int> edgeIndices, double setbackMm, CancellationToken ct = default) =>
-        _session.RunOnStaAsync(() =>
+    public static void ValidateChamferArguments(
+        IReadOnlyList<int> edgeIndices,
+        double setbackMm,
+        double? setback2Mm,
+        int? referenceFaceIndex)
+    {
+        ArgumentNullException.ThrowIfNull(edgeIndices);
+        if (edgeIndices.Count == 0) throw new ArgumentException("At least one edge index is required.", nameof(edgeIndices));
+        if (!double.IsFinite(setbackMm) || setbackMm <= 0)
+            throw new ArgumentOutOfRangeException(nameof(setbackMm), "Chamfer setback must be a finite positive value in mm.");
+        if (setback2Mm.HasValue || referenceFaceIndex.HasValue)
         {
-            if (edgeIndices.Count == 0) throw new ArgumentException("At least one edge index is required.");
+            if (!setback2Mm.HasValue || !double.IsFinite(setback2Mm.Value) || setback2Mm.Value <= 0)
+                throw new ArgumentOutOfRangeException(nameof(setback2Mm), "Unequal chamfer requires a finite positive setback2Mm.");
+            if (!referenceFaceIndex.HasValue || referenceFaceIndex.Value < 1)
+                throw new ArgumentOutOfRangeException(nameof(referenceFaceIndex), "Unequal chamfer requires a positive 1-based referenceFaceIndex from cad_query_faces.");
+        }
+    }
+
+    public Task<OperationResult> ChamferEdgesAsync(
+        IReadOnlyList<int> edgeIndices,
+        double setbackMm,
+        double? setback2Mm = null,
+        int? referenceFaceIndex = null,
+        CancellationToken ct = default)
+    {
+        ValidateChamferArguments(edgeIndices, setbackMm, setback2Mm, referenceFaceIndex);
+        bool isUnequal = setback2Mm.HasValue;
+        return _session.RunOnStaAsync(() =>
+        {
             dynamic doc = GetActiveDoc();
             ReferenceResolver.RequireDocumentType(doc, "ChamferEdges", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
             EnsureNoPendingNewBody(doc, nameof(ChamferEdgesAsync));
@@ -347,10 +373,33 @@ public sealed partial class SolidEdgeBackend
                 selected[i] = allEdges.Item(edgeIndices[i]);
             }
 
-            dynamic chamfer = model.Chamfers.AddEqualSetback(selected.Length, selected, SeConstants.MmToM(setbackMm));
+            dynamic chamfer;
+            string summary;
+            if (isUnequal)
+            {
+                dynamic allFaces = model.Body.Faces(SeConstants.IgQueryAll);
+                int faceCount = (int)allFaces.Count;
+                if (referenceFaceIndex!.Value < 1 || referenceFaceIndex.Value > faceCount)
+                    throw new ArgumentOutOfRangeException(nameof(referenceFaceIndex), $"Reference face index {referenceFaceIndex.Value} is out of range (1..{faceCount}).");
+                dynamic refFace = allFaces.Item(referenceFaceIndex.Value);
+                chamfer = model.Chamfers.AddUnequalSetback(
+                    refFace,
+                    selected.Length,
+                    selected,
+                    SeConstants.MmToM(setbackMm),
+                    SeConstants.MmToM(setback2Mm!.Value));
+                summary = $"Applied unequal {setbackMm:F2} × {setback2Mm.Value:F2} mm chamfer (refFace={referenceFaceIndex.Value}) to {selected.Length} selected edges.";
+            }
+            else
+            {
+                chamfer = model.Chamfers.AddEqualSetback(selected.Length, selected, SeConstants.MmToM(setbackMm));
+                summary = $"Applied {setbackMm:F2} mm chamfer to {selected.Length} selected edges.";
+            }
+
             ReferenceResolver.ValidateFeatureStatus(chamfer, "Chamfer");
-            return new OperationResult(true, $"Applied {setbackMm:F2} mm chamfer to {selected.Length} selected edges.", ComInterop.TryGetName(chamfer, "Chamfer"));
+            return new OperationResult(true, summary, ComInterop.TryGetName(chamfer, "Chamfer"));
         }, ct);
+    }
 
     // --- Rich Sketches, Patterns & Mirror ---
 

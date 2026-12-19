@@ -159,7 +159,7 @@ public static class ModelRecipes
                 await rig.Modeling.CreateHoleAsync(35.0, -28.0, throughAll: true, threadDesignation: "M6", ct: ct);
                 string bracketEdges = await rig.Advanced.QueryEdgesAsync("Line", minLengthMm: 50.0, ct: ct);
                 var outerEdges = ExtractIndices(bracketEdges, maxCount: 2);
-                await rig.Advanced.ChamferEdgesAsync(JsonSerializer.Serialize(outerEdges), 1.0, ct);
+                await rig.Advanced.ChamferEdgesAsync(JsonSerializer.Serialize(outerEdges), 1.0, ct: ct);
                 await rig.Interop.ExportParasolidAsync(Path.Combine(outDir, "08_gusseted_l_bracket.x_t"), false, ct);
             }),
 
@@ -267,7 +267,7 @@ public static class ModelRecipes
                 await rig.Advanced.SweepProfileAsync(JsonSerializer.Serialize(path), 10.0, "FrontXZ", ct: ct);
                 string edgesJson = await rig.Advanced.QueryEdgesAsync("Circle", ct: ct);
                 var endEdges = ExtractIndices(edgesJson, maxCount: 1);
-                await rig.Advanced.ChamferEdgesAsync(JsonSerializer.Serialize(endEdges), 0.5, ct);
+                await rig.Advanced.ChamferEdgesAsync(JsonSerializer.Serialize(endEdges), 0.5, ct: ct);
                 await rig.Interop.ExportParasolidAsync(Path.Combine(outDir, "14_swept_hydraulic_tube.x_t"), false, ct);
             }),
 

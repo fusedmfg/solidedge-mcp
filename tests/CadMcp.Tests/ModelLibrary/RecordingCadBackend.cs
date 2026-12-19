@@ -287,11 +287,14 @@ public sealed class RecordingCadBackend : ICadBackend
         return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
     }
 
-    public Task<OperationResult> ChamferEdgesAsync(IReadOnlyList<int> edgeIndices, double setbackMm, CancellationToken ct = default)
+    public Task<OperationResult> ChamferEdgesAsync(IReadOnlyList<int> edgeIndices, double setbackMm, double? setback2Mm = null, int? referenceFaceIndex = null, CancellationToken ct = default)
     {
         EnsureActiveDoc();
         var feat = AddFeature("SelectiveChamfer");
-        _callLog.Add($"ChamferEdges(count={edgeIndices.Count},C={setbackMm})");
+        string desc = setback2Mm.HasValue
+            ? $"ChamferEdges(count={edgeIndices.Count},C1={setbackMm},C2={setback2Mm.Value},refFace={referenceFaceIndex})"
+            : $"ChamferEdges(count={edgeIndices.Count},C={setbackMm})";
+        _callLog.Add(desc);
         return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
     }
 

@@ -40,7 +40,7 @@ public interface ICadBackend : IAsyncDisposable
     Task<OperationResult> AddFilletAllEdgesAsync(double radiusMm, CancellationToken ct = default);
     Task<OperationResult> FilletEdgesAsync(IReadOnlyList<int> edgeIndices, double radiusMm, CancellationToken ct = default);
     Task<OperationResult> AddChamferAllEdgesAsync(double setbackMm, CancellationToken ct = default);
-    Task<OperationResult> ChamferEdgesAsync(IReadOnlyList<int> edgeIndices, double setbackMm, CancellationToken ct = default);
+    Task<OperationResult> ChamferEdgesAsync(IReadOnlyList<int> edgeIndices, double setbackMm, double? setback2Mm = null, int? referenceFaceIndex = null, CancellationToken ct = default);
 
     // Patterns & Mirror (P0)
     Task<OperationResult> CircularPatternAsync(CircularPatternRequest request, CancellationToken ct = default);
