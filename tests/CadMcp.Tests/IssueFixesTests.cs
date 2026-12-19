@@ -497,4 +497,141 @@ public sealed class IssueFixesTests
             LiveTestCleanup.DeleteDirectoryBestEffort(tmpDir);
         }
     }
+
+    [Fact]
+    [Trait("Category", "Live")]
+    public async Task Live_Issue41_CircularPattern_FrontXZ_PerimeterCutout()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("SOLIDEDGE_LIVE_TESTS"), "1", StringComparison.Ordinal))
+            return;
+
+        await using var backend = LiveTestBackendFactory.Create();
+        try
+        {
+            await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(
+                16.43, 10.6, Plane: PlaneReference.FrontXZ, Direction: ExtrudeDirection.Symmetric))).Success);
+            var massBefore = await backend.GetMassPropertiesAsync();
+
+            var cut = await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(
+                1.7, 10.6, CenterXMm: 8.215, CenterYMm: 0.0,
+                Plane: PlaneReference.FrontXZ, Direction: ExtrudeDirection.Symmetric, IsCutout: true));
+            Assert.True(cut.Success, cut.Message);
+            var massAfterOne = await backend.GetMassPropertiesAsync();
+
+            var pat = await backend.CircularPatternAsync(new CircularPatternRequest(
+                [cut.FeatureName!], Count: 18, TotalAngleDeg: 360.0,
+                Plane: PlaneReference.FrontXZ, AxisCenterMm: new Point2D(0, 0)));
+            Assert.True(pat.Success, pat.Message);
+
+            var massAfterPat = await backend.GetMassPropertiesAsync();
+            Assert.True(massAfterPat.VolumeCubicMm < massAfterOne.VolumeCubicMm - 100.0,
+                $"Expected 18x circular pattern to remove significantly more volume than 1 cutout (before={massBefore.VolumeCubicMm:F1}, 1cut={massAfterOne.VolumeCubicMm:F1}, 18x={massAfterPat.VolumeCubicMm:F1}).");
+        }
+        finally
+        {
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Live")]
+    public async Task Live_Issue42_ExtrudeCylinder_SymmetricCutout_ExceedsThickness()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("SOLIDEDGE_LIVE_TESTS"), "1", StringComparison.Ordinal))
+            return;
+
+        await using var backend = LiveTestBackendFactory.Create();
+        try
+        {
+            await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
+            await backend.CreateNewPartAsync();
+            // 13 mm wide stepped cylinder on FrontXZ: 10.6 mm core + 1.2 mm flanges on each side
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(
+                16.0, 10.6, Plane: PlaneReference.FrontXZ, Direction: ExtrudeDirection.Symmetric))).Success);
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(
+                20.0, 1.2, Plane: PlaneReference.FrontXZ, PlaneOffsetMm: 5.3, Direction: ExtrudeDirection.Positive))).Success);
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(
+                20.0, 1.2, Plane: PlaneReference.FrontXZ, PlaneOffsetMm: -5.3, Direction: ExtrudeDirection.Negative))).Success);
+            var massBefore = await backend.GetMassPropertiesAsync();
+
+            // Symmetric Ø5 mm cutout with heightMm=15 (> 13 mm total thickness)
+            var cut = await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(
+                5.0, 15.0, Plane: PlaneReference.FrontXZ, Direction: ExtrudeDirection.Symmetric, IsCutout: true));
+            Assert.True(cut.Success, cut.Message);
+
+            var massAfter = await backend.GetMassPropertiesAsync();
+            double expectedRemoved = Math.PI * 2.5 * 2.5 * 13.0; // ~255.25 mm^3
+            Assert.InRange(massBefore.VolumeCubicMm - massAfter.VolumeCubicMm, expectedRemoved - 10.0, expectedRemoved + 10.0);
+        }
+        finally
+        {
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
+        }
+    }
+
+    [Fact]
+    public async Task Issue43_SessionTools_RoutesIsolatedInstanceAndSelectDocument()
+    {
+        var mock = new CadMcp.Tests.ModelLibrary.RecordingCadBackend();
+        var tools = new SessionTools(mock);
+
+        string connJson = await tools.ConnectAsync(launchIfNotRunning: true, visible: false, isolatedInstance: true);
+        Assert.Contains("\"Connected\": true", connJson, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Connect(launch=True,visible=False,isolated=True)", mock.CallLog);
+
+        string selJson = await tools.SelectDocumentAsync("Part77.par");
+        Assert.Contains("Part77.par", selJson);
+        Assert.Contains("SelectDocument(Part77.par)", mock.CallLog);
+    }
+
+    [Fact]
+    [Trait("Category", "Live")]
+    public async Task Live_Issue43_SessionScopedDocumentOwnership_PreventsCrossSessionClobbering()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("SOLIDEDGE_LIVE_TESTS"), "1", StringComparison.Ordinal))
+            return;
+
+        await using var sessionA = LiveTestBackendFactory.Create();
+        await using var sessionB = LiveTestBackendFactory.Create();
+        try
+        {
+            await sessionA.ConnectAsync(launchIfNotRunning: true, visible: true);
+            await sessionB.ConnectAsync(launchIfNotRunning: true, visible: true);
+
+            // 1. Session A creates a Part document
+            var partA = await sessionA.CreateNewPartAsync();
+            Assert.False(string.IsNullOrWhiteSpace(partA.Name));
+
+            // 2. Session B creates an Assembly document in the shared Solid Edge instance (steals ActiveDocument!)
+            var assyB = await sessionB.CreateNewAssemblyAsync();
+            Assert.False(string.IsNullOrWhiteSpace(assyB.Name));
+            Assert.NotEqual(partA.Name, assyB.Name);
+
+            // 3. Session A models on its owned Part — must automatically re-activate PartA and succeed (NOT fail on AssyB!)
+            var boxA = await sessionA.ExtrudeBoxAsync(new ExtrudeBoxRequest(30, 20, 10));
+            Assert.True(boxA.Success, boxA.Message);
+            var bbA = await sessionA.GetBoundingBoxAsync();
+            Assert.InRange(bbA.SizeXMm, 29.5, 30.5);
+
+            // 4. Session A closes its owned Part — must NOT close Session B's Assembly!
+            var closeA = await sessionA.CloseDocumentAsync(saveChanges: false);
+            Assert.True(closeA.Success, closeA.Message);
+            Assert.Contains(partA.Name, closeA.Message);
+
+            // 5. Session A now has no owned documents — calling CloseDocumentAsync again must fail instead of closing Session B's Assembly!
+            await Assert.ThrowsAsync<InvalidOperationException>(() => sessionA.CloseDocumentAsync(saveChanges: false));
+
+            // 6. Session B's Assembly must still be alive and usable, and cad_select_document works cleanly
+            var occsB = await sessionB.ListAssemblyOccurrencesAsync();
+            Assert.Empty(occsB);
+            var selectedB = await sessionB.SelectDocumentAsync(assyB.Name);
+            Assert.Equal(assyB.Name, selectedB.Name);
+        }
+        finally
+        {
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(sessionB);
+        }
+    }
 }

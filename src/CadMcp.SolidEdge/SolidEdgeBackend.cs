@@ -19,6 +19,9 @@ public sealed partial class SolidEdgeBackend : ICadBackend
     private readonly SolidEdgeSession _session;
     private readonly ILogger<SolidEdgeBackend> _logger;
     private readonly HashSet<string> _pendingNewBodyDocs = new(StringComparer.OrdinalIgnoreCase);
+    private object? _currentDocument;
+    private readonly List<object> _ownedDocuments = [];
+    private bool _hasOwnedDocumentHistory;
 
     public SolidEdgeBackend(SolidEdgeSession? session = null, ILogger<SolidEdgeBackend>? logger = null)
     {
@@ -32,11 +35,22 @@ public sealed partial class SolidEdgeBackend : ICadBackend
         _session.Diagnostics.Snapshot(maxEntries);
 
     public Task<CadSessionStatus> ConnectAsync(bool launchIfNotRunning = true, bool visible = true, CancellationToken ct = default) =>
+        ConnectAsync(launchIfNotRunning, visible, isolatedInstance: false, ct);
+
+    public Task<CadSessionStatus> ConnectAsync(bool launchIfNotRunning, bool visible, bool isolatedInstance, CancellationToken ct = default) =>
         _session.RunOnStaAsync<CadSessionStatus>(() =>
         {
-            bool wasRunning = _session.TryGetCachedApplicationOnSta() is not null;
-            dynamic app = _session.ConnectOnSta(launchIfNotRunning, visible);
-            var status = BuildStatus(app, _session.LaunchedBySession, _logger);
+            object? prevApp = _session.TryGetCachedApplicationOnSta();
+            bool wasRunning = prevApp is not null;
+            dynamic app = _session.ConnectOnSta(launchIfNotRunning, visible, isolatedInstance);
+            if (!ReferenceEquals(prevApp, (object)app))
+            {
+                _currentDocument = null;
+                _ownedDocuments.Clear();
+                _hasOwnedDocumentHistory = false;
+                _pendingNewBodyDocs.Clear();
+            }
+            var status = BuildStatus(app, _session.LaunchedBySession, _currentDocument, _logger);
             SolidEdgeLog.Connected(_logger, status.BackendVersion, wasRunning, status.OpenDocumentCount);
             return status;
         }, ct);
@@ -57,7 +71,7 @@ public sealed partial class SolidEdgeBackend : ICadBackend
                     ActiveDocumentPath: null,
                     OpenDocumentCount: 0);
             }
-            return BuildStatus(app, _session.LaunchedBySession, _logger);
+            return BuildStatus(app, _session.LaunchedBySession, _currentDocument, _logger);
         }, ct);
 
     public Task<DocumentInfo> CreateNewPartAsync(string? templatePath = null, CancellationToken ct = default) =>
@@ -70,6 +84,7 @@ public sealed partial class SolidEdgeBackend : ICadBackend
 
             ReferenceResolver.EnsureOrderedMode(doc);
             ClearPendingNewBody(doc);
+            TrackOwnedDocument(doc);
             return DescribeDocument(doc);
         }, ct);
 
@@ -82,7 +97,46 @@ public sealed partial class SolidEdgeBackend : ICadBackend
             dynamic app = _session.GetApplicationOnSta();
             dynamic doc = app.Documents.Open(Path.GetFullPath(filePath));
             ClearPendingNewBody(doc);
+            TrackOwnedDocument(doc);
             return DescribeDocument(doc);
+        }, ct);
+
+    public Task<DocumentInfo> SelectDocumentAsync(string documentNameOrPath, CancellationToken ct = default) =>
+        _session.RunOnStaAsync<DocumentInfo>(() =>
+        {
+            if (string.IsNullOrWhiteSpace(documentNameOrPath))
+                throw new ArgumentException("Document name or path cannot be empty.", nameof(documentNameOrPath));
+
+            string target = documentNameOrPath.Trim();
+            dynamic app = _session.GetApplicationOnSta();
+            int count = (int)app.Documents.Count;
+            dynamic? matched = null;
+
+            for (int i = 1; i <= count; i++)
+            {
+                dynamic d = app.Documents.Item(i);
+                string name = ComInterop.TryGetName(d, "");
+                string full = "";
+                try { full = ComInterop.SanitizeBstr((object?)d.FullName); }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not read Documents[{Index}].FullName.", i); }
+
+                if (string.Equals(full, target, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(name, target, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(Path.GetFileName(full), target, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(Path.GetFileNameWithoutExtension(name), target, StringComparison.OrdinalIgnoreCase))
+                {
+                    matched = d;
+                    break;
+                }
+            }
+
+            if (matched is null)
+                throw new InvalidOperationException($"No open Solid Edge document matching '{target}' was found ({count} open document(s)).");
+
+            try { matched.Activate(); }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not Activate selected document '{Target}'.", target); }
+            TrackOwnedDocument(matched);
+            return DescribeDocument(matched);
         }, ct);
 
     public Task<OperationResult> SaveDocumentAsync(string? filePath = null, CancellationToken ct = default) =>
@@ -119,7 +173,9 @@ public sealed partial class SolidEdgeBackend : ICadBackend
             dynamic doc = GetActiveDoc();
             string name = ComInterop.TryGetName(doc, "Untitled");
             ClearPendingNewBody(doc);
+            UntrackOwnedDocument((object)doc);
             doc.Close(saveChanges);
+            ActivateCurrentOwnedDocumentBestEffort();
             return new OperationResult(true, $"Closed document '{name}' (saveChanges={saveChanges}).");
         }, ct);
 
@@ -138,7 +194,105 @@ public sealed partial class SolidEdgeBackend : ICadBackend
 
     // --- Shared internal helpers ---
 
-    private dynamic GetActiveDoc() => ReferenceResolver.GetActiveDocument(_session.GetApplicationOnSta());
+    private void TrackOwnedDocument(dynamic doc)
+    {
+        object obj = (object)doc;
+        string key = GetDocumentIdentityKey(obj);
+        _currentDocument = obj;
+        _hasOwnedDocumentHistory = true;
+        _ownedDocuments.RemoveAll(d => ReferenceEquals(d, obj) || !IsDocumentAlive(d) ||
+            string.Equals(GetDocumentIdentityKey(d), key, StringComparison.OrdinalIgnoreCase));
+        _ownedDocuments.Add(obj);
+    }
+
+    private void UntrackOwnedDocument(object doc)
+    {
+        string key = GetDocumentIdentityKey(doc);
+        _ownedDocuments.RemoveAll(d => ReferenceEquals(d, doc) || !IsDocumentAlive(d) ||
+            string.Equals(GetDocumentIdentityKey(d), key, StringComparison.OrdinalIgnoreCase));
+        if (ReferenceEquals(_currentDocument, doc) ||
+            (_currentDocument is not null && string.Equals(GetDocumentIdentityKey(_currentDocument), key, StringComparison.OrdinalIgnoreCase)))
+        {
+            _currentDocument = _ownedDocuments.Count > 0 ? _ownedDocuments[^1] : null;
+        }
+    }
+
+    private void ActivateCurrentOwnedDocumentBestEffort()
+    {
+        if (_currentDocument is not null && IsDocumentAlive(_currentDocument))
+        {
+            try { ((dynamic)_currentDocument).Activate(); }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not re-activate previous owned document."); }
+        }
+    }
+
+    private static bool IsDocumentAlive(object? doc)
+    {
+        if (doc is null) return false;
+        try
+        {
+            _ = Convert.ToInt32(((dynamic)doc).Type);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Resolves this session's owned active document (#43): if this MCP session created, opened,
+    /// or selected a document that is still open, re-activates and returns it even if another
+    /// concurrent session stole focus in a shared Solid Edge instance. Falls back to
+    /// Application.ActiveDocument only when this session has no live owned document.
+    /// </summary>
+    private dynamic GetActiveDoc()
+    {
+        dynamic app = _session.GetApplicationOnSta();
+
+        if (_currentDocument is not null && IsDocumentAlive(_currentDocument))
+        {
+            EnsureDocumentIsActive(app, _currentDocument);
+            return _currentDocument;
+        }
+
+        _ownedDocuments.RemoveAll(d => !IsDocumentAlive(d));
+        if (_ownedDocuments.Count > 0)
+        {
+            _currentDocument = _ownedDocuments[^1];
+            EnsureDocumentIsActive(app, _currentDocument);
+            return _currentDocument;
+        }
+
+        _currentDocument = null;
+        if (_hasOwnedDocumentHistory)
+        {
+            throw new InvalidOperationException(
+                "This MCP session has no open owned document. Create a new document (cad_new_part/cad_new_assembly), open one (cad_open_document), or explicitly bind an open document via cad_select_document.");
+        }
+        return ReferenceResolver.GetActiveDocument(app);
+    }
+
+    private void EnsureDocumentIsActive(dynamic app, object targetDoc)
+    {
+        try
+        {
+            object? active = (int)app.Documents.Count > 0 ? (object?)app.ActiveDocument : null;
+            if (!ReferenceEquals(active, targetDoc))
+            {
+                string activeKey = active is not null ? GetDocumentIdentityKey(active) : "";
+                string targetKey = GetDocumentIdentityKey(targetDoc);
+                if (!string.Equals(activeKey, targetKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    ((dynamic)targetDoc).Activate();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Best-effort re-activation of session-owned document failed.");
+        }
+    }
 
     private string GetDocumentIdentityKey(dynamic doc)
     {
@@ -199,15 +353,61 @@ public sealed partial class SolidEdgeBackend : ICadBackend
             // For CCW closed profiles (and Circles2d), igLeft = interior of profile; CW profiles need igRight.
             int cutProfileSide = profileSideOverride ?? SeConstants.IgLeft;
             int protProfileSide = profileSideOverride ?? SeConstants.IgRight;
-            dynamic feat = isCutout
-                ? model.ExtrudedCutouts.AddFinite(profile, cutProfileSide, planeSide, depthM)
-                : model.ExtrudedProtrusions.AddFinite(profile, protProfileSide, planeSide, depthM);
-            ReferenceResolver.ValidateFeatureStatus(feat, isCutout ? "ExtrudedCutout" : "ExtrudedProtrusion");
+            dynamic feat;
+            if (isCutout)
+            {
+                dynamic? finiteFeat = null;
+                try
+                {
+                    finiteFeat = model.ExtrudedCutouts.AddFinite(profile, cutProfileSide, planeSide, depthM);
+                    ReferenceResolver.ValidateFeatureStatus(finiteFeat, "ExtrudedCutout");
+                    feat = finiteFeat;
+                }
+                catch when (direction == ExtrudeDirection.Symmetric && ExceedsBodyMaxExtent(model, depthMm))
+                {
+                    // #42: Clean up any failed finite cutout before retrying cleanly via AddThroughAll (IgSymmetric)
+                    // when depthMm conservatively exceeds 2x the body's maximum extent across all axes.
+                    if (finiteFeat is not null)
+                    {
+                        try { finiteFeat.Delete(); }
+                        catch (Exception delEx) { _logger.LogDebug(delEx, "Best-effort delete of failed symmetric finite cutout failed."); }
+                    }
+                    feat = model.ExtrudedCutouts.AddThroughAll(profile, cutProfileSide, SeConstants.IgSymmetric);
+                    ReferenceResolver.ValidateFeatureStatus(feat, "ExtrudedCutout");
+                }
+            }
+            else
+            {
+                feat = model.ExtrudedProtrusions.AddFinite(profile, protProfileSide, planeSide, depthM);
+                ReferenceResolver.ValidateFeatureStatus(feat, "ExtrudedProtrusion");
+            }
             return ComInterop.TryGetName(feat, isCutout ? "ExtrudedCutout" : "ExtrudedProtrusion");
         }
     }
 
-    private static CadSessionStatus BuildStatus(dynamic app, bool launchedBySession, ILogger logger)
+    private static bool ExceedsBodyMaxExtent(dynamic model, double depthMm)
+    {
+        try
+        {
+            dynamic body = model.Body;
+            if (body is null) return false;
+            Array minPt = Array.CreateInstance(typeof(double), 3);
+            Array maxPt = Array.CreateInstance(typeof(double), 3);
+            body.GetExactRange(ref minPt, ref maxPt);
+            double dx = SeConstants.MToMm(Convert.ToDouble(maxPt.GetValue(0)) - Convert.ToDouble(minPt.GetValue(0)));
+            double dy = SeConstants.MToMm(Convert.ToDouble(maxPt.GetValue(1)) - Convert.ToDouble(minPt.GetValue(1)));
+            double dz = SeConstants.MToMm(Convert.ToDouble(maxPt.GetValue(2)) - Convert.ToDouble(minPt.GetValue(2)));
+            double maxExtent = Math.Max(dx, Math.Max(dy, dz));
+            // Conservative guard: depthMm >= 2 * maxExtent guarantees half-depth clears the body along every axis.
+            return double.IsFinite(maxExtent) && maxExtent > 0 && depthMm >= 2.0 * maxExtent;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static CadSessionStatus BuildStatus(dynamic app, bool launchedBySession, object? sessionDoc, ILogger logger)
     {
         string version = "";
         int docCount = 0;
@@ -221,7 +421,9 @@ public sealed partial class SolidEdgeBackend : ICadBackend
         {
             try
             {
-                dynamic ad = app.ActiveDocument;
+                dynamic ad = (sessionDoc is not null && IsDocumentAlive(sessionDoc))
+                    ? sessionDoc
+                    : app.ActiveDocument;
                 activeName = ComInterop.TryGetName(ad, "");
                 activePath = ComInterop.SanitizeBstr((object?)ad.FullName);
             }

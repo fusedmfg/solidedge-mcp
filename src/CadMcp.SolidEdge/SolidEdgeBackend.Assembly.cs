@@ -16,6 +16,7 @@ public sealed partial class SolidEdgeBackend
                 ? app.Documents.Add(SeConstants.ProgIdAssemblyDocument)
                 : app.Documents.Add(SeConstants.ProgIdAssemblyDocument, templatePath);
             ClearPendingNewBody(doc);
+            TrackOwnedDocument(doc);
             return DescribeDocument(doc);
         }, ct);
 

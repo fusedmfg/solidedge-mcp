@@ -11,11 +11,14 @@ namespace CadMcp.Core.Abstractions;
 public interface ICadBackend : IAsyncDisposable
 {
     Task<CadSessionStatus> ConnectAsync(bool launchIfNotRunning = true, bool visible = true, CancellationToken ct = default);
+    Task<CadSessionStatus> ConnectAsync(bool launchIfNotRunning, bool visible, bool isolatedInstance, CancellationToken ct = default) =>
+        ConnectAsync(launchIfNotRunning, visible, ct);
     Task<CadSessionStatus> GetStatusAsync(CancellationToken ct = default);
 
     // Document lifecycle
     Task<DocumentInfo> CreateNewPartAsync(string? templatePath = null, CancellationToken ct = default);
     Task<DocumentInfo> OpenDocumentAsync(string filePath, CancellationToken ct = default);
+    Task<DocumentInfo> SelectDocumentAsync(string documentNameOrPath, CancellationToken ct = default);
     Task<OperationResult> SaveDocumentAsync(string? filePath = null, CancellationToken ct = default);
     Task<OperationResult> CloseDocumentAsync(bool saveChanges = false, CancellationToken ct = default);
     Task<IReadOnlyList<DocumentInfo>> ListOpenDocumentsAsync(CancellationToken ct = default);

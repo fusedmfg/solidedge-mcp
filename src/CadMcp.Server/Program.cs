@@ -51,6 +51,47 @@ builder.Services
             Name = "solidedge-mcp",
             Version = serverVersion
         };
+        options.Filters.CallToolFilters.Add(next => async (context, ct) =>
+        {
+            using var _ = SolidEdgeSession.BeginCallFailureScope(out var readFailure);
+            try
+            {
+                var result = await next(context, ct);
+                if (result?.IsError == true)
+                {
+                    var failure = readFailure();
+                    if (failure is { Success: false } && !string.IsNullOrWhiteSpace(failure.Error))
+                    {
+                        result.Content ??= [];
+                        bool alreadyPresent = result.Content
+                            .OfType<ModelContextProtocol.Protocol.TextContentBlock>()
+                            .Any(b => b.Text.Contains(failure.Error, StringComparison.Ordinal));
+                        if (!alreadyPresent)
+                        {
+                            result.Content.Add(new ModelContextProtocol.Protocol.TextContentBlock
+                            {
+                                Text = $"Detail ({failure.Operation}): {failure.Error}"
+                            });
+                        }
+                    }
+                }
+                return result!;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return new ModelContextProtocol.Protocol.CallToolResult
+                {
+                    IsError = true,
+                    Content =
+                    [
+                        new ModelContextProtocol.Protocol.TextContentBlock
+                        {
+                            Text = $"{ex.GetType().Name}: {ex.Message}"
+                        }
+                    ]
+                };
+            }
+        });
     })
     .WithStdioServerTransport()
     .WithToolsFromAssembly();

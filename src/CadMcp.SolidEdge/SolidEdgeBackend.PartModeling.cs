@@ -457,9 +457,7 @@ public sealed partial class SolidEdgeBackend
                 .AddCircularPattern(center, radiusMm: 15.0, request.Count, request.TotalAngleDeg)
                 .CompleteOpen("CircularPattern");
 
-            dynamic pat = ComInterop.InvokeByRef((object)model.Patterns, "Add", new[] { 1 }, _logger,
-                featArray.Length, featArray, (object)built.Profile, SeConstants.SeFastPattern)!;
-            ReferenceResolver.ValidateFeatureStatus(pat, "CircularPattern");
+            dynamic pat = AddPatternWithSmartFallback(model, featArray, (object)built.Profile, "CircularPattern");
             built.Hide();
             return new OperationResult(true, $"Created {request.Count}x circular pattern ({request.TotalAngleDeg:F1}°).", ComInterop.TryGetName(pat, "CircularPattern"));
         }, ct);
@@ -479,12 +477,51 @@ public sealed partial class SolidEdgeBackend
                 .AddRectangularPattern(request.CountX, request.CountY, request.SpacingXMm, request.SpacingYMm)
                 .CompleteOpen("LinearPattern");
 
-            dynamic pat = ComInterop.InvokeByRef((object)model.Patterns, "Add", new[] { 1 }, _logger,
-                featArray.Length, featArray, (object)built.Profile, SeConstants.SeFastPattern)!;
-            ReferenceResolver.ValidateFeatureStatus(pat, "LinearPattern");
+            dynamic pat = AddPatternWithSmartFallback(model, featArray, (object)built.Profile, "LinearPattern");
             built.Hide();
             return new OperationResult(true, $"Created {request.CountX}x{request.CountY} linear pattern ({request.SpacingXMm}x{request.SpacingYMm} mm).", ComInterop.TryGetName(pat, "LinearPattern"));
         }, ct);
+
+    private dynamic AddPatternWithSmartFallback(dynamic model, System.Runtime.InteropServices.DispatchWrapper[] featArray, object profile, string label)
+    {
+        dynamic? fastPat = null;
+        try
+        {
+            fastPat = ComInterop.InvokeByRef((object)model.Patterns, "Add", new[] { 1 }, _logger,
+                featArray.Length, featArray, profile, SeConstants.SeFastPattern)!;
+            ReferenceResolver.ValidateFeatureStatus(fastPat, label);
+            return fastPat;
+        }
+        catch (Exception fastEx)
+        {
+            _logger.LogWarning(fastEx, "{Label} SeFastPattern failed; retrying with SeSmartPattern.", label);
+            if (fastPat is not null)
+            {
+                try { fastPat.Delete(); }
+                catch (Exception delEx) { _logger.LogDebug(delEx, "Best-effort delete of failed fast {Label} failed.", label); }
+            }
+
+            dynamic? smartPat = null;
+            try
+            {
+                smartPat = ComInterop.InvokeByRef((object)model.Patterns, "Add", new[] { 1 }, _logger,
+                    featArray.Length, featArray, profile, SeConstants.SeSmartPattern)!;
+                ReferenceResolver.ValidateFeatureStatus(smartPat, label);
+                return smartPat;
+            }
+            catch (Exception smartEx)
+            {
+                if (smartPat is not null)
+                {
+                    try { smartPat.Delete(); }
+                    catch (Exception delEx) { _logger.LogDebug(delEx, "Best-effort delete of failed smart {Label} failed.", label); }
+                }
+                throw new InvalidOperationException(
+                    $"{label} failed under both SeFastPattern ({fastEx.Message}) and SeSmartPattern ({smartEx.Message}).",
+                    smartEx);
+            }
+        }
+    }
 
     public Task<OperationResult> MirrorFeaturesAsync(MirrorFeaturesRequest request, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>

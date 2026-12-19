@@ -22,12 +22,34 @@ public sealed class SolidEdgeSession : IAsyncDisposable
     private readonly ILogger<SolidEdgeSession> _logger;
     private dynamic? _application;
     private bool _launchedBySession;
+    private bool _isolatedInstance;
+    private bool _preferIsolatedInstance;
     private int _disposed;
     private long _serializedCallCount;
     private long _contendedWaitCount;
+    private static readonly AsyncLocal<DiagnosticEntry?[]?> CallFailureSlot = new();
 
     public DiagnosticRingBuffer Diagnostics { get; }
     public bool LaunchedBySession => _launchedBySession;
+    public bool IsolatedInstance => _isolatedInstance;
+
+    /// <summary>
+    /// Allocates an async-flow-scoped failure capture slot for the current MCP tool invocation
+    /// so CallToolFilters only attaches diagnostics produced by this exact tool call.
+    /// </summary>
+    public static IDisposable BeginCallFailureScope(out Func<DiagnosticEntry?> readFailure)
+    {
+        var box = new DiagnosticEntry?[1];
+        var previous = CallFailureSlot.Value;
+        CallFailureSlot.Value = box;
+        readFailure = () => box[0];
+        return new ScopeReset(previous);
+    }
+
+    private sealed class ScopeReset(DiagnosticEntry?[]? previous) : IDisposable
+    {
+        public void Dispose() => CallFailureSlot.Value = previous;
+    }
     public long SerializedCallCount => Interlocked.Read(ref _serializedCallCount);
     public long ContendedWaitCount => Interlocked.Read(ref _contendedWaitCount);
     private bool IsDisposed => Volatile.Read(ref _disposed) != 0;
@@ -133,7 +155,8 @@ public sealed class SolidEdgeSession : IAsyncDisposable
                     catch (Exception ex)
                     {
                         double elapsedMs = Stopwatch.GetElapsedTime(startTs).TotalMilliseconds;
-                        Diagnostics.Record(operation, elapsedMs, success: false, $"{ex.GetType().Name}: {ex.Message}");
+                        string errText = $"{ex.GetType().Name}: {ex.Message}";
+                        Diagnostics.Record(operation, elapsedMs, success: false, errText);
                         SolidEdgeLog.StaOperationFailed(_logger, operation, elapsedMs, ex.Message, ex);
                         tcs.TrySetException(ex);
                     }
@@ -144,7 +167,17 @@ public sealed class SolidEdgeSession : IAsyncDisposable
                 throw new ObjectDisposedException(nameof(SolidEdgeSession));
             }
 
-            return await tcs.Task.ConfigureAwait(false);
+            try
+            {
+                return await tcs.Task.ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                var slot = CallFailureSlot.Value;
+                if (slot is not null)
+                    slot[0] = new DiagnosticEntry(DateTimeOffset.UtcNow, operation, 0, false, $"{ex.GetType().Name}: {ex.Message}");
+                throw;
+            }
         }
         finally
         {
@@ -163,7 +196,7 @@ public sealed class SolidEdgeSession : IAsyncDisposable
     /// Attaches to an active Solid Edge 2026 instance, or launches one if requested.
     /// Must be called on the STA thread.
     /// </summary>
-    public dynamic ConnectOnSta(bool launchIfNotRunning, bool visible)
+    public dynamic ConnectOnSta(bool launchIfNotRunning, bool visible, bool isolatedInstance = false)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -171,8 +204,13 @@ public sealed class SolidEdgeSession : IAsyncDisposable
                 "Solid Edge 2026 COM automation requires Windows. Pure engineering calculation tools (ISO/ANSI threads and gears) work cross-platform.");
         }
 
-        // Reuse existing reference if still alive
-        if (_application is not null)
+        bool useIsolated = isolatedInstance || _preferIsolatedInstance ||
+            string.Equals(Environment.GetEnvironmentVariable("SOLIDEDGE_MCP_ISOLATED_INSTANCE"), "1", StringComparison.Ordinal);
+        if (isolatedInstance)
+            _preferIsolatedInstance = true;
+
+        // Reuse existing reference if still alive (unless caller explicitly requests a fresh isolated instance while attached to a shared one)
+        if (_application is not null && (!useIsolated || _isolatedInstance))
         {
             try
             {
@@ -184,14 +222,16 @@ public sealed class SolidEdgeSession : IAsyncDisposable
                 _logger.LogWarning(ex, "Cached SolidEdge.Application reference is stale; reconnecting.");
                 _application = null;
                 _launchedBySession = false;
+                _isolatedInstance = false;
             }
         }
 
-        // 1. Try attaching to an already-running Solid Edge instance via Running Object Table
-        if (TryGetActiveObject(SeConstants.ProgIdApplication, out object? activeObj) && activeObj is not null)
+        // 1. Try attaching to an already-running Solid Edge instance via Running Object Table (skipped when isolatedInstance=true)
+        if (!useIsolated && TryGetActiveObject(SeConstants.ProgIdApplication, out object? activeObj) && activeObj is not null)
         {
             _application = activeObj;
             _launchedBySession = false;
+            _isolatedInstance = false;
             try
             {
                 _application.DisplayAlerts = false;
@@ -200,7 +240,7 @@ public sealed class SolidEdgeSession : IAsyncDisposable
             return _application;
         }
 
-        if (!launchIfNotRunning)
+        if (!useIsolated && !launchIfNotRunning)
         {
             throw new InvalidOperationException("Solid Edge 2026 is not currently running and launchIfNotRunning=false.");
         }
@@ -217,6 +257,7 @@ public sealed class SolidEdgeSession : IAsyncDisposable
             ?? throw new InvalidOperationException("Failed to create SolidEdge.Application COM instance.");
 
         _launchedBySession = true;
+        _isolatedInstance = useIsolated;
         _application.Visible = visible;
         _application.DisplayAlerts = false;
         return _application;
@@ -226,7 +267,7 @@ public sealed class SolidEdgeSession : IAsyncDisposable
     {
         if (_application is null)
         {
-            return ConnectOnSta(launchIfNotRunning: true, visible: true);
+            return ConnectOnSta(launchIfNotRunning: true, visible: true, isolatedInstance: _preferIsolatedInstance);
         }
 
         try
@@ -239,7 +280,8 @@ public sealed class SolidEdgeSession : IAsyncDisposable
             _logger.LogWarning(ex, "Cached SolidEdge.Application reference failed health check; reconnecting.");
             _application = null;
             _launchedBySession = false;
-            return ConnectOnSta(launchIfNotRunning: true, visible: true);
+            _isolatedInstance = false;
+            return ConnectOnSta(launchIfNotRunning: true, visible: true, isolatedInstance: _preferIsolatedInstance);
         }
     }
 
@@ -256,6 +298,7 @@ public sealed class SolidEdgeSession : IAsyncDisposable
             _logger.LogDebug(ex, "TryGetCachedApplicationOnSta health check failed; clearing cached reference.");
             _application = null;
             _launchedBySession = false;
+            _isolatedInstance = false;
             return null;
         }
     }
@@ -319,8 +362,25 @@ public sealed class SolidEdgeSession : IAsyncDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return ValueTask.CompletedTask;
         try { _disposeCts.Cancel(); } catch (ObjectDisposedException) { }
+        // Always queue the isolated-instance Quit() check onto the STA thread before CompleteAdding()
+        // so it executes strictly after any in-flight ConnectOnSta completes (no cross-thread race).
+        try
+        {
+            _queue.Add(() =>
+            {
+                if (_isolatedInstance && _launchedBySession && _application is not null)
+                {
+                    try { _application.Quit(); }
+                    catch (Exception ex) { _logger.LogDebug(ex, "Best-effort Quit() on isolated Solid Edge instance failed."); }
+                    _application = null;
+                    _isolatedInstance = false;
+                    _launchedBySession = false;
+                }
+            });
+        }
+        catch (InvalidOperationException) { }
         _queue.CompleteAdding();
-        bool exited = !_staThread.IsAlive || _staThread.Join(TimeSpan.FromSeconds(2));
+        bool exited = !_staThread.IsAlive || _staThread.Join(TimeSpan.FromSeconds(4));
         if (exited)
         {
             _queue.Dispose();

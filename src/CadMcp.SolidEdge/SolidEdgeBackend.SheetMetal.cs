@@ -25,6 +25,7 @@ public sealed partial class SolidEdgeBackend
             doc.SetGlobalParameter(SeConstants.SeSheetMetalGlobalBendRadius, SeConstants.MmToM(bendRadiusMm));
             doc.SetGlobalParameter(SeConstants.SeSheetMetalGlobalNeutralFactor, kFactor);
             ClearPendingNewBody(doc);
+            TrackOwnedDocument(doc);
             return DescribeDocument(doc);
         }, ct);
 

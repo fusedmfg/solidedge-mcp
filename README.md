@@ -4,8 +4,8 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4.svg)](https://dotnet.microsoft.com/)
-[![MCP Tools: 182](https://img.shields.io/badge/MCP%20Tools-182-0ea5e9.svg)](#complete-tool-catalog-182-mcp-tools)
-[![Live Solid Edge 2026 Verified](https://img.shields.io/badge/Solid%20Edge%202026-242%2F242%20Tests%20Passing-16a34a.svg)](#live-verified-engineering-benchmark)
+[![MCP Tools: 183](https://img.shields.io/badge/MCP%20Tools-183-0ea5e9.svg)](#complete-tool-catalog-183-mcp-tools)
+[![Live Solid Edge 2026 Verified](https://img.shields.io/badge/Solid%20Edge%202026-246%2F246%20Tests%20Passing-16a34a.svg)](#live-verified-engineering-benchmark)
 
 **SolidEdge-MCP** is an open-source [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that gives AI agents—**Claude, Gemini, Cursor, VS Code Copilot, Windsurf, and OpenAI Codex**—direct, reliable control over **Siemens Solid Edge 2026**.
 
@@ -77,7 +77,7 @@ Instead of generating fragile STL meshes or hallucinated macros, your AI assista
 
 ## Live-Verified Engineering Benchmark
 
-Every release is validated against a **242-test automated suite** including **18 real-world multi-domain CAD models**, **all 13 end-to-end authentic Siemens Solid Edge tutorials (`docs/tutorials/01`–`13`, Beginner → Intermediate → Advanced)**, and dedicated **Tier 1–Tier 6 live COM integration tests** executed end-to-end inside live **Siemens Solid Edge 2026**, asserting real physical and kinematic post-conditions (positive volume, exact Boolean/scale/split/thicken volume conservation, lofted/swept/stitched/trimmed/ruled/bounded/BlueSurf/mid-surface/extended/intersected surface area & face counts, 3D construction curves, coupled gear ratios, ranged assembly mate limits, synchronous direct face edits, stepped kinematic collision sweeps, axial/angular/tangent/point/center-plane/CSYS/rigid-set mates, adjustable subassemblies, family of assemblies & alternate position members, 3D PMI/MBD dimensions & GD&T, bent/unbent/rebent sheet metal heights, dimples/louvers/normal cutouts/gussets/closed corners/etches, parts lists, multi-sheet detail/section/auxiliary/broken-out views, weld/datum-target/edge-condition/GD&T symbols, bend & general tables, non-empty CAD exports, and rendered PNG sizes):
+Every release is validated against a **246-test automated suite** including **18 real-world multi-domain CAD models**, **all 13 end-to-end authentic Siemens Solid Edge tutorials (`docs/tutorials/01`–`13`, Beginner → Intermediate → Advanced)**, and dedicated **Tier 1–Tier 6 live COM integration tests** executed end-to-end inside live **Siemens Solid Edge 2026**, asserting real physical and kinematic post-conditions (positive volume, exact Boolean/scale/split/thicken volume conservation, lofted/swept/stitched/trimmed/ruled/bounded/BlueSurf/mid-surface/extended/intersected surface area & face counts, 3D construction curves, coupled gear ratios, ranged assembly mate limits, synchronous direct face edits, stepped kinematic collision sweeps, axial/angular/tangent/point/center-plane/CSYS/rigid-set mates, adjustable subassemblies, family of assemblies & alternate position members, 3D PMI/MBD dimensions & GD&T, bent/unbent/rebent sheet metal heights, dimples/louvers/normal cutouts/gussets/closed corners/etches, parts lists, multi-sheet detail/section/auxiliary/broken-out views, weld/datum-target/edge-condition/GD&T symbols, bend & general tables, non-empty CAD exports, and rendered PNG sizes):
 
 * **Power Transmission:** ISO spur gear (`24T m=2`), ANSI helical pinion (`18T DP=12, 15°`), matched 2:1 gear reduction plate
 * **Fasteners & Shafts:** ISO M12×1.75 hex bolt (3D thread), ANSI 1/4-20 UNC hex nut (3D internal thread), stepped drive shaft with M10×1.25 fine thread
@@ -109,7 +109,7 @@ solidedge-mcp configure claude   # or: cursor | vscode | windsurf | codex
 dotnet build SolidEdgeMcp.slnx --nologo -v q
 dotnet test SolidEdgeMcp.slnx --nologo -v q
 
-# Run full live Siemens Solid Edge 2026 verification suite (242/242 tests)
+# Run full live Siemens Solid Edge 2026 verification suite (246/246 tests)
 $env:SOLIDEDGE_LIVE_TESTS = "1"
 dotnet test SolidEdgeMcp.slnx --no-build --nologo -v q
 
@@ -121,12 +121,12 @@ For step-by-step setup with **Claude Desktop, Cursor, VS Code Copilot, Gemini CL
 
 ---
 
-## Complete Tool Catalog (182 MCP Tools)
+## Complete Tool Catalog (183 MCP Tools)
 
 <details>
-<summary><strong>Click to expand all 182 MCP tools across 14 domains</strong></summary>
+<summary><strong>Click to expand all 183 MCP tools across 14 domains</strong></summary>
 
-* **Session & Documents (7):** `cad_connect`, `cad_status`, `cad_new_part`, `cad_open_document`, `cad_save_document`, `cad_close_document`, `cad_list_documents`
+* **Session & Documents (8):** `cad_connect`, `cad_status`, `cad_new_part`, `cad_open_document`, `cad_select_document`, `cad_save_document`, `cad_close_document`, `cad_list_documents`
 * **3D Parametric Modeling (12):** `cad_extrude_box`, `cad_extrude_cylinder`, `cad_extrude_polygon`, `cad_extrude_slot`, `cad_extrude_spline`, `cad_extrude_sketch`, `cad_extrude_text`, `cad_revolve_profile`, `cad_create_hole`, `cad_fillet_all_edges`, `cad_chamfer_all_edges`, `cad_list_features`
 * **Synchronous Direct Editing (4):** `cad_move_to_synchronous`, `cad_sync_move_faces`, `cad_sync_rotate_faces`, `cad_sync_radiate_faces`
 * **Feature Lifecycle (4):** `cad_set_feature_suppressed`, `cad_rename_feature`, `cad_reorder_feature`, `cad_delete_feature`
@@ -147,7 +147,7 @@ For step-by-step setup with **Claude Desktop, Cursor, VS Code Copilot, Gemini CL
 
 ## Roadmap
 
-SolidEdge-MCP is in active pre-release development with a public roadmap toward **100% Siemens Solid Edge 2026 COM SDK coverage**. **Tiers 1–6** plus all **13 authentic Siemens Solid Edge Tutorial Benchmarks (Beginner #31, Intermediate #32, and Advanced #33)** are live-verified across **182 MCP tools** and **242/242 automated tests**.
+SolidEdge-MCP is in active pre-release development with a public roadmap toward **100% Siemens Solid Edge 2026 COM SDK coverage**. **Tiers 1–6** plus all **13 authentic Siemens Solid Edge Tutorial Benchmarks (Beginner #31, Intermediate #32, and Advanced #33)** are live-verified across **183 MCP tools** and **246/246 automated tests**.
 
 See **[docs/SDK-COVERAGE-ROADMAP.md](docs/SDK-COVERAGE-ROADMAP.md)**, the live **[GitHub Project Board](https://github.com/users/fusedmfg/projects/3)**, and our **[GitHub Milestones](https://github.com/fusedmfg/solidedge-mcp/milestones)** / **[Roadmap Issues](https://github.com/fusedmfg/solidedge-mcp/issues?q=label%3Aroadmap)** for the full module-by-module plan across **Tiers 7–12** (Family of Parts, Sheet Metal II & Synchronous → Assembly Features & Weldments → Structural Frames, Piping & Wire Harness → Draft Blocks & Subdivision/Mesh → Headless PDM & Framework/Geometry → Simulation FEA/NASTRAN & Generative Design).
 

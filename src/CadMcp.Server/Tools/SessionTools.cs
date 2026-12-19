@@ -10,13 +10,14 @@ public sealed class SessionTools(ICadBackend cad)
 {
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
 
-    [McpServerTool(Name = "cad_connect"), Description("Connect to an active Solid Edge 2026 instance, or launch one if not running.")]
+    [McpServerTool(Name = "cad_connect"), Description("Connect to an active Solid Edge 2026 instance, or launch one (optionally isolated for multi-session safety).")]
     public async Task<string> ConnectAsync(
         [Description("Launch Solid Edge 2026 automatically if not already running (default true).")] bool launchIfNotRunning = true,
         [Description("Show the Solid Edge UI window (default true).")] bool visible = true,
+        [Description("Launch a dedicated isolated Solid Edge 2026 process instead of attaching to a shared instance (prevents ActiveDocument clobbering across concurrent agent sessions; default false, or set SOLIDEDGE_MCP_ISOLATED_INSTANCE=1).")] bool isolatedInstance = false,
         CancellationToken ct = default)
     {
-        var status = await cad.ConnectAsync(launchIfNotRunning, visible, ct);
+        var status = await cad.ConnectAsync(launchIfNotRunning, visible, isolatedInstance, ct);
         return JsonSerializer.Serialize(status, JsonOpts);
     }
 
@@ -68,5 +69,14 @@ public sealed class SessionTools(ICadBackend cad)
     {
         var docs = await cad.ListOpenDocumentsAsync(ct);
         return JsonSerializer.Serialize(docs, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_select_document"), Description("Explicitly bind and activate an open Solid Edge document by name or full path as this MCP session's active target document (prevents cross-session ActiveDocument clobbering).")]
+    public async Task<string> SelectDocumentAsync(
+        [Description("Document name (e.g. 'Part1.par' or 'Part1') or full file path from cad_list_documents.")] string documentNameOrPath,
+        CancellationToken ct = default)
+    {
+        var doc = await cad.SelectDocumentAsync(documentNameOrPath, ct);
+        return JsonSerializer.Serialize(doc, JsonOpts);
     }
 }

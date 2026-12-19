@@ -26,6 +26,12 @@ public sealed class RecordingCadBackend : ICadBackend
         return Task.FromResult(new CadSessionStatus(true, "RecordingMockBackend", "1.0.0", "Parasolid-Mock", "38.00.150", _activeDoc, null, _activeDoc is null ? 0 : 1));
     }
 
+    public Task<CadSessionStatus> ConnectAsync(bool launchIfNotRunning, bool visible, bool isolatedInstance, CancellationToken ct = default)
+    {
+        _callLog.Add($"Connect(launch={launchIfNotRunning},visible={visible},isolated={isolatedInstance})");
+        return Task.FromResult(new CadSessionStatus(true, "RecordingMockBackend", "1.0.0", "Parasolid-Mock", "38.00.150", _activeDoc, null, _activeDoc is null ? 0 : 1));
+    }
+
     public Task<CadSessionStatus> GetStatusAsync(CancellationToken ct = default) =>
         Task.FromResult(new CadSessionStatus(true, "RecordingMockBackend", "1.0.0", "Parasolid-Mock", "38.00.150", _activeDoc, null, _activeDoc is null ? 0 : 1));
 
@@ -44,6 +50,13 @@ public sealed class RecordingCadBackend : ICadBackend
         _activeDoc = Path.GetFileName(filePath);
         _callLog.Add($"OpenDocument({filePath})");
         return Task.FromResult(new DocumentInfo(_activeDoc, filePath, "Part", _features.Count, _variables.Count));
+    }
+
+    public Task<DocumentInfo> SelectDocumentAsync(string documentNameOrPath, CancellationToken ct = default)
+    {
+        _activeDoc = Path.GetFileName(documentNameOrPath);
+        _callLog.Add($"SelectDocument({documentNameOrPath})");
+        return Task.FromResult(new DocumentInfo(_activeDoc, null, "Part", _features.Count, _variables.Count));
     }
 
     public Task<OperationResult> SaveDocumentAsync(string? filePath = null, CancellationToken ct = default)
