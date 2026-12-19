@@ -618,7 +618,7 @@ public sealed class RecordingCadBackend : ICadBackend
     {
         EnsureActiveDoc();
         _callLog.Add($"CheckInterference({comparisonMode})");
-        return Task.FromResult(new InterferenceCheckResult(InterferenceStatus.NoInterference, 0, set1Occurrences?.Count ?? 1, comparisonMode, "No interference"));
+        return Task.FromResult(new InterferenceCheckResult(InterferenceStatus.NoInterference, 0, set1Occurrences?.Count ?? 1, comparisonMode, "No interference", []));
     }
 
     public Task<OccurrenceTransformInfo> GetOccurrenceTransformAsync(string occurrenceName, CancellationToken ct = default)

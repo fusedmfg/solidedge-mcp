@@ -67,7 +67,7 @@ public sealed class AdvancedModelingTools(ICadBackend cad)
         [Description("End arc center Y (mm).")] double endYMm,
         [Description("Slot width / diameter (mm).")] double slotWidthMm,
         [Description("Extrusion/cut depth (mm).")] double depthMm,
-        [Description("Reference plane: TopXY, FrontXZ, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string plane = "TopXY",
+        [Description(ToolDescriptions.PlaneWithDatumAndFace)] string plane = "TopXY",
         [Description("Sketch plane offset (mm).")] double planeOffsetMm = 0,
         [Description("Direction: Positive, Negative, or Symmetric.")] string direction = "Positive",
         [Description("Set true for slot cutout (default), false for boss protrusion.")] bool isCutout = true,
@@ -87,7 +87,7 @@ public sealed class AdvancedModelingTools(ICadBackend cad)
         [Description("JSON array of 2D fit points in mm, e.g. [{\"x\":0,\"y\":0},{\"x\":15,\"y\":4},{\"x\":30,\"y\":0},{\"x\":15,\"y\":-3}].")] string fitPointsJson,
         [Description("Extrusion depth (mm).")] double depthMm,
         [Description("B-spline order (3 to 6, default 3).")] int order = 3,
-        [Description("Reference plane: TopXY, FrontXZ, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string plane = "TopXY",
+        [Description(ToolDescriptions.PlaneWithDatumAndFace)] string plane = "TopXY",
         [Description("Sketch plane offset (mm).")] double planeOffsetMm = 0,
         [Description("Direction: Positive, Negative, or Symmetric.")] string direction = "Positive",
         [Description("Set true for cutout.")] bool isCutout = false,
@@ -111,7 +111,7 @@ public sealed class AdvancedModelingTools(ICadBackend cad)
         [Description("Total angular span in degrees (default 360).")] double totalAngleDeg = 360.0,
         [Description("Pattern axis center X (mm).")] double centerXMm = 0,
         [Description("Pattern axis center Y (mm).")] double centerYMm = 0,
-        [Description("Reference plane: TopXY, FrontXZ, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string plane = "TopXY",
+        [Description(ToolDescriptions.PlaneWithDatumAndFace)] string plane = "TopXY",
         CancellationToken ct = default)
     {
         var names = JsonSerializer.Deserialize<List<string>>(featureNamesJson) ?? throw new ArgumentException("Invalid featureNamesJson.");
@@ -127,7 +127,7 @@ public sealed class AdvancedModelingTools(ICadBackend cad)
         [Description("Spacing along X (mm).")] double spacingXMm,
         [Description("Number of instances along Y (default 1).")] int countY = 1,
         [Description("Spacing along Y (mm).")] double spacingYMm = 0,
-        [Description("Reference plane: TopXY, FrontXZ, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string plane = "TopXY",
+        [Description(ToolDescriptions.PlaneWithDatumAndFace)] string plane = "TopXY",
         CancellationToken ct = default)
     {
         var names = JsonSerializer.Deserialize<List<string>>(featureNamesJson) ?? throw new ArgumentException("Invalid featureNamesJson.");
@@ -139,7 +139,7 @@ public sealed class AdvancedModelingTools(ICadBackend cad)
     [McpServerTool(Name = "cad_mirror_features"), Description("Mirror one or more existing features across a reference plane.")]
     public async Task<string> MirrorFeaturesAsync(
         [Description("JSON array of feature names from cad_list_features.")] string featureNamesJson,
-        [Description("Mirror plane: TopXY, FrontXZ, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string mirrorPlane = "RightYZ",
+        [Description("Mirror plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name-or-index>, or Face:<1-based-index>.")] string mirrorPlane = "RightYZ",
         [Description("Optional plane offset (mm).")] double planeOffsetMm = 0,
         CancellationToken ct = default)
     {
@@ -154,7 +154,7 @@ public sealed class AdvancedModelingTools(ICadBackend cad)
     [McpServerTool(Name = "cad_loft_profiles"), Description("Loft smoothly through 2 or more cross-sections (Circle, Rectangle, Polygon, Ellipse, or Spline) on parallel offset planes (e.g. round-to-square duct, boat hull, aerodynamic fuselage).")]
     public async Task<string> LoftProfilesAsync(
         [Description("JSON array of LoftSection objects: [{\"planeOffsetMm\":0,\"shapeType\":\"Rectangle\",\"widthMm\":60,\"depthMm\":60},{\"planeOffsetMm\":80,\"shapeType\":\"Circle\",\"diameterMm\":40}].")] string sectionsJson,
-        [Description("Base reference plane: TopXY, FrontXZ, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string basePlane = "TopXY",
+        [Description("Base reference plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name-or-index>, or Face:<1-based-index>.")] string basePlane = "TopXY",
         [Description("Set true for lofted cutout.")] bool isCutout = false,
         CancellationToken ct = default)
     {
@@ -168,7 +168,7 @@ public sealed class AdvancedModelingTools(ICadBackend cad)
     public async Task<string> SweepProfileAsync(
         [Description("JSON array of 2D path points in mm, e.g. [{\"x\":0,\"y\":0},{\"x\":40,\"y\":0},{\"x\":60,\"y\":25}].")] string pathPointsJson,
         [Description("Cross-section diameter in millimeters.")] double sectionDiameterMm,
-        [Description("Path plane: TopXY, FrontXZ, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string pathPlane = "FrontXZ",
+        [Description("Path plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name-or-index>, or Face:<1-based-index>.")] string pathPlane = "FrontXZ",
         [Description("Set true for swept cutout.")] bool isCutout = false,
         CancellationToken ct = default)
     {
@@ -196,7 +196,7 @@ public sealed class AdvancedModelingTools(ICadBackend cad)
     public async Task<string> AddDraftAsync(
         [Description("JSON array of 1-based face indices from cad_query_faces.")] string faceIndicesJson,
         [Description("Draft angle in degrees (e.g. 2.0).")] double angleDegrees,
-        [Description("Draft pull reference plane: TopXY, FrontXZ, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string draftPlane = "TopXY",
+        [Description("Draft pull reference plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name-or-index>, or Face:<1-based-index>.")] string draftPlane = "TopXY",
         CancellationToken ct = default)
     {
         var faces = JsonSerializer.Deserialize<List<int>>(faceIndicesJson) ?? throw new ArgumentException("Invalid faceIndicesJson.");
@@ -208,7 +208,7 @@ public sealed class AdvancedModelingTools(ICadBackend cad)
     public async Task<string> AddRibAsync(
         [Description("JSON array of 2D path points in mm.")] string pathPointsJson,
         [Description("Rib wall thickness in millimeters.")] double thicknessMm,
-        [Description("Sketch plane: FrontXZ, TopXY, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string plane = "FrontXZ",
+        [Description("Sketch plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name-or-index>, or Face:<1-based-index>.")] string plane = "FrontXZ",
         [Description("Plane offset (mm).")] double planeOffsetMm = 0,
         [Description("Optional finite rib depth (mm); omit to extend to next solid face.")] double? finiteDepthMm = null,
         CancellationToken ct = default)
@@ -221,7 +221,7 @@ public sealed class AdvancedModelingTools(ICadBackend cad)
 
     [McpServerTool(Name = "cad_create_datum_plane"), Description("Create a custom parallel-offset or angled reference datum plane (referenceable via 'Datum:<name>').")]
     public async Task<string> CreateDatumPlaneAsync(
-        [Description("Base plane: TopXY, FrontXZ, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string basePlane = "TopXY",
+        [Description("Base plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name-or-index>, or Face:<1-based-index>.")] string basePlane = "TopXY",
         [Description("Parallel offset distance in millimeters.")] double offsetMm = 20.0,
         [Description("Optional angle in degrees to create an angled datum plane instead of parallel.")] double? angleDegrees = null,
         [Description("Optional custom name for the datum plane (e.g. 'FlangeMount').")] string? name = null,

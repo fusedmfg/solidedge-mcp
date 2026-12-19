@@ -17,7 +17,7 @@ public sealed class ModelingTools(ICadBackend cad)
         [Description("Box width along sketch X (mm).")] double widthMm,
         [Description("Box depth along sketch Y (mm).")] double depthMm,
         [Description("Extrusion height (mm).")] double heightMm,
-        [Description("Reference plane: TopXY, FrontXZ, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string plane = "TopXY",
+        [Description(ToolDescriptions.PlaneWithDatumAndFace)] string plane = "TopXY",
         [Description("Center X coordinate on sketch plane (mm).")] double centerXMm = 0,
         [Description("Center Y coordinate on sketch plane (mm).")] double centerYMm = 0,
         [Description("Offset of sketch plane from origin (mm).")] double planeOffsetMm = 0,
@@ -39,7 +39,7 @@ public sealed class ModelingTools(ICadBackend cad)
     public async Task<string> ExtrudeCylinderAsync(
         [Description("Cylinder diameter (mm).")] double diameterMm,
         [Description("Cylinder height/length (mm).")] double heightMm,
-        [Description("Reference plane: TopXY, FrontXZ, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string plane = "TopXY",
+        [Description(ToolDescriptions.PlaneWithDatumAndFace)] string plane = "TopXY",
         [Description("Center X coordinate on sketch plane (mm).")] double centerXMm = 0,
         [Description("Center Y coordinate on sketch plane (mm).")] double centerYMm = 0,
         [Description("Offset of sketch plane from origin (mm).")] double planeOffsetMm = 0,
@@ -61,7 +61,7 @@ public sealed class ModelingTools(ICadBackend cad)
     public async Task<string> ExtrudePolygonAsync(
         [Description("JSON array of 2D points in mm, e.g. [{\"x\":0,\"y\":0},{\"x\":20,\"y\":0},{\"x\":10,\"y\":15}].")] string pointsJson,
         [Description("Extrusion depth (mm).")] double depthMm,
-        [Description("Reference plane: TopXY, FrontXZ, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string plane = "TopXY",
+        [Description(ToolDescriptions.PlaneWithDatumAndFace)] string plane = "TopXY",
         [Description("Offset of sketch plane from origin (mm).")] double planeOffsetMm = 0,
         [Description("Direction: Positive, Negative, or Symmetric.")] string direction = "Positive",
         [Description("Set true to cut material instead of adding.")] bool isCutout = false,
@@ -82,7 +82,7 @@ public sealed class ModelingTools(ICadBackend cad)
         [Description("Axis end X (mm).")] double axisEndXMm,
         [Description("Axis end Y (mm).")] double axisEndYMm,
         [Description("Revolution angle in degrees (default 360).")] double angleDegrees = 360.0,
-        [Description("Reference plane: FrontXZ, TopXY, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string plane = "FrontXZ",
+        [Description(ToolDescriptions.PlaneWithDatumAndFace)] string plane = "FrontXZ",
         [Description("Set true for revolved cutout.")] bool isCutout = false,
         CancellationToken ct = default)
     {
@@ -106,7 +106,7 @@ public sealed class ModelingTools(ICadBackend cad)
         [Description("Hole diameter (mm). Ignored if threadDesignation is specified.")] double diameterMm = 6.0,
         [Description("Hole depth (mm) when throughAll=false.")] double depthMm = 15.0,
         [Description("Set true for through-all hole.")] bool throughAll = false,
-        [Description("Reference plane: TopXY, FrontXZ, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string plane = "TopXY",
+        [Description(ToolDescriptions.PlaneWithDatumAndFace)] string plane = "TopXY",
         [Description("Sketch plane offset (mm).")] double planeOffsetMm = 0,
         [Description("Optional ISO/ANSI thread designation (e.g. 'M8', 'M6x1.0', '1/4-20 UNC') to make a tapped hole.")] string? threadDesignation = null,
         [Description("Set true to model physical 3D threads inside a tapped hole.")] bool physicalThread = false,
@@ -165,7 +165,7 @@ public sealed class ModelingTools(ICadBackend cad)
         [Description("Text center Y on the sketch plane (mm, default 0).")] double centerYMm = 0,
         [Description("Text rotation angle on the sketch plane (degrees, default 0).")] double rotationDeg = 0,
         [Description("True to engrave (cutout), false to emboss (protrusion, default).")] bool isCutout = false,
-        [Description("Reference plane: TopXY, FrontXZ, RightYZ, Datum:<name>, or Face:<1-based-index>.")] string plane = "TopXY",
+        [Description(ToolDescriptions.PlaneWithDatumAndFace)] string plane = "TopXY",
         [Description("Offset from reference plane in millimeters (default 0).")] double planeOffsetMm = 0,
         [Description("Extrusion direction: Positive, Negative, or Symmetric (default Positive).")] string direction = "Positive",
         CancellationToken ct = default)
@@ -184,7 +184,7 @@ public sealed class ModelingTools(ICadBackend cad)
         [Description("JSON array of 2D sketch segments in mm: [{\"Kind\":\"Line\",\"X1\":0,\"Y1\":0,\"X2\":10,\"Y2\":0}, {\"Kind\":\"ArcCenter\",\"X1\":cx,\"Y1\":cy,\"X2\":sx,\"Y2\":sy,\"X3\":ex,\"Y3\":ey}, {\"Kind\":\"Arc3Pt\",\"X1\":sx,\"Y1\":sy,\"X2\":ax,\"Y2\":ay,\"X3\":ex,\"Y3\":ey}, {\"Kind\":\"Circle\",\"X1\":cx,\"Y1\":cy,\"RadiusMm\":r}].")] string segmentsJson,
         [Description("Extrusion or cut depth in millimeters.")] double depthMm,
         [Description("True to cut, false to protrude (default false).")] bool isCutout = false,
-        [Description("Reference plane: TopXY, FrontXZ, RightYZ, Datum:<name>, or Face:<1-based-index>.")] string plane = "TopXY",
+        [Description(ToolDescriptions.PlaneWithDatumAndFace)] string plane = "TopXY",
         [Description("Offset from reference plane in millimeters (default 0).")] double planeOffsetMm = 0,
         [Description("Extrusion direction: Positive, Negative, or Symmetric (default Positive).")] string direction = "Positive",
         [Description("Profile cut/extrusion side: Auto (computes interior side from loop winding, default), Left (igLeft), or Right (igRight).")] string profileSide = "Auto",

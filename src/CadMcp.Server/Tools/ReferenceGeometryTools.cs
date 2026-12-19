@@ -91,7 +91,7 @@ public sealed class ReferenceGeometryTools(ICadBackend cad)
     [McpServerTool(Name = "cad_add_pmi_dimension"), Description("Add a 3D PMI linear dimension measuring a 1-based solid body edge on the specified PMI plane (Part/SheetMetal).")]
     public async Task<string> AddPmiLinearDimensionAsync(
         [Description("1-based solid body edge index from cad_query_edges.")] int edgeIndex,
-        [Description("PMI annotation plane: TopXY (default), FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string plane = "TopXY",
+        [Description("PMI annotation plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name>, or Face:<index>.")] string plane = "TopXY",
         [Description("Optional plane offset in mm (default 0).")] double planeOffsetMm = 0.0,
         CancellationToken ct = default)
     {
@@ -104,7 +104,7 @@ public sealed class ReferenceGeometryTools(ICadBackend cad)
         [Description("1-based solid body edge index from cad_query_edges.")] int edgeIndex,
         [Description("Primary GD&T frame text, e.g. '%FL|0.05' or '%PL|0.02|A'.")] string primaryFrame,
         [Description("Optional secondary composite frame text.")] string? secondaryFrame = null,
-        [Description("PMI annotation plane: TopXY (default), FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string plane = "TopXY",
+        [Description("PMI annotation plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name>, or Face:<index>.")] string plane = "TopXY",
         [Description("Optional plane offset in mm (default 0).")] double planeOffsetMm = 0.0,
         CancellationToken ct = default)
     {
@@ -116,7 +116,7 @@ public sealed class ReferenceGeometryTools(ICadBackend cad)
     public async Task<string> AddPmiDatumFrameAsync(
         [Description("1-based solid body edge index from cad_query_edges.")] int edgeIndex,
         [Description("Datum identifier text, e.g. 'A'.")] string datumText,
-        [Description("PMI annotation plane: TopXY (default), FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string plane = "TopXY",
+        [Description("PMI annotation plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name>, or Face:<index>.")] string plane = "TopXY",
         [Description("Optional plane offset in mm (default 0).")] double planeOffsetMm = 0.0,
         CancellationToken ct = default)
     {
@@ -129,7 +129,7 @@ public sealed class ReferenceGeometryTools(ICadBackend cad)
         [Description("1-based solid body edge index from cad_query_edges.")] int edgeIndex,
         [Description("Note/callout text, e.g. 'BREAK ALL EDGES 0.5MM'.")] string text,
         [Description("True for callout style (default), false for circular balloon.")] bool isCallout = true,
-        [Description("PMI annotation plane: TopXY (default), FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string plane = "TopXY",
+        [Description("PMI annotation plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name>, or Face:<index>.")] string plane = "TopXY",
         [Description("Optional plane offset in mm (default 0).")] double planeOffsetMm = 0.0,
         CancellationToken ct = default)
     {
@@ -144,7 +144,7 @@ public sealed class ReferenceGeometryTools(ICadBackend cad)
         [Description("Symbol type: Machined (default), Basic, or NoMaterialRemoval.")] string symbolType = "Machined",
         [Description("Optional production method text, e.g. 'Ground'.")] string? productionMethod = null,
         [Description("Surface lay symbol: None (default), Perpendicular, Parallel, Crossed, Circular, Radial, Particulate, or Multi.")] string laySymbol = "None",
-        [Description("PMI annotation plane: TopXY (default), FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string plane = "TopXY",
+        [Description("PMI annotation plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name>, or Face:<index>.")] string plane = "TopXY",
         [Description("Optional plane offset in mm (default 0).")] double planeOffsetMm = 0.0,
         CancellationToken ct = default)
     {
@@ -164,7 +164,7 @@ public sealed class ReferenceGeometryTools(ICadBackend cad)
         [Description("Optional weld process tail note, e.g. 'GMAW'.")] string? tailNote = null,
         [Description("Display all-around weld circle (default false).")] bool weldAllAround = false,
         [Description("Display field-weld flag (default false).")] bool weldInField = false,
-        [Description("PMI annotation plane: TopXY (default), FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string plane = "TopXY",
+        [Description("PMI annotation plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name>, or Face:<index>.")] string plane = "TopXY",
         [Description("Optional plane offset in mm (default 0).")] double planeOffsetMm = 0.0,
         CancellationToken ct = default)
     {

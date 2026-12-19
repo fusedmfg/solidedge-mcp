@@ -11,7 +11,7 @@ public sealed class AssemblyTools(ICadBackend cad)
 {
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
 
-    [McpServerTool(Name = "cad_check_interference"), Description("Run Solid Edge 3D interference analysis on the active assembly (.asm) across all occurrences or between specified occurrence sets.")]
+    [McpServerTool(Name = "cad_check_interference"), Description("Run Solid Edge 3D interference analysis on the active assembly (.asm) across all occurrences or between specified occurrence sets, returning status, count, and colliding occurrence Pairs (OccurrenceA, OccurrenceB, Confirmed).")]
     public async Task<string> CheckInterferenceAsync(
         [Description("Optional JSON array of occurrence names for Set 1 (omit or null to check all occurrences).")] string? set1OccurrencesJson = null,
         [Description("Optional JSON array of occurrence names for Set 2 (required only when comparisonMode is Set1VsSet2).")] string? set2OccurrencesJson = null,

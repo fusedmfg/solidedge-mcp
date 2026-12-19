@@ -15,7 +15,7 @@ public sealed class SurfaceTools(ICadBackend cad)
     public async Task<string> CreateExtrudedSurfaceAsync(
         [Description("JSON array of 2D points in mm, e.g. [{\"X\":0,\"Y\":0},{\"X\":40,\"Y\":0}].")] string pathPointsJson,
         [Description("Extrusion depth (mm).")] double depthMm,
-        [Description("Reference plane: TopXY, FrontXZ, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string plane = "TopXY",
+        [Description(ToolDescriptions.PlaneWithDatumAndFace)] string plane = "TopXY",
         [Description("Optional plane offset (mm).")] double planeOffsetMm = 0,
         [Description("Extrude direction: Positive, Negative, or Symmetric.")] string direction = "Positive",
         [Description("Close the polyline loop (default false).")] bool closedProfile = false,
@@ -62,7 +62,7 @@ public sealed class SurfaceTools(ICadBackend cad)
         [Description("Revolution axis end X (mm).")] double axisEndXMm,
         [Description("Revolution axis end Y (mm).")] double axisEndYMm,
         [Description("Revolution sweep angle in degrees (0, 360], default 360.")] double angleDeg = 360.0,
-        [Description("Reference plane: TopXY (default), FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string plane = "TopXY",
+        [Description(ToolDescriptions.PlaneWithDatumAndFace)] string plane = "TopXY",
         [Description("Optional plane offset (mm).")] double planeOffsetMm = 0,
         [Description("Close the profile loop (default false).")] bool closedProfile = false,
         [Description("Cap the ends of a closed revolved surface (default false).")] bool wantEndCaps = false,
@@ -106,7 +106,7 @@ public sealed class SurfaceTools(ICadBackend cad)
     [McpServerTool(Name = "cad_create_lofted_surface"), Description("Create a construction lofted surface smoothly interpolating 2 or more closed cross-sections (Circle, Rectangle, Polygon, Ellipse, or Spline) on parallel offset planes.")]
     public async Task<string> CreateLoftedSurfaceAsync(
         [Description("JSON array of LoftSection objects: [{\"PlaneOffsetMm\":0,\"ShapeType\":\"Circle\",\"DiameterMm\":50},{\"PlaneOffsetMm\":50,\"ShapeType\":\"Circle\",\"DiameterMm\":30}].")] string sectionsJson,
-        [Description("Base reference plane: TopXY (default), FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string basePlane = "TopXY",
+        [Description("Base reference plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name>, or Face:<index>.")] string basePlane = "TopXY",
         [Description("Cap the start and end of the lofted surface (default false).")] bool wantEndCaps = false,
         CancellationToken ct = default)
     {
@@ -120,7 +120,7 @@ public sealed class SurfaceTools(ICadBackend cad)
     public async Task<string> CreateSweptSurfaceAsync(
         [Description("JSON array of 2D path points in mm, e.g. [{\"X\":0,\"Y\":0},{\"X\":0,\"Y\":60}].")] string pathPointsJson,
         [Description("Circular cross-section diameter (mm).")] double sectionDiameterMm,
-        [Description("Path reference plane: FrontXZ (default), TopXY, RightYZ, Datum:<name>, or Face:<index>.")] string pathPlane = "FrontXZ",
+        [Description("Path reference plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name>, or Face:<index>.")] string pathPlane = "FrontXZ",
         [Description("Cap the ends of the swept surface (default false).")] bool wantEndCaps = false,
         CancellationToken ct = default)
     {
@@ -146,7 +146,7 @@ public sealed class SurfaceTools(ICadBackend cad)
     [McpServerTool(Name = "cad_trim_surface"), Description("Trim a construction surface body using a cutting reference plane and removing the specified side (Left or Right).")]
     public async Task<string> TrimSurfaceAsync(
         [Description("1-based construction model index in doc.Constructions (returned as ConstructionIndex when creating surfaces).")] int constructionIndex,
-        [Description("Cutting reference plane: RightYZ (default), TopXY, FrontXZ, Datum:<name>, or Face:<index>.")] string cuttingPlane = "RightYZ",
+        [Description("Cutting reference plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name>, or Face:<index>.")] string cuttingPlane = "RightYZ",
         [Description("Offset of the cutting plane (mm, default 0).")] double planeOffsetMm = 0,
         [Description("Side of the surface to remove: Left (default) or Right.")] string areaSide = "Left",
         CancellationToken ct = default)
@@ -162,7 +162,7 @@ public sealed class SurfaceTools(ICadBackend cad)
         [Description("Ruled surface extension length in mm (> 0).")] double lengthMm,
         [Description("Ruled surface type: Natural (default), TangentContinuous, NormalToPlane, or TaperedToPlane.")] string ruledType = "Natural",
         [Description("Taper angle in degrees (used with TaperedToPlane, default 0).")] double angleDeg = 0.0,
-        [Description("Reference plane for NormalToPlane/TaperedToPlane: TopXY (default), FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string referencePlane = "TopXY",
+        [Description("Reference plane for NormalToPlane/TaperedToPlane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name>, or Face:<index>.")] string referencePlane = "TopXY",
         [Description("Reference plane offset in mm (default 0).")] double planeOffsetMm = 0.0,
         [Description("Flip ruled extension direction (default false).")] bool flipDirection = false,
         [Description("Extend toward the inside side instead of outside (default false).")] bool insideSide = false,
@@ -190,7 +190,7 @@ public sealed class SurfaceTools(ICadBackend cad)
     [McpServerTool(Name = "cad_create_blue_surf"), Description("Create a smooth multi-section BlueSurf construction surface through 2 or more cross-section profiles (Circle, Rectangle, Polygon, Ellipse, or Spline) on parallel planes.")]
     public async Task<string> CreateBlueSurfAsync(
         [Description("JSON array of LoftSection objects (ShapeType: Circle|Rectangle|Polygon|Ellipse|Spline, PlaneOffsetMm, CenterXMm, CenterYMm, DiameterMm/WidthMm/DepthMm/PolygonPointsMm).")] string sectionsJson,
-        [Description("Base reference plane: TopXY (default), FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string basePlane = "TopXY",
+        [Description("Base reference plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name>, or Face:<index>.")] string basePlane = "TopXY",
         [Description("Cap open ends (default false).")] bool wantEndCaps = false,
         [Description("Create a closed periodic surface (requires >= 3 sections, default false).")] bool periodic = false,
         CancellationToken ct = default)
@@ -247,7 +247,7 @@ public sealed class SurfaceTools(ICadBackend cad)
     public async Task<string> SplitCurveAsync(
         [Description("1-based construction curve index in doc.Constructions.")] int constructionIndex,
         [Description("1-based edge index on the construction curve body (default 1).")] int edgeIndex = 1,
-        [Description("Cutting reference plane: FrontXZ (default), TopXY, RightYZ, Datum:<name>, or Face:<index>.")] string cuttingPlane = "FrontXZ",
+        [Description("Cutting reference plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name>, or Face:<index>.")] string cuttingPlane = "FrontXZ",
         [Description("Optional cutting plane offset in mm (default 0).")] double planeOffsetMm = 0.0,
         CancellationToken ct = default)
     {
@@ -284,9 +284,9 @@ public sealed class SurfaceTools(ICadBackend cad)
     [McpServerTool(Name = "cad_create_cross_curve"), Description("Create a 3D space curve (Constructions.CrossCurves.Add) by intersecting the orthographic projections of two 2D polyline sketches on non-parallel planes.")]
     public async Task<string> CreateCrossCurveAsync(
         [Description("JSON array of 2D points (mm) for profile 1, e.g. [{\"X\":-20,\"Y\":0},{\"X\":20,\"Y\":10}].")] string profile1PointsJson,
-        [Description("Reference plane for profile 1: TopXY, FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string plane1,
+        [Description("Reference plane for profile 1: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name>, or Face:<index>.")] string plane1,
         [Description("JSON array of 2D points (mm) for profile 2, e.g. [{\"X\":-20,\"Y\":10},{\"X\":20,\"Y\":30}].")] string profile2PointsJson,
-        [Description("Reference plane for profile 2 (must not be parallel to plane1): FrontXZ, TopXY, RightYZ, etc.")] string plane2,
+        [Description("Reference plane for profile 2 (must not be parallel to plane1): " + ToolDescriptions.BuiltInPlanes + ", Datum:<name>, or Face:<index>.")] string plane2,
         [Description("Optional offset (mm) for plane 1 (default 0).")] double plane1OffsetMm = 0.0,
         [Description("Optional offset (mm) for plane 2 (default 0).")] double plane2OffsetMm = 0.0,
         CancellationToken ct = default)
@@ -303,7 +303,7 @@ public sealed class SurfaceTools(ICadBackend cad)
     public async Task<string> CreateIsoclineCurveAsync(
         [Description("JSON array of 1-based solid body face indices, e.g. [1].")] string faceIndicesJson,
         [Description("Draft / isocline angle in degrees (strictly between -90 and +90).")] double angleDeg,
-        [Description("Pull-direction reference plane: FrontXZ (default), TopXY, RightYZ, Datum:<name>, or Face:<index>.")] string referencePlane = "FrontXZ",
+        [Description("Pull-direction reference plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name>, or Face:<index>.")] string referencePlane = "FrontXZ",
         [Description("Optional plane offset in mm (default 0).")] double planeOffsetMm = 0.0,
         [Description("Isocline direction: Left (default) or Right.")] string direction = "Left",
         CancellationToken ct = default)

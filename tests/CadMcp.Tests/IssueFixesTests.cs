@@ -410,4 +410,91 @@ public sealed class IssueFixesTests
             await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
         }
     }
+
+    [Fact]
+    public void Issue40_AllPlaneBasedToolSchemas_DocumentBuiltInPlaneNormalsAndAxes()
+    {
+        var toolMethods = typeof(ModelingTools).Assembly
+            .GetTypes()
+            .SelectMany(t => t.GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static))
+            .Where(m => m.GetCustomAttributes(typeof(ModelContextProtocol.Server.McpServerToolAttribute), false).Length > 0)
+            .ToList();
+
+        int checkedParams = 0;
+        foreach (var method in toolMethods)
+        {
+            foreach (var param in method.GetParameters())
+            {
+                var desc = param.GetCustomAttributes(typeof(System.ComponentModel.DescriptionAttribute), false)
+                    .OfType<System.ComponentModel.DescriptionAttribute>()
+                    .FirstOrDefault()?.Description;
+                if (param.ParameterType != typeof(string) || desc is null || !desc.Contains("RightYZ", StringComparison.Ordinal))
+                    continue;
+
+                checkedParams++;
+                Assert.Contains("TopXY (normal +Z, sketch X=+X, Y=+Y)", desc, StringComparison.Ordinal);
+                Assert.Contains("FrontXZ (normal -Y, sketch X=+X, Y=+Z)", desc, StringComparison.Ordinal);
+                Assert.Contains("RightYZ (normal +X, sketch X=+Y, Y=+Z)", desc, StringComparison.Ordinal);
+            }
+        }
+
+        Assert.True(checkedParams >= 25, $"Expected at least 25 plane-parameter tool schemas documenting built-in normals, found {checkedParams}.");
+    }
+
+    [Fact]
+    [Trait("Category", "Live")]
+    public async Task Live_Issue39_CheckInterference_ReturnsCollidingOccurrencePairNames()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("SOLIDEDGE_LIVE_TESTS"), "1", StringComparison.Ordinal))
+            return;
+
+        string tmpDir = Path.Combine(Path.GetTempPath(), $"se_i39_{Guid.NewGuid():N}");
+        await using var backend = LiveTestBackendFactory.Create();
+
+        try
+        {
+            Directory.CreateDirectory(tmpDir);
+            await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
+
+            string partAPath = Path.Combine(tmpDir, "PartA.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(40, 40, 20))).Success);
+            Assert.True((await backend.SaveDocumentAsync(partAPath)).Success);
+            await backend.CloseDocumentAsync(false);
+
+            string partBPath = Path.Combine(tmpDir, "PartB.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(40, 40, 20))).Success);
+            Assert.True((await backend.SaveDocumentAsync(partBPath)).Success);
+            await backend.CloseDocumentAsync(false);
+
+            string partCPath = Path.Combine(tmpDir, "PartC_Clear.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(20, 20, 20))).Success);
+            Assert.True((await backend.SaveDocumentAsync(partCPath)).Success);
+            await backend.CloseDocumentAsync(false);
+
+            await backend.CreateNewAssemblyAsync();
+            var occA = await backend.AddAssemblyOccurrenceAsync(partAPath, 0, 0, 0);
+            var occB = await backend.AddAssemblyOccurrenceAsync(partBPath, 15, 0, 0);   // Overlaps PartA by 25 mm!
+            var occC = await backend.AddAssemblyOccurrenceAsync(partCPath, 200, 0, 0); // Clearly separated
+
+            var res = await backend.CheckInterferenceAsync();
+            Assert.Equal(InterferenceStatus.ConfirmedInterference, res.Status);
+            Assert.Equal(1, res.InterferenceCount);
+            Assert.NotNull(res.Pairs);
+            Assert.True(res.Pairs!.Count == 1, $"Expected 1 pair, got {res.Pairs.Count}. Summary: {res.Summary}");
+            var pair = res.Pairs[0];
+            var pairNames = new[] { pair.OccurrenceA, pair.OccurrenceB };
+            Assert.Contains(occA.Name, pairNames);
+            Assert.Contains(occB.Name, pairNames);
+            Assert.DoesNotContain(occC.Name, pairNames);
+            Assert.True(pair.Confirmed);
+        }
+        finally
+        {
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
+            LiveTestCleanup.DeleteDirectoryBestEffort(tmpDir);
+        }
+    }
 }

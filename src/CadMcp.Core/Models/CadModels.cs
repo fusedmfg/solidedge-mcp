@@ -500,12 +500,18 @@ public enum InterferenceStatus
     IncompleteAnalysis
 }
 
+public sealed record InterferencePairInfo(
+    string OccurrenceA,
+    string OccurrenceB,
+    bool? Confirmed = null);
+
 public sealed record InterferenceCheckResult(
     InterferenceStatus Status,
     int InterferenceCount,
     int CheckedSet1Count,
     InterferenceComparisonMode ComparisonMode,
-    string Summary);
+    string Summary,
+    IReadOnlyList<InterferencePairInfo>? Pairs = null);
 
 public sealed record OccurrenceTransformInfo(
     string Name,

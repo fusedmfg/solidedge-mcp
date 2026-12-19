@@ -53,7 +53,7 @@ public sealed class SheetMetalTools(ICadBackend cad)
         [Description("Bend line end X (mm).")] double endXMm,
         [Description("Bend line end Y (mm).")] double endYMm,
         [Description("Jog offset height (mm).")] double offsetMm,
-        [Description("Reference plane: TopXY, FrontXZ, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string plane = "TopXY",
+        [Description(ToolDescriptions.PlaneWithDatumAndFace)] string plane = "TopXY",
         [Description("Optional inside bend radius (mm).")] double? bendRadiusMm = null,
         [Description("Move the left side of the bend line instead of the right side (default false).")] bool moveLeft = false,
         [Description("Reverse jog normal direction (default false).")] bool reverseNormal = false,
@@ -76,7 +76,7 @@ public sealed class SheetMetalTools(ICadBackend cad)
         [Description("JSON array of 2D polyline points in mm, e.g. [{\"X\":0,\"Y\":0},{\"X\":50,\"Y\":0},{\"X\":50,\"Y\":30}].")] string pathPointsJson,
         [Description("Extrusion width of the contour flange (mm).")] double widthMm,
         [Description("Inside bend radius (mm, default 1.5).")] double bendRadiusMm = 1.5,
-        [Description("Reference plane: TopXY, FrontXZ, RightYZ, or Datum:<name-or-index>.")] string plane = "TopXY",
+        [Description(ToolDescriptions.PlaneWithDatum)] string plane = "TopXY",
         [Description("Flip material thickness side (default false).")] bool flipThicknessSide = false,
         [Description("Flip projection width direction (default false).")] bool flipProjectionSide = false,
         [Description("Extrude contour flange symmetrically about the sketch plane (default false).")] bool symmetric = false,
@@ -99,7 +99,7 @@ public sealed class SheetMetalTools(ICadBackend cad)
         [Description("Rectangle depth/height in mm (when shapeType=Rectangle).")] double? depthMm = null,
         [Description("JSON array of 2D points in mm (when shapeType=Polygon).")] string? polygonPointsJson = null,
         [Description("Optional finite cut depth in mm (omit or null for ThroughAll).")] double? cutDepthMm = null,
-        [Description("Reference plane: TopXY, FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string plane = "TopXY",
+        [Description(ToolDescriptions.PlaneWithDatumAndFace)] string plane = "TopXY",
         [Description("Optional plane offset (mm).")] double planeOffsetMm = 0,
         [Description("Flip cut direction side (default false).")] bool flipSide = false,
         CancellationToken ct = default)
@@ -126,7 +126,7 @@ public sealed class SheetMetalTools(ICadBackend cad)
         [Description("Optional punch radius (mm).")] double? punchRadiusMm = null,
         [Description("Optional die radius (mm).")] double? dieRadiusMm = null,
         [Description("Sidewall taper angle in degrees [0, 89), default 0.")] double taperAngleDeg = 0,
-        [Description("Reference plane: TopXY, FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string plane = "TopXY",
+        [Description(ToolDescriptions.PlaneWithDatumAndFace)] string plane = "TopXY",
         [Description("Optional plane offset (mm).")] double planeOffsetMm = 0,
         [Description("Flip dimple forming direction (default false).")] bool flipDepthSide = false,
         CancellationToken ct = default)
@@ -151,7 +151,7 @@ public sealed class SheetMetalTools(ICadBackend cad)
         [Description("Louver height (mm).")] double heightMm,
         [Description("True for formed end (default), false for lanced end.")] bool formedEnd = true,
         [Description("Optional die radius (mm).")] double? dieRadiusMm = null,
-        [Description("Reference plane: TopXY, FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string plane = "TopXY",
+        [Description(ToolDescriptions.PlaneWithDatumAndFace)] string plane = "TopXY",
         [Description("Optional plane offset (mm).")] double planeOffsetMm = 0,
         [Description("Flip louver depth direction (default false).")] bool flipDepthDirection = false,
         [Description("Flip louver height normal direction (default false).")] bool flipHeightDirection = false,
@@ -226,7 +226,7 @@ public sealed class SheetMetalTools(ICadBackend cad)
     public async Task<string> AddSheetMetalEtchAsync(
         [Description("JSON array of 2D polyline points in mm, e.g. [{\"X\":-20,\"Y\":0},{\"X\":20,\"Y\":0}].")] string pathPointsJson,
         [Description("Close the polyline loop (default false).")] bool closedProfile = false,
-        [Description("Reference plane: TopXY (default), FrontXZ, RightYZ, Datum:<name>, or Face:<index>.")] string plane = "TopXY",
+        [Description(ToolDescriptions.PlaneWithDatumAndFace)] string plane = "TopXY",
         [Description("Optional plane offset (mm).")] double planeOffsetMm = 0,
         CancellationToken ct = default)
     {

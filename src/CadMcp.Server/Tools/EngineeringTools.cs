@@ -99,7 +99,7 @@ public sealed class EngineeringTools(ICadBackend cad)
         [Description("Circular backlash allowance in mm (default 0.0).")] double backlashMm = 0.0,
         [Description("Optional center bore diameter in mm.")] double? boreDiameterMm = null,
         [Description("Cut a standard DIN 6885 keyway in the bore.")] bool includeKeyway = false,
-        [Description("Sketch plane: TopXY, FrontXZ, RightYZ, Datum:<name-or-index>, or Face:<1-based-index>.")] string plane = "TopXY",
+        [Description("Sketch plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name-or-index>, or Face:<1-based-index>.")] string plane = "TopXY",
         [Description("Plane offset from origin (mm).")] double planeOffsetMm = 0.0,
         [Description("Optional angular tooth phase offset in degrees (e.g. 180.0 / teeth for half-tooth meshing alignment).")] double rotationOffsetDeg = 0.0,
         CancellationToken ct = default)

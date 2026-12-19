@@ -136,17 +136,24 @@ public sealed partial class SolidEdgeBackend
             if (totalOccs == 0)
                 throw new InvalidOperationException("Assembly contains no occurrences to check for interference.");
 
-            var set1Objs = new List<object>();
+            var set1Pairs = new List<(object Obj, string Name)>();
             if (defaultAll)
             {
                 for (int i = 1; i <= totalOccs; i++)
-                    set1Objs.Add((object)assy.Occurrences.Item(i));
+                {
+                    dynamic o = assy.Occurrences.Item(i);
+                    set1Pairs.Add(((object)o, ComInterop.TryGetName((object)o, $"Occurrence_{i}")));
+                }
             }
             else
             {
                 foreach (var name in set1Occurrences!)
-                    set1Objs.Add((object)ReferenceResolver.FindOccurrence(assy, name));
+                {
+                    dynamic o = ReferenceResolver.FindOccurrence(assy, name);
+                    set1Pairs.Add(((object)o, ComInterop.TryGetName((object)o, name)));
+                }
             }
+            var set1Objs = set1Pairs.Select(p => p.Obj).ToList();
 
             // When checking all occurrences with no explicit filter, Set1VsAllOther has an empty complement;
             // use Set1VsItself so all pairs within the assembly are checked.
@@ -165,13 +172,16 @@ public sealed partial class SolidEdgeBackend
 
             object numSet2Arg = Type.Missing;
             object set2Arg = Type.Missing;
+            var set2Pairs = new List<(object Obj, string Name)>();
             if (effectiveMode == InterferenceComparisonMode.Set1VsSet2)
             {
-                var set2Objs = new object[set2Occurrences!.Count];
-                for (int i = 0; i < set2Occurrences.Count; i++)
-                    set2Objs[i] = (object)ReferenceResolver.FindOccurrence(assy, set2Occurrences[i]);
-                numSet2Arg = set2Objs.Length;
-                set2Arg = ComInterop.ToDispatchArray(set2Objs);
+                for (int i = 0; i < set2Occurrences!.Count; i++)
+                {
+                    dynamic o = ReferenceResolver.FindOccurrence(assy, set2Occurrences[i]);
+                    set2Pairs.Add(((object)o, ComInterop.TryGetName((object)o, set2Occurrences[i])));
+                }
+                numSet2Arg = set2Pairs.Count;
+                set2Arg = ComInterop.ToDispatchArray(set2Pairs.Select(p => p.Obj).ToArray());
             }
 
             object?[] callArgs =
@@ -201,24 +211,235 @@ public sealed partial class SolidEdgeBackend
             int rawStatus = callArgs[2] is not null ? Convert.ToInt32(callArgs[2]) : 0;
             int numInt = callArgs[9] is not null ? Convert.ToInt32(callArgs[9]) : 0;
 
-            var status = rawStatus switch
-            {
-                SeConstants.SeInterferenceStatusNoInterference => InterferenceStatus.NoInterference,
-                SeConstants.SeInterferenceStatusConfirmedInterference => InterferenceStatus.ConfirmedInterference,
-                SeConstants.SeInterferenceStatusProbableInterference => InterferenceStatus.ProbableInterference,
-                SeConstants.SeInterferenceStatusConfirmedAndProbable => InterferenceStatus.ConfirmedAndProbable,
-                SeConstants.SeInterferenceStatusIncompleteAnalysis => InterferenceStatus.IncompleteAnalysis,
-                _ => InterferenceStatus.Unknown
-            };
+            var status = MapInterferenceStatus(rawStatus);
             if (status == InterferenceStatus.Unknown)
                 _logger.LogWarning("CheckInterference2 returned unrecognized/null status code {RawStatus} (numInterferences={NumInt}).", rawStatus, numInt);
+
+            var pairs = ExtractInterferencePairs(callArgs[10], callArgs[11], callArgs[12], numInt, _logger);
+            if (numInt > 0 && pairs.Count == 0)
+            {
+                pairs = ResolveInterferingPairsByNarrowPhase(assy, set1Pairs, set2Pairs, effectiveMode, _logger);
+            }
 
             string summary = status == InterferenceStatus.NoInterference
                 ? $"No interference detected across {set1Objs.Count} checked occurrence(s) ({effectiveMode})."
                 : $"Interference status '{status}' with {numInt} interference pair(s) detected across {set1Objs.Count} checked occurrence(s) ({effectiveMode}).";
 
-            return new InterferenceCheckResult(status, numInt, set1Objs.Count, effectiveMode, summary);
+            return new InterferenceCheckResult(status, numInt, set1Objs.Count, effectiveMode, summary, pairs);
         }, ct);
+
+    private static InterferenceStatus MapInterferenceStatus(int rawStatus) =>
+        rawStatus switch
+        {
+            SeConstants.SeInterferenceStatusNoInterference => InterferenceStatus.NoInterference,
+            SeConstants.SeInterferenceStatusConfirmedInterference => InterferenceStatus.ConfirmedInterference,
+            SeConstants.SeInterferenceStatusProbableInterference => InterferenceStatus.ProbableInterference,
+            SeConstants.SeInterferenceStatusConfirmedAndProbable => InterferenceStatus.ConfirmedAndProbable,
+            SeConstants.SeInterferenceStatusIncompleteAnalysis => InterferenceStatus.IncompleteAnalysis,
+            _ => InterferenceStatus.Unknown
+        };
+
+    /// <summary>
+    /// Solid Edge's late-bound IDispatch CheckInterference2 leaves optional VARIANT* out-arrays ([10]/[11])
+    /// empty when passed VT_EMPTY (and rejects pre-allocated arrays with E_INVALIDARG). When collisions are
+    /// reported (numInt > 0), prune candidate pairs by world-space AABB overlap (GetRangeBox) and run exact
+    /// Parasolid Set1VsSet2 checks on overlapping pairs to return exact colliding occurrence names (#39).
+    /// </summary>
+    private static IReadOnlyList<InterferencePairInfo> ResolveInterferingPairsByNarrowPhase(
+        dynamic assy,
+        IReadOnlyList<(object Obj, string Name)> set1Pairs,
+        IReadOnlyList<(object Obj, string Name)> set2Pairs,
+        InterferenceComparisonMode mode,
+        ILogger logger)
+    {
+        var candidates = new List<((object Obj, string Name) A, (object Obj, string Name) B)>();
+
+        if (mode == InterferenceComparisonMode.Set1VsItself)
+        {
+            for (int i = 0; i < set1Pairs.Count; i++)
+                for (int j = i + 1; j < set1Pairs.Count; j++)
+                    candidates.Add((set1Pairs[i], set1Pairs[j]));
+        }
+        else if (mode == InterferenceComparisonMode.Set1VsSet2)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var a in set1Pairs)
+                foreach (var b in set2Pairs)
+                {
+                    if (string.Equals(a.Name, b.Name, StringComparison.OrdinalIgnoreCase)) continue;
+                    string key = string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase) <= 0
+                        ? $"{a.Name}\0{b.Name}" : $"{b.Name}\0{a.Name}";
+                    if (seen.Add(key))
+                        candidates.Add((a, b));
+                }
+        }
+        else
+        {
+            var set1Names = new HashSet<string>(set1Pairs.Select(p => p.Name), StringComparer.OrdinalIgnoreCase);
+            var others = new List<(object Obj, string Name)>();
+            int total = (int)assy.Occurrences.Count;
+            for (int i = 1; i <= total; i++)
+            {
+                dynamic o = assy.Occurrences.Item(i);
+                string oName = ComInterop.TryGetName((object)o, $"Occurrence_{i}");
+                if (set1Names.Contains(oName)) continue;
+                if (mode == InterferenceComparisonMode.Set1VsVisible)
+                {
+                    bool vis = true;
+                    try { vis = (bool)o.Visible; } catch { }
+                    if (!vis) continue;
+                }
+                others.Add(((object)o, oName));
+            }
+            foreach (var a in set1Pairs)
+                foreach (var b in others)
+                    candidates.Add((a, b));
+        }
+
+        // Broad-phase: cache world-space AABB (meters) per occurrence
+        var aabbCache = new Dictionary<string, (double[] Min, double[] Max)?>(StringComparer.OrdinalIgnoreCase);
+        (double[] Min, double[] Max)? GetAabb((object Obj, string Name) item)
+        {
+            if (aabbCache.TryGetValue(item.Name, out var cached))
+                return cached;
+            try
+            {
+                object[] rangeArgs = [new double[3], new double[3]];
+                ComInterop.InvokeByRef(item.Obj, "GetRangeBox", [0, 1], logger, rangeArgs);
+                if (rangeArgs[0] is double[] mn && rangeArgs[1] is double[] mx && mn.Length >= 3 && mx.Length >= 3 &&
+                    double.IsFinite(mn[0]) && double.IsFinite(mn[1]) && double.IsFinite(mn[2]) &&
+                    double.IsFinite(mx[0]) && double.IsFinite(mx[1]) && double.IsFinite(mx[2]) &&
+                    mx[0] >= mn[0] && mx[1] >= mn[1] && mx[2] >= mn[2] &&
+                    !(mn[0] == 0 && mn[1] == 0 && mn[2] == 0 && mx[0] == 0 && mx[1] == 0 && mx[2] == 0))
+                {
+                    var box = (mn, mx);
+                    aabbCache[item.Name] = box;
+                    return box;
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.LogDebug(ex, "GetRangeBox failed during interference broad-phase for '{Name}'.", item.Name);
+            }
+            aabbCache[item.Name] = null;
+            return null;
+        }
+
+        const double marginM = 0.001; // 1 mm broad-phase safety margin
+        var results = new List<InterferencePairInfo>();
+        foreach (var (a, b) in candidates)
+        {
+            var boxA = GetAabb(a);
+            var boxB = GetAabb(b);
+            if (boxA is not null && boxB is not null)
+            {
+                bool overlaps =
+                    boxA.Value.Min[0] <= boxB.Value.Max[0] + marginM && boxA.Value.Max[0] >= boxB.Value.Min[0] - marginM &&
+                    boxA.Value.Min[1] <= boxB.Value.Max[1] + marginM && boxA.Value.Max[1] >= boxB.Value.Min[1] - marginM &&
+                    boxA.Value.Min[2] <= boxB.Value.Max[2] + marginM && boxA.Value.Max[2] >= boxB.Value.Min[2] - marginM;
+                if (!overlaps)
+                    continue;
+            }
+
+            object?[] pairArgs =
+            [
+                1,
+                ComInterop.ToDispatchArray(a.Obj),
+                0,
+                SeConstants.SeInterferenceComparisonSet1VsSet2,
+                1,
+                ComInterop.ToDispatchArray(b.Obj),
+                false,
+                Type.Missing,
+                Type.Missing,
+                0,
+                null,
+                null,
+                null,
+                null
+            ];
+            ComInterop.InvokeByRef((object)assy, "CheckInterference2", [1, 2, 5, 9, 10, 11, 12, 13], logger, pairArgs);
+            int pRawStatus = pairArgs[2] is not null ? Convert.ToInt32(pairArgs[2]) : 0;
+            int pNumInt = pairArgs[9] is not null ? Convert.ToInt32(pairArgs[9]) : 0;
+            var pStatus = MapInterferenceStatus(pRawStatus);
+            if (pNumInt > 0 && pStatus != InterferenceStatus.NoInterference)
+            {
+                bool confirmed = pStatus is InterferenceStatus.ConfirmedInterference or InterferenceStatus.ConfirmedAndProbable;
+                results.Add(new InterferencePairInfo(a.Name, b.Name, confirmed));
+            }
+        }
+
+        return results;
+    }
+
+    private static IReadOnlyList<InterferencePairInfo> ExtractInterferencePairs(
+        object? set1Out,
+        object? set2Out,
+        object? confirmedOut,
+        int expectedCount,
+        ILogger logger)
+    {
+        if (expectedCount <= 0 || set1Out is not Array arr1 || set2Out is not Array arr2)
+            return [];
+
+        int count = Math.Min(expectedCount, Math.Min(arr1.Length, arr2.Length));
+        var confirmedArr = confirmedOut as Array;
+        int lb1 = arr1.GetLowerBound(0);
+        int lb2 = arr2.GetLowerBound(0);
+        int lbConf = confirmedArr?.GetLowerBound(0) ?? 0;
+
+        var pairs = new List<InterferencePairInfo>(count);
+        for (int i = 0; i < count; i++)
+        {
+            string nameA = ResolveInterferingOccurrenceName(arr1.GetValue(lb1 + i), i + 1, logger);
+            string nameB = ResolveInterferingOccurrenceName(arr2.GetValue(lb2 + i), i + 1, logger);
+            bool? confirmed = null;
+            if (confirmedArr is not null && i < confirmedArr.Length)
+            {
+                try
+                {
+                    object? rawConf = confirmedArr.GetValue(lbConf + i);
+                    if (rawConf is not null)
+                        confirmed = Convert.ToBoolean(rawConf);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogDebug(ex, "Could not read ConfirmedInterference[{Index}].", i);
+                }
+            }
+            pairs.Add(new InterferencePairInfo(nameA, nameB, confirmed));
+        }
+
+        return pairs;
+    }
+
+    private static string ResolveInterferingOccurrenceName(object? elem, int index, ILogger logger)
+    {
+        if (elem is null)
+            return $"Occurrence_{index}";
+
+        string direct = ComInterop.TryGetName(elem, "");
+        if (!string.IsNullOrWhiteSpace(direct))
+            return direct;
+
+        try
+        {
+            dynamic d = elem;
+            object? inner = d.Object;
+            if (inner is not null)
+            {
+                string innerName = ComInterop.TryGetName(inner, "");
+                if (!string.IsNullOrWhiteSpace(innerName))
+                    return innerName;
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "Could not unwrap Reference.Object for interfering element #{Index}.", index);
+        }
+
+        return $"Occurrence_{index}";
+    }
 
     public Task<OccurrenceTransformInfo> GetOccurrenceTransformAsync(string occurrenceName, CancellationToken ct = default) =>
         _session.RunOnStaAsync<OccurrenceTransformInfo>(() =>
