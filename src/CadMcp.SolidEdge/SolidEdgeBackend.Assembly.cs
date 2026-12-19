@@ -743,10 +743,43 @@ public sealed partial class SolidEdgeBackend
             dynamic assy = GetActiveDoc();
             ReferenceResolver.RequireDocumentType(assy, "SetOccurrenceGrounded", SeConstants.IgAssemblyDocument, SeConstants.IgSyncAssemblyDocument);
             dynamic occ = ReferenceResolver.FindOccurrence(assy, occurrenceName);
-            int removed = RemoveGroundRelations(occ, _logger);
 
             if (grounded)
             {
+                var existingGrounds = FindGroundRelations(occ, _logger);
+                dynamic? firstSuppressed = null;
+                int activeCount = 0;
+                foreach (dynamic gr in existingGrounds)
+                {
+                    bool isSuppressed = false;
+                    try { isSuppressed = (bool)gr.Suppressed; }
+                    catch (Exception ex) { _logger.LogDebug(ex, "Could not read GroundRelation.Suppressed."); }
+                    if (isSuppressed)
+                        firstSuppressed ??= gr;
+                    else
+                        activeCount++;
+                }
+
+                if (activeCount > 0)
+                {
+                    return new OperationResult(
+                        true,
+                        $"Occurrence '{occurrenceName}' is already grounded.",
+                        occurrenceName,
+                        new { Grounded = true, Changed = false, ExistingGroundRelations = activeCount });
+                }
+
+                if (firstSuppressed is not null)
+                {
+                    firstSuppressed.Suppressed = false;
+                    ReferenceResolver.ValidateRelationStatus(firstSuppressed, "Ground");
+                    return new OperationResult(
+                        true,
+                        $"Re-enabled suppressed ground relation on occurrence '{occurrenceName}'.",
+                        ComInterop.TryGetName(firstSuppressed, "Ground"),
+                        new { Grounded = true, Changed = true });
+                }
+
                 dynamic? rel = assy.Relations3d.AddGround(occ);
                 if (rel is null)
                     throw new InvalidOperationException($"Solid Edge failed to ground occurrence '{occurrenceName}'.");
@@ -755,16 +788,17 @@ public sealed partial class SolidEdgeBackend
                     true,
                     $"Grounded occurrence '{occurrenceName}'.",
                     ComInterop.TryGetName(rel, "Ground"),
-                    new { Grounded = true, RemovedPriorGroundRelations = removed });
+                    new { Grounded = true, Changed = true });
             }
 
+            int removed = RemoveGroundRelations(occ, _logger);
             return new OperationResult(
                 true,
                 removed > 0
                     ? $"Ungrounded occurrence '{occurrenceName}' (removed {removed} ground relation(s))."
                     : $"Occurrence '{occurrenceName}' was already ungrounded.",
                 occurrenceName,
-                new { Grounded = false, RemovedGroundRelations = removed });
+                new { Grounded = false, Changed = removed > 0, RemovedGroundRelations = removed });
         }, ct);
 
     // === Tier 5: Adjustable Subassemblies, Family of Assemblies & Alternate Position Assemblies ===
@@ -988,11 +1022,11 @@ public sealed partial class SolidEdgeBackend
         throw new InvalidOperationException($"No cylindrical or conical B-rep face was found on occurrence '{occName}'.");
     }
 
-    private static int RemoveGroundRelations(dynamic occ, ILogger logger)
+    private static List<dynamic> FindGroundRelations(dynamic occ, ILogger logger)
     {
         dynamic rels = occ.Relations3d;
         int count = (int)rels.Count;
-        var toDelete = new List<dynamic>();
+        var found = new List<dynamic>();
         for (int i = 1; i <= count; i++)
         {
             dynamic r = rels.Item(i);
@@ -1004,15 +1038,21 @@ public sealed partial class SolidEdgeBackend
             if (hasType)
             {
                 if (objType == SeConstants.IgGroundRelation3d)
-                    toDelete.Add(r);
+                    found.Add(r);
             }
             else
             {
                 string typeName = ComInterop.TryGetName(r, "");
                 if (typeName.Contains("Ground", StringComparison.OrdinalIgnoreCase))
-                    toDelete.Add(r);
+                    found.Add(r);
             }
         }
+        return found;
+    }
+
+    private static int RemoveGroundRelations(dynamic occ, ILogger logger)
+    {
+        var toDelete = FindGroundRelations(occ, logger);
         foreach (dynamic r in toDelete)
             r.Delete();
         return toDelete.Count;

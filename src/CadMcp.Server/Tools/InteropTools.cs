@@ -51,10 +51,12 @@ public sealed class InteropTools(ICadBackend cad)
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 
-    [McpServerTool(Name = "cad_get_bounding_box"), Description("Get the exact Parasolid 3D bounding box (min, max, and extents in mm) of the active solid body.")]
-    public async Task<string> GetBoundingBoxAsync(CancellationToken ct = default)
+    [McpServerTool(Name = "cad_get_bounding_box"), Description("Get the exact 3D bounding box (min, max, and extents in mm) of the active Part, Sheet Metal, or Assembly (.asm) document.")]
+    public async Task<string> GetBoundingBoxAsync(
+        [Description("For Assembly documents (.asm), include hidden occurrences in the aggregate world-space bounding box (default false).")] bool includeHidden = false,
+        CancellationToken ct = default)
     {
-        var res = await cad.GetBoundingBoxAsync(ct);
+        var res = await cad.GetBoundingBoxAsync(includeHidden, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 

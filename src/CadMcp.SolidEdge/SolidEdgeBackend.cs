@@ -171,7 +171,8 @@ public sealed partial class SolidEdgeBackend : ICadBackend
         dynamic profile,
         double depthMm,
         ExtrudeDirection direction,
-        bool isCutout)
+        bool isCutout,
+        int? profileSideOverride = null)
     {
         int planeSide = direction switch
         {
@@ -195,10 +196,12 @@ public sealed partial class SolidEdgeBackend : ICadBackend
         else
         {
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: false);
-            // For CCW closed profiles (and Circles2d), igLeft = interior of profile
+            // For CCW closed profiles (and Circles2d), igLeft = interior of profile; CW profiles need igRight.
+            int cutProfileSide = profileSideOverride ?? SeConstants.IgLeft;
+            int protProfileSide = profileSideOverride ?? SeConstants.IgRight;
             dynamic feat = isCutout
-                ? model.ExtrudedCutouts.AddFinite(profile, SeConstants.IgLeft, planeSide, depthM)
-                : model.ExtrudedProtrusions.AddFinite(profile, SeConstants.IgRight, planeSide, depthM);
+                ? model.ExtrudedCutouts.AddFinite(profile, cutProfileSide, planeSide, depthM)
+                : model.ExtrudedProtrusions.AddFinite(profile, protProfileSide, planeSide, depthM);
             ReferenceResolver.ValidateFeatureStatus(feat, isCutout ? "ExtrudedCutout" : "ExtrudedProtrusion");
             return ComInterop.TryGetName(feat, isCutout ? "ExtrudedCutout" : "ExtrudedProtrusion");
         }

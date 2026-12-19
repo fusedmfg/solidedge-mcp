@@ -102,6 +102,8 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentOutOfRangeException(nameof(request), "Plane offset must be a finite number.");
             if (!Enum.IsDefined(request.Direction))
                 throw new ArgumentOutOfRangeException(nameof(request), $"Invalid ExtrudeDirection '{request.Direction}'.");
+            if (!Enum.IsDefined(request.ProfileSide))
+                throw new ArgumentOutOfRangeException(nameof(request), $"Invalid SketchProfileSide '{request.ProfileSide}'.");
 
             // Pre-validate all segments before mutating document state
             for (int i = 0; i < request.Segments.Count; i++)
@@ -211,17 +213,175 @@ public sealed partial class SolidEdgeBackend
             if (endStatus != 0)
                 throw new InvalidOperationException($"Composite sketch profile failed closed-profile validation (Profile.End status={endStatus}).");
 
-            string featName = ExtrudeProfileInternal(doc, profile, request.DepthMm, request.Direction, request.IsCutout);
+            int? profileSideOverride = ResolveSketchProfileSide(request.Segments, request.IsCutout, request.ProfileSide);
+            string featName = ExtrudeProfileInternal(doc, profile, request.DepthMm, request.Direction, request.IsCutout, profileSideOverride);
             try { profile.Visible = false; } catch (Exception ex) { _logger.LogDebug(ex, "Could not hide composite sketch profile."); }
             try { profileSet.Visible = false; } catch (Exception ex) { _logger.LogDebug(ex, "Could not hide composite sketch profileSet."); }
             ReferenceResolver.FitActiveView(doc);
 
             return new OperationResult(
                 true,
-                $"{(request.IsCutout ? "Cut" : "Extruded")} {request.Segments.Count}-segment composite sketch by {request.DepthMm:F2} mm ({request.Direction}).",
+                $"{(request.IsCutout ? "Cut" : "Extruded")} {request.Segments.Count}-segment composite sketch by {request.DepthMm:F2} mm ({request.Direction}, ProfileSide={request.ProfileSide}).",
                 featName,
-                new { SegmentCount = request.Segments.Count, request.DepthMm, Direction = request.Direction.ToString(), request.IsCutout });
+                new { SegmentCount = request.Segments.Count, request.DepthMm, Direction = request.Direction.ToString(), request.IsCutout, ProfileSide = request.ProfileSide.ToString() });
         }, ct);
+
+    internal static int? ResolveSketchProfileSide(IReadOnlyList<SketchSegment2D> segments, bool isCutout, SketchProfileSide requestedSide)
+    {
+        if (requestedSide == SketchProfileSide.Left) return SeConstants.IgLeft;
+        if (requestedSide == SketchProfileSide.Right) return SeConstants.IgRight;
+        if (!isCutout) return null;
+
+        double signedArea = ComputeClosedLoopSignedArea(segments);
+        // Solid Edge ExtrudedCutouts.AddFinite interprets igLeft as interior for CCW loops (+area)
+        // and igRight as interior for CW loops (-area).
+        return signedArea < -1e-6 ? SeConstants.IgRight : SeConstants.IgLeft;
+    }
+
+    /// <summary>
+    /// Computes the signed 2D area of the outer (largest |area|) closed chain of Line/Arc segments,
+    /// including exact circular-segment curvature for ArcCenter and Arc3Pt curves and supporting multi-loop sketches.
+    /// Positive = counter-clockwise (CCW), negative = clockwise (CW), 0 = circles-only or open/ambiguous.
+    /// </summary>
+    internal static double ComputeClosedLoopSignedArea(IReadOnlyList<SketchSegment2D> segments)
+    {
+        var edges = new List<(double Sx, double Sy, double Ex, double Ey, double ArcBulgeArea)>();
+        foreach (var seg in segments)
+        {
+            string kind = seg.Kind?.Trim() ?? string.Empty;
+            if (kind.Equals("Line", StringComparison.OrdinalIgnoreCase))
+            {
+                edges.Add((seg.X1, seg.Y1, seg.X2, seg.Y2, 0.0));
+            }
+            else if (kind.Equals("ArcCenter", StringComparison.OrdinalIgnoreCase))
+            {
+                // Solid Edge AddByCenterStartEnd sweeps CCW from (X2,Y2) to (X3,Y3) around center (X1,Y1)
+                double cx = seg.X1, cy = seg.Y1;
+                double r = 0.5 * (double.Hypot(seg.X2 - cx, seg.Y2 - cy) + double.Hypot(seg.X3 - cx, seg.Y3 - cy));
+                double aStart = Math.Atan2(seg.Y2 - cy, seg.X2 - cx);
+                double aEnd = Math.Atan2(seg.Y3 - cy, seg.X3 - cx);
+                double dTheta = aEnd - aStart;
+                if (dTheta <= 1e-9) dTheta += 2.0 * Math.PI;
+                double bulge = 0.5 * r * r * (dTheta - Math.Sin(dTheta));
+                edges.Add((seg.X2, seg.Y2, seg.X3, seg.Y3, bulge));
+            }
+            else if (kind.Equals("Arc3Pt", StringComparison.OrdinalIgnoreCase))
+            {
+                double bulge = ComputeArc3PtBulgeArea(seg.X1, seg.Y1, seg.X2, seg.Y2, seg.X3, seg.Y3);
+                edges.Add((seg.X1, seg.Y1, seg.X3, seg.Y3, bulge));
+            }
+        }
+
+        if (edges.Count < 2)
+            return 0.0;
+
+        const double tolMm = 0.05;
+        var used = new bool[edges.Count];
+        double bestSignedArea = 0.0;
+
+        for (int start = 0; start < edges.Count; start++)
+        {
+            if (used[start]) continue;
+
+            var vertices = new List<(double X, double Y)>
+            {
+                (edges[start].Sx, edges[start].Sy),
+                (edges[start].Ex, edges[start].Ey)
+            };
+            double arcAreaSum = edges[start].ArcBulgeArea;
+            used[start] = true;
+            double curX = edges[start].Ex;
+            double curY = edges[start].Ey;
+            bool closed = false;
+
+            while (true)
+            {
+                if (vertices.Count >= 3 && double.Hypot(curX - vertices[0].X, curY - vertices[0].Y) < tolMm)
+                {
+                    closed = true;
+                    break;
+                }
+
+                int nextIdx = -1;
+                bool reverse = false;
+                for (int j = 0; j < edges.Count; j++)
+                {
+                    if (used[j]) continue;
+                    if (double.Hypot(edges[j].Sx - curX, edges[j].Sy - curY) < tolMm)
+                    {
+                        nextIdx = j;
+                        reverse = false;
+                        break;
+                    }
+                    if (double.Hypot(edges[j].Ex - curX, edges[j].Ey - curY) < tolMm)
+                    {
+                        nextIdx = j;
+                        reverse = true;
+                        break;
+                    }
+                }
+                if (nextIdx < 0)
+                    break;
+
+                used[nextIdx] = true;
+                curX = reverse ? edges[nextIdx].Sx : edges[nextIdx].Ex;
+                curY = reverse ? edges[nextIdx].Sy : edges[nextIdx].Ey;
+                arcAreaSum += reverse ? -edges[nextIdx].ArcBulgeArea : edges[nextIdx].ArcBulgeArea;
+                vertices.Add((curX, curY));
+            }
+
+            if (!closed && double.Hypot(curX - vertices[0].X, curY - vertices[0].Y) < tolMm)
+                closed = true;
+            if (!closed)
+                continue;
+
+            double twiceChordArea = 0.0;
+            for (int i = 0; i < vertices.Count - 1; i++)
+            {
+                twiceChordArea += (vertices[i].X * vertices[i + 1].Y) - (vertices[i + 1].X * vertices[i].Y);
+            }
+            double loopArea = 0.5 * twiceChordArea + arcAreaSum;
+            if (Math.Abs(loopArea) > Math.Abs(bestSignedArea))
+                bestSignedArea = loopArea;
+        }
+
+        return bestSignedArea;
+    }
+
+    private static double ComputeArc3PtBulgeArea(double x1, double y1, double x2, double y2, double x3, double y3)
+    {
+        // Circumcenter of (x1,y1), (x2,y2), (x3,y3)
+        double d = 2.0 * (x1 * (y2 - y3) + x2 * (y3 - y1) + x3 * (y1 - y2));
+        if (Math.Abs(d) < 1e-9)
+            return 0.0;
+
+        double s1 = x1 * x1 + y1 * y1;
+        double s2 = x2 * x2 + y2 * y2;
+        double s3 = x3 * x3 + y3 * y3;
+        double cx = (s1 * (y2 - y3) + s2 * (y3 - y1) + s3 * (y1 - y2)) / d;
+        double cy = (s1 * (x3 - x2) + s2 * (x1 - x3) + s3 * (x2 - x1)) / d;
+        double r = double.Hypot(x1 - cx, y1 - cy);
+
+        double a1 = Math.Atan2(y1 - cy, x1 - cx);
+        double a2 = Math.Atan2(y2 - cy, x2 - cx);
+        double a3 = Math.Atan2(y3 - cy, x3 - cx);
+
+        static double NormPos(double a) => ((a % (2.0 * Math.PI)) + 2.0 * Math.PI) % (2.0 * Math.PI);
+        double ccw12 = NormPos(a2 - a1);
+        double ccw13 = NormPos(a3 - a1);
+
+        if (ccw12 < ccw13)
+        {
+            // Arc sweeps CCW from p1 through p2 to p3 (+bulge)
+            return 0.5 * r * r * (ccw13 - Math.Sin(ccw13));
+        }
+        else
+        {
+            // Arc sweeps CW from p1 through p2 to p3 (-bulge)
+            double cw13 = 2.0 * Math.PI - ccw13;
+            return -0.5 * r * r * (cw13 - Math.Sin(cw13));
+        }
+    }
 
     // === G2: Per-Body / Per-Feature / Per-Face Visual Style Painting ===
 

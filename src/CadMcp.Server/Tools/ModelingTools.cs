@@ -187,6 +187,7 @@ public sealed class ModelingTools(ICadBackend cad)
         [Description("Reference plane: TopXY, FrontXZ, RightYZ, Datum:<name>, or Face:<1-based-index>.")] string plane = "TopXY",
         [Description("Offset from reference plane in millimeters (default 0).")] double planeOffsetMm = 0,
         [Description("Extrusion direction: Positive, Negative, or Symmetric (default Positive).")] string direction = "Positive",
+        [Description("Profile cut/extrusion side: Auto (computes interior side from loop winding, default), Left (igLeft), or Right (igRight).")] string profileSide = "Auto",
         CancellationToken ct = default)
     {
         var segs = JsonSerializer.Deserialize<List<SketchSegment2D>>(segmentsJson, CaseInsensitiveJsonOpts)
@@ -194,7 +195,8 @@ public sealed class ModelingTools(ICadBackend cad)
         var req = new ExtrudeSketchRequest(
             segs, depthMm, isCutout,
             PlaneReference.Parse(plane), planeOffsetMm,
-            EnumParser.ParseStrict<ExtrudeDirection>(direction, nameof(direction)));
+            EnumParser.ParseStrict<ExtrudeDirection>(direction, nameof(direction)),
+            EnumParser.ParseStrict<SketchProfileSide>(profileSide, nameof(profileSide)));
         var res = await cad.ExtrudeSketchAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }

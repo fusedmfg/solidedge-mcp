@@ -41,7 +41,7 @@ public static class ModelRecipes
                 EngineeringTools.CalculateGear("ISO", 24, 2.0, 16.0, 20.0, boreDiameterMm: 16.0, includeKeyway: true);
                 await rig.Engineering.CreateGearAsync("ISO", 24, 2.0, 16.0, 20.0, boreDiameterMm: 16.0, includeKeyway: true, ct: ct);
                 await rig.Interop.GetMassPropertiesAsync(7.85, ct);
-                await rig.Interop.GetBoundingBoxAsync(ct);
+                await rig.Interop.GetBoundingBoxAsync(ct: ct);
                 await rig.Interop.ExportParasolidAsync(Path.Combine(outDir, "01_iso_spur_gear.x_t"), false, ct);
                 await rig.Session.SaveDocumentAsync(Path.Combine(outDir, "01_iso_spur_gear.par"), ct);
                 await rig.Interop.SetCameraAsync("Isometric", ct);
@@ -54,7 +54,7 @@ public static class ModelRecipes
             {
                 await rig.Session.NewPartAsync(ct: ct);
                 await rig.Engineering.CreateGearAsync("ANSI", 18, 12.0, 22.0, 20.0, helixAngleDeg: 15.0, boreDiameterMm: 10.0, ct: ct);
-                await rig.Interop.GetBoundingBoxAsync(ct);
+                await rig.Interop.GetBoundingBoxAsync(ct: ct);
                 await rig.Interop.ExportParasolidAsync(Path.Combine(outDir, "02_ansi_helical_pinion.x_t"), false, ct);
             }),
 

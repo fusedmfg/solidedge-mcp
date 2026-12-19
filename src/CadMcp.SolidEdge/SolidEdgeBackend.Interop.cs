@@ -44,9 +44,100 @@ public sealed partial class SolidEdgeBackend
         }, ct);
 
     public Task<BoundingBoxResult> GetBoundingBoxAsync(CancellationToken ct = default) =>
+        GetBoundingBoxAsync(includeHidden: false, ct);
+
+    public Task<BoundingBoxResult> GetBoundingBoxAsync(bool includeHidden, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
-            dynamic body = ReferenceResolver.GetPrimaryModel(GetActiveDoc(), requireBody: true).Body;
+            dynamic doc = GetActiveDoc();
+            int docType = Convert.ToInt32(doc.Type);
+
+            if (docType is SeConstants.IgAssemblyDocument or SeConstants.IgSyncAssemblyDocument)
+            {
+                dynamic occs = doc.Occurrences;
+                int count = (int)occs.Count;
+                double minX = double.PositiveInfinity, minY = double.PositiveInfinity, minZ = double.PositiveInfinity;
+                double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity, maxZ = double.NegativeInfinity;
+                int included = 0;
+
+                for (int i = 1; i <= count; i++)
+                {
+                    dynamic occ = occs.Item(i);
+                    bool suppressed = false;
+                    try { suppressed = (bool)occ.Suppressed; }
+                    catch (Exception ex) { _logger.LogDebug(ex, "Could not read Occurrence[{Index}].Suppressed.", i); }
+                    if (suppressed) continue;
+
+                    if (!includeHidden)
+                    {
+                        bool visible = true;
+                        try { visible = (bool)occ.Visible; }
+                        catch (Exception ex) { _logger.LogDebug(ex, "Could not read Occurrence[{Index}].Visible.", i); }
+                        if (!visible) continue;
+                    }
+
+                    double[]? occMin = new double[3];
+                    double[]? occMax = new double[3];
+                    try
+                    {
+                        object[] rangeArgs = [occMin, occMax];
+                        ComInterop.InvokeByRef((object)occ, "GetRangeBox", [0, 1], _logger, rangeArgs);
+                        occMin = rangeArgs[0] as double[];
+                        occMax = rangeArgs[1] as double[];
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogDebug(ex, "Occurrence[{Index}].GetRangeBox failed; skipping occurrence.", i);
+                        continue;
+                    }
+
+                    if (occMin is not { Length: >= 3 } || occMax is not { Length: >= 3 } ||
+                        !double.IsFinite(occMin[0]) || !double.IsFinite(occMin[1]) || !double.IsFinite(occMin[2]) ||
+                        !double.IsFinite(occMax[0]) || !double.IsFinite(occMax[1]) || !double.IsFinite(occMax[2]))
+                    {
+                        continue;
+                    }
+
+                    if (occMax[0] < occMin[0] || occMax[1] < occMin[1] || occMax[2] < occMin[2])
+                        continue;
+
+                    // Skip degenerate empty origin range boxes returned for non-geometric/empty occurrences
+                    if (occMin[0] == 0 && occMin[1] == 0 && occMin[2] == 0 &&
+                        occMax[0] == 0 && occMax[1] == 0 && occMax[2] == 0)
+                        continue;
+
+                    minX = Math.Min(minX, occMin[0]);
+                    minY = Math.Min(minY, occMin[1]);
+                    minZ = Math.Min(minZ, occMin[2]);
+                    maxX = Math.Max(maxX, occMax[0]);
+                    maxY = Math.Max(maxY, occMax[1]);
+                    maxZ = Math.Max(maxZ, occMax[2]);
+                    included++;
+                }
+
+                if (included == 0 || !double.IsFinite(minX) || !double.IsFinite(maxX))
+                    throw new InvalidOperationException(includeHidden
+                        ? "Assembly contains no occurrences with computable geometry."
+                        : "Assembly contains no visible occurrences with computable geometry.");
+
+                var asmMin = new Point3D(
+                    Math.Round(SeConstants.MToMm(minX), 4),
+                    Math.Round(SeConstants.MToMm(minY), 4),
+                    Math.Round(SeConstants.MToMm(minZ), 4));
+                var asmMax = new Point3D(
+                    Math.Round(SeConstants.MToMm(maxX), 4),
+                    Math.Round(SeConstants.MToMm(maxY), 4),
+                    Math.Round(SeConstants.MToMm(maxZ), 4));
+
+                return new BoundingBoxResult(
+                    MinMm: asmMin,
+                    MaxMm: asmMax,
+                    SizeXMm: Math.Round(asmMax.X - asmMin.X, 4),
+                    SizeYMm: Math.Round(asmMax.Y - asmMin.Y, 4),
+                    SizeZMm: Math.Round(asmMax.Z - asmMin.Z, 4));
+            }
+
+            dynamic body = ReferenceResolver.GetPrimaryModel(doc, requireBody: true).Body;
             Array minPt = Array.CreateInstance(typeof(double), 3);
             Array maxPt = Array.CreateInstance(typeof(double), 3);
             body.GetExactRange(ref minPt, ref maxPt);
@@ -202,7 +293,7 @@ public sealed partial class SolidEdgeBackend
         {
             if (string.IsNullOrWhiteSpace(outputPath))
                 throw new ArgumentException("Output path cannot be empty.", nameof(outputPath));
-            string ext = format switch
+            string seExt = format switch
             {
                 CadExportFormat.ParasolidText => ".x_t",
                 CadExportFormat.ParasolidBinary => ".x_b",
@@ -219,13 +310,48 @@ public sealed partial class SolidEdgeBackend
             dynamic doc = GetActiveDoc();
 
             string full = Path.GetFullPath(outputPath);
-            if (!full.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
-                full = Path.ChangeExtension(full, ext);
+            bool preserveAliasExt =
+                (format == CadExportFormat.Step && full.EndsWith(".step", StringComparison.OrdinalIgnoreCase)) ||
+                (format == CadExportFormat.Iges && full.EndsWith(".iges", StringComparison.OrdinalIgnoreCase));
 
-            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-            doc.SaveAs(full);
+            if (!preserveAliasExt && !full.EndsWith(seExt, StringComparison.OrdinalIgnoreCase))
+                full = Path.ChangeExtension(full, seExt);
 
-            long bytes = ReferenceResolver.EnsureNonEmptyFile(full, $"Export({format})");
+            string dir = Path.GetDirectoryName(full)!;
+            Directory.CreateDirectory(dir);
+
+            long bytes;
+            if (preserveAliasExt)
+            {
+                string tempSePath = Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(full)}._se_export_{Guid.NewGuid():N}{seExt}");
+                try
+                {
+                    doc.SaveAs(tempSePath);
+                    ReferenceResolver.EnsureNonEmptyFile(tempSePath, $"Export({format})");
+                    File.Move(tempSePath, full, overwrite: true);
+                    bytes = ReferenceResolver.EnsureNonEmptyFile(full, $"Export({format})");
+                }
+                finally
+                {
+                    if (File.Exists(tempSePath))
+                    {
+                        try { File.Delete(tempSePath); }
+                        catch (Exception ex) { _logger.LogDebug(ex, "Best-effort cleanup of temp export '{Path}' failed.", tempSePath); }
+                    }
+                    string tempLogPath = Path.ChangeExtension(tempSePath, ".log");
+                    if (File.Exists(tempLogPath))
+                    {
+                        try { File.Delete(tempLogPath); }
+                        catch (Exception ex) { _logger.LogDebug(ex, "Best-effort cleanup of temp translator log '{Path}' failed.", tempLogPath); }
+                    }
+                }
+            }
+            else
+            {
+                doc.SaveAs(full);
+                bytes = ReferenceResolver.EnsureNonEmptyFile(full, $"Export({format})");
+            }
+
             string notes = format is CadExportFormat.ParasolidText or CadExportFormat.ParasolidBinary
                 ? "Native Parasolid transmit file — lossless B-rep interchange for any Parasolid-based CAD system."
                 : $"Exported {format} file from Solid Edge.";

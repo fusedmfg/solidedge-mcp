@@ -1,0 +1,413 @@
+using System.Text.Json;
+using CadMcp.Core.Models;
+using CadMcp.Server.Tools;
+using CadMcp.SolidEdge;
+using Xunit;
+
+namespace CadMcp.Tests;
+
+[Collection("SolidEdgeLive")]
+public sealed class IssueFixesTests
+{
+    // === Headless Unit Tests (#35, #37, #38) ===
+
+    [Fact]
+    public async Task InteropTools_GetBoundingBox_RoutesIncludeHiddenFlag()
+    {
+        var mock = new CadMcp.Tests.ModelLibrary.RecordingCadBackend();
+        await mock.CreateNewAssemblyAsync();
+        var tools = new InteropTools(mock);
+
+        string defaultJson = await tools.GetBoundingBoxAsync();
+        Assert.Contains("\"SizeXMm\": 50", defaultJson);
+        Assert.Contains("GetBoundingBox()", mock.CallLog);
+
+        string hiddenJson = await tools.GetBoundingBoxAsync(includeHidden: true);
+        Assert.Contains("\"SizeXMm\": 50", hiddenJson);
+        Assert.Contains("GetBoundingBox(includeHidden=true)", mock.CallLog);
+    }
+
+    [Fact]
+    public async Task ModelingTools_ExtrudeSketch_ValidatesProfileSideEnum()
+    {
+        var mock = new CadMcp.Tests.ModelLibrary.RecordingCadBackend();
+        await mock.CreateNewPartAsync();
+        var tools = new ModelingTools(mock);
+        string triJson = """
+            [
+              {"Kind":"Line","X1":0,"Y1":0,"X2":20,"Y2":0},
+              {"Kind":"Line","X1":20,"Y1":0,"X2":0,"Y2":15},
+              {"Kind":"Line","X1":0,"Y1":15,"X2":0,"Y2":0}
+            ]
+            """;
+
+        string autoRes = await tools.ExtrudeSketchAsync(triJson, 10.0, isCutout: true, plane: "RightYZ", profileSide: "Auto");
+        Assert.Contains("\"Success\": true", autoRes, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("ExtrudeSketch(3segs,cut=True,side=Auto)", mock.CallLog);
+
+        string rightRes = await tools.ExtrudeSketchAsync(triJson, 10.0, isCutout: true, plane: "RightYZ", profileSide: "Right");
+        Assert.Contains("\"Success\": true", rightRes, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("ExtrudeSketch(3segs,cut=True,side=Right)", mock.CallLog);
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            tools.ExtrudeSketchAsync(triJson, 10.0, isCutout: true, plane: "RightYZ", profileSide: "Sideways"));
+    }
+
+    [Fact]
+    public void ExtrudeSketch_ComputeClosedLoopSignedArea_HandlesCurvedArcsAndNestedLoops()
+    {
+        // 2-segment CCW D-shape: vertical chord (0,10)->(0,-10) + CCW semicircle centered at (0,0) from (0,-10) to (0,10)
+        // Expected area = +0.5 * pi * 10^2 = +157.08
+        IReadOnlyList<SketchSegment2D> ccwD =
+        [
+            new("Line", 0, 10, 0, -10),
+            new("ArcCenter", 0, 0, 0, -10, 0, 10),
+        ];
+        double ccwDArea = SolidEdgeBackend.ComputeClosedLoopSignedArea(ccwD);
+        Assert.InRange(ccwDArea, 156.5, 157.6);
+        Assert.Equal(SeConstants.IgLeft, SolidEdgeBackend.ResolveSketchProfileSide(ccwD, isCutout: true, SketchProfileSide.Auto));
+
+        // 2-segment CW D-shape: chord (0,-10)->(0,10) + Arc3Pt sweeping CW from (0,10) via (10,0) to (0,-10)
+        // Expected area = -157.08
+        IReadOnlyList<SketchSegment2D> cwD =
+        [
+            new("Line", 0, -10, 0, 10),
+            new("Arc3Pt", 0, 10, 10, 0, 0, -10),
+        ];
+        double cwDArea = SolidEdgeBackend.ComputeClosedLoopSignedArea(cwD);
+        Assert.InRange(cwDArea, -157.6, -156.5);
+        Assert.Equal(SeConstants.IgRight, SolidEdgeBackend.ResolveSketchProfileSide(cwD, isCutout: true, SketchProfileSide.Auto));
+
+        // Multi-loop nested sketch: small CCW inner square (area +100) + large CW outer square (area -1600)
+        // Must pick the largest-|area| outer loop (-1600 => IgRight)
+        IReadOnlyList<SketchSegment2D> nested =
+        [
+            // Inner CCW 10x10 square
+            new("Line", 0, 0, 10, 0), new("Line", 10, 0, 10, 10), new("Line", 10, 10, 0, 10), new("Line", 0, 10, 0, 0),
+            // Outer CW 40x40 square
+            new("Line", -20, -20, -20, 20), new("Line", -20, 20, 20, 20), new("Line", 20, 20, 20, -20), new("Line", 20, -20, -20, -20),
+        ];
+        Assert.InRange(SolidEdgeBackend.ComputeClosedLoopSignedArea(nested), -1601, -1599);
+        Assert.Equal(SeConstants.IgRight, SolidEdgeBackend.ResolveSketchProfileSide(nested, isCutout: true, SketchProfileSide.Auto));
+    }
+
+    [Fact]
+    public void ExtrudeSketch_ResolveSketchProfileSide_HandlesCcwAndCwLoopsDeterministically()
+    {
+        // CCW triangle: (0,0) -> (30,0) -> (0,20) -> (0,0), signed area = +300
+        IReadOnlyList<SketchSegment2D> ccwTri =
+        [
+            new("Line", 0, 0, 30, 0),
+            new("Line", 30, 0, 0, 20),
+            new("Line", 0, 20, 0, 0),
+        ];
+        // CW triangle: (0,0) -> (0,20) -> (30,0) -> (0,0), signed area = -300
+        IReadOnlyList<SketchSegment2D> cwTri =
+        [
+            new("Line", 0, 0, 0, 20),
+            new("Line", 0, 20, 30, 0),
+            new("Line", 30, 0, 0, 0),
+        ];
+
+        Assert.InRange(SolidEdgeBackend.ComputeClosedLoopSignedArea(ccwTri), 299.9, 300.1);
+        Assert.InRange(SolidEdgeBackend.ComputeClosedLoopSignedArea(cwTri), -300.1, -299.9);
+
+        Assert.Equal(SeConstants.IgLeft, SolidEdgeBackend.ResolveSketchProfileSide(ccwTri, isCutout: true, SketchProfileSide.Auto));
+        Assert.Equal(SeConstants.IgRight, SolidEdgeBackend.ResolveSketchProfileSide(cwTri, isCutout: true, SketchProfileSide.Auto));
+        Assert.Equal(SeConstants.IgRight, SolidEdgeBackend.ResolveSketchProfileSide(ccwTri, isCutout: true, SketchProfileSide.Right));
+        Assert.Equal(SeConstants.IgLeft, SolidEdgeBackend.ResolveSketchProfileSide(cwTri, isCutout: true, SketchProfileSide.Left));
+    }
+
+    [Fact]
+    public async Task SolidEdgeSession_ParallelRunOnStaAsync_SerializesStrictlyWithoutOverlap()
+    {
+        await using var session = new SolidEdgeSession();
+        int active = 0;
+        int maxConcurrent = 0;
+        var threadIds = new System.Collections.Concurrent.ConcurrentBag<int>();
+
+        var tasks = Enumerable.Range(0, 24).Select(i =>
+            session.RunOnStaAsync(() =>
+            {
+                int now = Interlocked.Increment(ref active);
+                int prevMax;
+                do { prevMax = maxConcurrent; } while (now > prevMax && Interlocked.CompareExchange(ref maxConcurrent, now, prevMax) != prevMax);
+                threadIds.Add(Environment.CurrentManagedThreadId);
+                Thread.Sleep(5);
+                Interlocked.Decrement(ref active);
+                return i * 2;
+            })).ToArray();
+
+        int[] results = await Task.WhenAll(tasks);
+
+        Assert.Equal(24, results.Length);
+        Assert.Equal(Enumerable.Range(0, 24).Select(i => i * 2).ToArray(), results);
+        Assert.Equal(1, maxConcurrent);
+        Assert.Single(threadIds.Distinct());
+        Assert.Equal(24, session.SerializedCallCount);
+        Assert.True(session.ContendedWaitCount > 0, "Expected parallel tasks to contend on single-flight gate.");
+    }
+
+    [Fact]
+    public async Task SolidEdgeSession_ReleasesGateOnExceptionAndUnblocksWaitersOnDispose()
+    {
+        // 1. Gate must release cleanly after an STA exception so subsequent calls succeed
+        await using (var session = new SolidEdgeSession())
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                session.RunOnStaAsync<int>(() => throw new InvalidOperationException("boom")));
+            int ok = await session.RunOnStaAsync(() => 42);
+            Assert.Equal(42, ok);
+        }
+
+        // 2. Disposing while a waiter is blocked on _callGate must throw ObjectDisposedException (never deadlock)
+        var s2 = new SolidEdgeSession();
+        using var entered = new ManualResetEventSlim(false);
+        using var release = new ManualResetEventSlim(false);
+
+        var holder = s2.RunOnStaAsync(() =>
+        {
+            entered.Set();
+            release.Wait(TimeSpan.FromSeconds(5));
+            return 1;
+        });
+        Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
+
+        var waiter = s2.RunOnStaAsync(() => 2);
+        await Task.Delay(30); // let waiter enter _callGate.WaitAsync
+        release.Set();
+        await s2.DisposeAsync();
+        await holder;
+
+        await Assert.ThrowsAnyAsync<ObjectDisposedException>(() => waiter.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    // === Live Solid Edge 2026 Verification Tests (#34-#38) ===
+
+    [Fact]
+    [Trait("Category", "Live")]
+    public async Task Live_Issue34_SetOccurrenceGrounded_IsIdempotentOnAlreadyGroundedOccurrence()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("SOLIDEDGE_LIVE_TESTS"), "1", StringComparison.Ordinal))
+            return;
+
+        string tmpDir = Path.Combine(Path.GetTempPath(), $"se_i34_{Guid.NewGuid():N}");
+        await using var backend = LiveTestBackendFactory.Create();
+
+        try
+        {
+            Directory.CreateDirectory(tmpDir);
+            await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
+
+            string partPath = Path.Combine(tmpDir, "Block.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(20, 20, 20))).Success);
+            Assert.True((await backend.SaveDocumentAsync(partPath)).Success);
+            await backend.CloseDocumentAsync(false);
+
+            await backend.CreateNewAssemblyAsync();
+            var occ = await backend.AddAssemblyOccurrenceAsync(partPath, 0, 0, 0);
+
+            // Newly added occurrence is auto-grounded: grounding again must succeed idempotently!
+            var g1 = await backend.SetOccurrenceGroundedAsync(occ.Name, grounded: true);
+            Assert.True(g1.Success, g1.Message);
+            Assert.Contains("already grounded", g1.Message, StringComparison.OrdinalIgnoreCase);
+
+            // Unground -> Changed = true; unground again -> Changed = false
+            var u1 = await backend.SetOccurrenceGroundedAsync(occ.Name, grounded: false);
+            Assert.True(u1.Success, u1.Message);
+            var u2 = await backend.SetOccurrenceGroundedAsync(occ.Name, grounded: false);
+            Assert.True(u2.Success, u2.Message);
+            Assert.Contains("already ungrounded", u2.Message, StringComparison.OrdinalIgnoreCase);
+
+            // Re-ground -> succeeds; re-ground again -> idempotent
+            var g2 = await backend.SetOccurrenceGroundedAsync(occ.Name, grounded: true);
+            Assert.True(g2.Success, g2.Message);
+            var g3 = await backend.SetOccurrenceGroundedAsync(occ.Name, grounded: true);
+            Assert.True(g3.Success, g3.Message);
+            Assert.Contains("already grounded", g3.Message, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
+            LiveTestCleanup.DeleteDirectoryBestEffort(tmpDir);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Live")]
+    public async Task Live_Issue35_GetBoundingBox_SupportsAssemblyDocuments()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("SOLIDEDGE_LIVE_TESTS"), "1", StringComparison.Ordinal))
+            return;
+
+        string tmpDir = Path.Combine(Path.GetTempPath(), $"se_i35_{Guid.NewGuid():N}");
+        await using var backend = LiveTestBackendFactory.Create();
+
+        try
+        {
+            Directory.CreateDirectory(tmpDir);
+            await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
+
+            // 40 x 20 x 10 mm box centered in XY (X=-20..20, Y=-10..10, Z=0..10)
+            string partPath = Path.Combine(tmpDir, "Box40x20x10.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(40, 20, 10, Direction: ExtrudeDirection.Positive))).Success);
+            Assert.True((await backend.SaveDocumentAsync(partPath)).Success);
+            await backend.CloseDocumentAsync(false);
+
+            await backend.CreateNewAssemblyAsync();
+            await backend.AddAssemblyOccurrenceAsync(partPath, 0, 0, 0);
+            await backend.AddAssemblyOccurrenceAsync(partPath, 100, 50, 30);
+
+            // Aggregate world-space box: X=-20..120 (140), Y=-10..60 (70), Z=0..40 (40)
+            var bbox = await backend.GetBoundingBoxAsync();
+            Assert.InRange(bbox.SizeXMm, 139.0, 141.0);
+            Assert.InRange(bbox.SizeYMm, 69.0, 71.0);
+            Assert.InRange(bbox.SizeZMm, 39.0, 41.0);
+        }
+        finally
+        {
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
+            LiveTestCleanup.DeleteDirectoryBestEffort(tmpDir);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Live")]
+    public async Task Live_Issue36_ExportModel_PreservesStepAndIgesExtensions()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("SOLIDEDGE_LIVE_TESTS"), "1", StringComparison.Ordinal))
+            return;
+
+        string tmpDir = Path.Combine(Path.GetTempPath(), $"se_i36_{Guid.NewGuid():N}");
+        await using var backend = LiveTestBackendFactory.Create();
+
+        try
+        {
+            Directory.CreateDirectory(tmpDir);
+            await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
+
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(30, 20, 10))).Success);
+
+            string stepPath = Path.Combine(tmpDir, "ARA320514.step");
+            var stepRes = await backend.ExportAsync(stepPath, CadExportFormat.Step);
+            Assert.Equal(Path.GetFullPath(stepPath), stepRes.OutputPath, ignoreCase: true);
+            Assert.True(File.Exists(stepPath), $"Expected exact .step file at {stepPath}");
+            Assert.True(stepRes.FileSizeBytes > 500);
+            Assert.False(File.Exists(Path.ChangeExtension(stepPath, ".stp")), "Should not leave behind a renamed .stp file.");
+
+            string igesPath = Path.Combine(tmpDir, "ARA320514.iges");
+            var igesRes = await backend.ExportAsync(igesPath, CadExportFormat.Iges);
+            Assert.Equal(Path.GetFullPath(igesPath), igesRes.OutputPath, ignoreCase: true);
+            Assert.True(File.Exists(igesPath), $"Expected exact .iges file at {igesPath}");
+            Assert.True(igesRes.FileSizeBytes > 500);
+            Assert.Empty(Directory.GetFiles(tmpDir, "*._se_export_*"));
+        }
+        finally
+        {
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
+            LiveTestCleanup.DeleteDirectoryBestEffort(tmpDir);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Live")]
+    public async Task Live_Issue37_ExtrudeSketch_RightYZ_ExteriorTriangleCutout_CutsInteriorNotBulk()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("SOLIDEDGE_LIVE_TESTS"), "1", StringComparison.Ordinal))
+            return;
+
+        await using var backend = LiveTestBackendFactory.Create();
+
+        try
+        {
+            await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
+            await backend.CreateNewPartAsync();
+            // 100 (X) x 60 (Y) x 40 (Z) block centered in XY => X=-50..50, Y=-30..30, Z=0..40, Volume = 240,000 mm^3
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(100, 60, 40, Direction: ExtrudeDirection.Positive))).Success);
+            var massBefore = await backend.GetMassPropertiesAsync();
+            Assert.InRange(massBefore.VolumeCubicMm, 239_000, 241_000);
+
+            // CW exterior shoulder triangle on RightYZ (plane coords: u=Y, v=Z) removing front-top corner (Y=0..30, Z=20..40)
+            // Area = 0.5 * 30 * 20 = 300 mm^2 * 100 mm = 30,000 mm^3 removed => remaining = 210,000 mm^3
+            IReadOnlyList<SketchSegment2D> cwShoulderTri =
+            [
+                new("Line", 0, 40, 30, 40),
+                new("Line", 30, 40, 30, 20),
+                new("Line", 30, 20, 0, 40),
+            ];
+            var cut1 = await backend.ExtrudeSketchAsync(new ExtrudeSketchRequest(
+                cwShoulderTri, DepthMm: 120.0, IsCutout: true,
+                Plane: PlaneReference.RightYZ, Direction: ExtrudeDirection.Symmetric));
+            Assert.True(cut1.Success, cut1.Message);
+
+            var massAfterCw = await backend.GetMassPropertiesAsync();
+            Assert.InRange(massAfterCw.VolumeCubicMm, 205_000, 215_000);
+
+            // CCW exterior shoulder triangle on opposite rear-top corner (Y=-30..0, Z=20..40)
+            // (-30,20) -> (0,40) -> (-30,40) -> (-30,20): signed area = +300 (true CCW)
+            // Removes another 30,000 mm^3 => remaining = 180,000 mm^3
+            IReadOnlyList<SketchSegment2D> ccwShoulderTri =
+            [
+                new("Line", -30, 20, 0, 40),
+                new("Line", 0, 40, -30, 40),
+                new("Line", -30, 40, -30, 20),
+            ];
+            var cut2 = await backend.ExtrudeSketchAsync(new ExtrudeSketchRequest(
+                ccwShoulderTri, DepthMm: 120.0, IsCutout: true,
+                Plane: PlaneReference.RightYZ, Direction: ExtrudeDirection.Symmetric));
+            Assert.True(cut2.Success, cut2.Message);
+
+            var massAfterCcw = await backend.GetMassPropertiesAsync();
+            Assert.InRange(massAfterCcw.VolumeCubicMm, 175_000, 185_000);
+        }
+        finally
+        {
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Live")]
+    public async Task Live_Issue38_ParallelMcpRequests_SerializeCleanlyAgainstSolidEdge()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("SOLIDEDGE_LIVE_TESTS"), "1", StringComparison.Ordinal))
+            return;
+
+        await using var backend = LiveTestBackendFactory.Create();
+
+        try
+        {
+            await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(50, 30, 20))).Success);
+
+            // Fire 8 concurrent inspection requests in parallel against the single STA Solid Edge COM session
+            var t1 = backend.GetBoundingBoxAsync();
+            var t2 = backend.GetMassPropertiesAsync();
+            var t3 = backend.ListFeaturesAsync();
+            var t4 = backend.QueryFacesAsync();
+            var t5 = backend.GetBoundingBoxAsync();
+            var t6 = backend.GetMassPropertiesAsync();
+            var t7 = backend.ListFeaturesAsync();
+            var t8 = backend.QueryFacesAsync();
+
+            await Task.WhenAll(t1, t2, t3, t4, t5, t6, t7, t8);
+
+            Assert.InRange((await t1).SizeXMm, 49.5, 50.5);
+            Assert.InRange((await t2).VolumeCubicMm, 29_500, 30_500);
+            Assert.NotEmpty(await t3);
+            Assert.Equal(6, (await t4).Count);
+            Assert.InRange((await t5).SizeXMm, 49.5, 50.5);
+            Assert.InRange((await t6).VolumeCubicMm, 29_500, 30_500);
+            Assert.NotEmpty(await t7);
+            Assert.Equal(6, (await t8).Count);
+        }
+        finally
+        {
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
+        }
+    }
+}

@@ -188,10 +188,13 @@ public sealed class RecordingCadBackend : ICadBackend
         return Task.FromResult(new MassPropertiesResult(10000.0, 3500.0, 10.0 * densityGramsPerCm3, densityGramsPerCm3, new Point3D(0, 0, 5)));
     }
 
-    public Task<BoundingBoxResult> GetBoundingBoxAsync(CancellationToken ct = default)
+    public Task<BoundingBoxResult> GetBoundingBoxAsync(CancellationToken ct = default) =>
+        GetBoundingBoxAsync(includeHidden: false, ct);
+
+    public Task<BoundingBoxResult> GetBoundingBoxAsync(bool includeHidden, CancellationToken ct = default)
     {
         EnsureActiveDoc();
-        _callLog.Add("GetBoundingBox()");
+        _callLog.Add(includeHidden ? "GetBoundingBox(includeHidden=true)" : "GetBoundingBox()");
         return Task.FromResult(new BoundingBoxResult(new Point3D(-25, -25, 0), new Point3D(25, 25, 20), 50, 50, 20));
     }
 
@@ -1149,7 +1152,8 @@ public sealed class RecordingCadBackend : ICadBackend
     {
         EnsureActiveDoc();
         var f = AddFeature(request.IsCutout ? "SketchCutout" : "SketchProtrusion");
-        return Task.FromResult(new OperationResult(true, $"Extruded {request.Segments.Count}-segment sketch.", f.Name));
+        _callLog.Add($"ExtrudeSketch({request.Segments.Count}segs,cut={request.IsCutout},side={request.ProfileSide})");
+        return Task.FromResult(new OperationResult(true, $"Extruded {request.Segments.Count}-segment sketch ({request.ProfileSide}).", f.Name));
     }
 
     public Task<IReadOnlyList<FaceStyleInfo>> ListFaceStylesAsync(CancellationToken ct = default) =>

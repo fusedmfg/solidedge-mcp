@@ -1323,13 +1323,21 @@ public sealed record SketchSegment2D(
     double Y3 = 0.0,
     double RadiusMm = 0.0);
 
+public enum SketchProfileSide
+{
+    Auto = 0,
+    Left = 1,
+    Right = 2
+}
+
 public sealed record ExtrudeSketchRequest(
     IReadOnlyList<SketchSegment2D> Segments,
     double DepthMm,
     bool IsCutout = false,
     PlaneReference Plane = default,
     double PlaneOffsetMm = 0.0,
-    ExtrudeDirection Direction = ExtrudeDirection.Positive);
+    ExtrudeDirection Direction = ExtrudeDirection.Positive,
+    SketchProfileSide ProfileSide = SketchProfileSide.Auto);
 
 public enum FaceStyleTarget
 {

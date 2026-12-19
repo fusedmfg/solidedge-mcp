@@ -16,14 +16,21 @@ namespace CadMcp.SolidEdge;
 public sealed class SolidEdgeSession : IAsyncDisposable
 {
     private readonly BlockingCollection<Action> _queue = new();
+    private readonly SemaphoreSlim _callGate = new(1, 1);
+    private readonly CancellationTokenSource _disposeCts = new();
     private readonly Thread _staThread;
     private readonly ILogger<SolidEdgeSession> _logger;
     private dynamic? _application;
     private bool _launchedBySession;
-    private bool _disposed;
+    private int _disposed;
+    private long _serializedCallCount;
+    private long _contendedWaitCount;
 
     public DiagnosticRingBuffer Diagnostics { get; }
     public bool LaunchedBySession => _launchedBySession;
+    public long SerializedCallCount => Interlocked.Read(ref _serializedCallCount);
+    public long ContendedWaitCount => Interlocked.Read(ref _contendedWaitCount);
+    private bool IsDisposed => Volatile.Read(ref _disposed) != 0;
 
     public SolidEdgeSession(ILogger<SolidEdgeSession>? logger = null, DiagnosticRingBuffer? diagnostics = null)
     {
@@ -43,55 +50,106 @@ public sealed class SolidEdgeSession : IAsyncDisposable
 
     private void StaLoop()
     {
-        foreach (var work in _queue.GetConsumingEnumerable())
+        bool filterRegistered = false;
+        IOleMessageFilter? priorFilter = null;
+        if (OperatingSystem.IsWindows())
         {
-            work();
+            try
+            {
+                int hr = CoRegisterMessageFilter(new ComMessageFilter(), out priorFilter);
+                filterRegistered = hr == 0;
+                if (hr != 0)
+                    _logger.LogDebug("CoRegisterMessageFilter returned HRESULT 0x{Hr:X8} on STA thread.", hr);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Could not register COM IOleMessageFilter on STA thread.");
+            }
         }
-    }
-
-    public Task<T> RunOnStaAsync<T>(Func<T> func, CancellationToken ct = default, [CallerMemberName] string operation = "")
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         try
         {
-            _queue.Add(() =>
+            foreach (var work in _queue.GetConsumingEnumerable())
             {
-                if (ct.IsCancellationRequested)
-                {
-                    tcs.TrySetCanceled(ct);
-                    return;
-                }
-
-                long startTs = Stopwatch.GetTimestamp();
-                try
-                {
-                    T result = func();
-                    double elapsedMs = Stopwatch.GetElapsedTime(startTs).TotalMilliseconds;
-                    Diagnostics.Record(operation, elapsedMs, success: true);
-                    SolidEdgeLog.StaOperationCompleted(_logger, operation, elapsedMs);
-                    tcs.TrySetResult(result);
-                }
-                catch (Exception ex)
-                {
-                    double elapsedMs = Stopwatch.GetElapsedTime(startTs).TotalMilliseconds;
-                    Diagnostics.Record(operation, elapsedMs, success: false, $"{ex.GetType().Name}: {ex.Message}");
-                    SolidEdgeLog.StaOperationFailed(_logger, operation, elapsedMs, ex.Message, ex);
-                    tcs.TrySetException(ex);
-                }
-            }, ct);
+                work();
+            }
         }
-        catch (OperationCanceledException)
+        finally
         {
-            return Task.FromCanceled<T>(ct);
+            if (filterRegistered && OperatingSystem.IsWindows())
+            {
+                try { CoRegisterMessageFilter(priorFilter, out _); }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not restore prior COM IOleMessageFilter on STA thread."); }
+            }
         }
-        catch (InvalidOperationException)
+    }
+
+    public async Task<T> RunOnStaAsync<T>(Func<T> func, CancellationToken ct = default, [CallerMemberName] string operation = "")
+    {
+        ObjectDisposedException.ThrowIf(IsDisposed, this);
+
+        // Single-flight serialization gate (#38): guarantees concurrent parallel MCP tool calls
+        // wait in strict FIFO order and never race on Solid Edge STA dispatch or ActiveDocument state.
+        bool acquiredImmediately = _callGate.Wait(0);
+        if (!acquiredImmediately)
         {
-            return Task.FromException<T>(new ObjectDisposedException(nameof(SolidEdgeSession)));
+            Interlocked.Increment(ref _contendedWaitCount);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _disposeCts.Token);
+            try
+            {
+                await _callGate.WaitAsync(linked.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested && !ct.IsCancellationRequested)
+            {
+                throw new ObjectDisposedException(nameof(SolidEdgeSession));
+            }
         }
 
-        return tcs.Task;
+        Interlocked.Increment(ref _serializedCallCount);
+        try
+        {
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+            var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            try
+            {
+                _queue.Add(() =>
+                {
+                    if (ct.IsCancellationRequested)
+                    {
+                        tcs.TrySetCanceled(ct);
+                        return;
+                    }
+
+                    long startTs = Stopwatch.GetTimestamp();
+                    try
+                    {
+                        T result = func();
+                        double elapsedMs = Stopwatch.GetElapsedTime(startTs).TotalMilliseconds;
+                        Diagnostics.Record(operation, elapsedMs, success: true);
+                        SolidEdgeLog.StaOperationCompleted(_logger, operation, elapsedMs);
+                        tcs.TrySetResult(result);
+                    }
+                    catch (Exception ex)
+                    {
+                        double elapsedMs = Stopwatch.GetElapsedTime(startTs).TotalMilliseconds;
+                        Diagnostics.Record(operation, elapsedMs, success: false, $"{ex.GetType().Name}: {ex.Message}");
+                        SolidEdgeLog.StaOperationFailed(_logger, operation, elapsedMs, ex.Message, ex);
+                        tcs.TrySetException(ex);
+                    }
+                }, ct);
+            }
+            catch (InvalidOperationException)
+            {
+                throw new ObjectDisposedException(nameof(SolidEdgeSession));
+            }
+
+            return await tcs.Task.ConfigureAwait(false);
+        }
+        finally
+        {
+            _callGate.Release();
+        }
     }
 
     public Task RunOnStaAsync(Action action, CancellationToken ct = default, [CallerMemberName] string operation = "") =>
@@ -223,16 +281,52 @@ public sealed class SolidEdgeSession : IAsyncDisposable
     [DllImport("oleaut32.dll")]
     private static extern int GetActiveObject(ref Guid rclsid, IntPtr pvReserved, [MarshalAs(UnmanagedType.IUnknown)] out object ppunk);
 
+    [DllImport("ole32.dll")]
+    private static extern int CoRegisterMessageFilter(IOleMessageFilter? newFilter, out IOleMessageFilter? oldFilter);
+
+    [ComImport, Guid("00000016-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IOleMessageFilter
+    {
+        [PreserveSig]
+        int HandleInComingCall(int dwCallType, IntPtr hTaskCaller, int dwTickCount, IntPtr lpInterfaceInfo);
+
+        [PreserveSig]
+        int RetryRejectedCall(IntPtr hTaskCallee, int dwTickCount, int dwRejectType);
+
+        [PreserveSig]
+        int MessagePending(IntPtr hTaskCallee, int dwTickCount, int dwPendingType);
+    }
+
+    private sealed class ComMessageFilter : IOleMessageFilter
+    {
+        private const int ServerCallIsHandled = 0;
+        private const int ServerCallRetryLater = 2;
+        private const int PendingMsgWaitDefProcess = 2;
+        private const int MaxRetryDurationMs = 30_000;
+
+        public int HandleInComingCall(int dwCallType, IntPtr hTaskCaller, int dwTickCount, IntPtr lpInterfaceInfo) =>
+            ServerCallIsHandled;
+
+        public int RetryRejectedCall(IntPtr hTaskCallee, int dwTickCount, int dwRejectType) =>
+            dwRejectType == ServerCallRetryLater && dwTickCount >= 0 && dwTickCount < MaxRetryDurationMs ? 100 : -1;
+
+        public int MessagePending(IntPtr hTaskCallee, int dwTickCount, int dwPendingType) =>
+            PendingMsgWaitDefProcess;
+    }
+
     public ValueTask DisposeAsync()
     {
-        if (_disposed) return ValueTask.CompletedTask;
-        _disposed = true;
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return ValueTask.CompletedTask;
+        try { _disposeCts.Cancel(); } catch (ObjectDisposedException) { }
         _queue.CompleteAdding();
         bool exited = !_staThread.IsAlive || _staThread.Join(TimeSpan.FromSeconds(2));
         if (exited)
         {
             _queue.Dispose();
         }
+        // Intentionally do not dispose _callGate (no unmanaged handle unless AvailableWaitHandle is touched)
+        // so in-flight STA continuations can cleanly release without racing against disposal.
         return ValueTask.CompletedTask;
     }
 }
