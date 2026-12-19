@@ -15,6 +15,9 @@ public sealed partial class SolidEdgeBackend
         CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
+            if (string.IsNullOrWhiteSpace(featureName) && !extendSelection)
+                throw new ArgumentException("When featureName is omitted to move the full ordered history, extendSelection must be true.", nameof(extendSelection));
+
             dynamic doc = GetActiveDoc();
             ReferenceResolver.RequireDocumentType(doc, "MoveToSynchronous",
                 SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument,
@@ -22,17 +25,9 @@ public sealed partial class SolidEdgeBackend
 
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: false);
             int mode = Convert.ToInt32(doc.ModelingMode);
-            if (mode == SeConstants.SeModelingModeSynchronous && string.IsNullOrWhiteSpace(featureName))
-            {
-                return new OperationResult(
-                    true,
-                    "Document is already in Synchronous modeling mode.",
-                    null,
-                    new { ModelingMode = "Synchronous", NumberOfErrors = 0, NumberOfWarnings = 0, VolumeDifference = 0.0, Warnings = Array.Empty<string>() });
-            }
 
-            dynamic targetFeature;
-            string resolvedFeatureName;
+            dynamic? targetFeature = null;
+            string resolvedFeatureName = "";
             if (!string.IsNullOrWhiteSpace(featureName))
             {
                 targetFeature = FindModelFeatureByName(model, featureName);
@@ -40,10 +35,36 @@ public sealed partial class SolidEdgeBackend
             }
             else
             {
-                if ((int)model.Features.Count == 0)
-                    throw new InvalidOperationException("Model contains no ordered features to move to Synchronous.");
-                targetFeature = model.Features.Item(1);
-                resolvedFeatureName = ComInterop.TryGetName(targetFeature, "Feature_1");
+                int featCount = (int)model.Features.Count;
+                for (int i = featCount; i >= 1; i--)
+                {
+                    dynamic f = model.Features.Item(i);
+                    bool isSync = false;
+                    try { isSync = Convert.ToInt32(f.ModelingMode) == SeConstants.SeModelingModeSynchronous; }
+                    catch (Exception ex) { _logger.LogDebug(ex, "Could not read ModelingMode on feature #{Index}.", i); }
+                    bool isSuppressed = false;
+                    try { isSuppressed = Convert.ToBoolean(f.Suppress); }
+                    catch (Exception ex) { _logger.LogDebug(ex, "Could not read Suppress on feature #{Index}.", i); }
+                    if (!isSync && !isSuppressed)
+                    {
+                        targetFeature = f;
+                        resolvedFeatureName = ComInterop.TryGetName(f, $"Feature_{i}");
+                        break;
+                    }
+                }
+
+                if (targetFeature is null)
+                {
+                    if (mode == SeConstants.SeModelingModeSynchronous)
+                    {
+                        return new OperationResult(
+                            true,
+                            "Document is already in Synchronous modeling mode with no remaining ordered features.",
+                            null,
+                            new { ModelingMode = "Synchronous", NumberOfErrors = 0, NumberOfWarnings = 0, VolumeDifference = 0.0, Warnings = Array.Empty<string>() });
+                    }
+                    throw new InvalidOperationException("Model contains no active ordered features to move to Synchronous.");
+                }
             }
 
             object?[] callArgs =
@@ -328,12 +349,13 @@ public sealed partial class SolidEdgeBackend
         return list.ToArray();
     }
 
-    private readonly record struct SyncGeometrySnapshot(double VolumeMm3, int FaceCount, int ConstructionCount, double[] MinM, double[] MaxM);
+    private readonly record struct SyncGeometrySnapshot(double VolumeMm3, int FaceCount, int ConstructionCount, double[] MinM, double[] MaxM, double[] SurfaceMomentM3, bool SurfaceMomentValid);
 
     private SyncGeometrySnapshot CaptureSyncGeometrySnapshot(dynamic doc, dynamic model)
     {
         double volMm3 = Convert.ToDouble(model.Body.Volume) * 1e9;
-        int faceCount = (int)model.Body.Faces(SeConstants.IgQueryAll).Count;
+        dynamic allFaces = model.Body.Faces(SeConstants.IgQueryAll);
+        int faceCount = (int)allFaces.Count;
         int constCount = 0;
         try { constCount = (int)doc.Constructions.Count; }
         catch (Exception ex) { _logger.LogDebug(ex, "Could not read Constructions.Count for sync edit snapshot."); }
@@ -345,7 +367,31 @@ public sealed partial class SolidEdgeBackend
         model.Body.GetRange(ref minArr, ref maxArr);
         if (minArr is double[] mi && mi.Length >= 3) minM = mi;
         if (maxArr is double[] ma && ma.Length >= 3) maxM = ma;
-        return new SyncGeometrySnapshot(volMm3, faceCount, constCount, minM, maxM);
+
+        // Order-independent area-weighted surface centroid moment (sum of Area * Midpoint across all faces):
+        // invariant to B-rep face renumbering, uses fresh COM handles, and detects volume-preserving interior hole moves.
+        double[] moment = new double[3];
+        bool momentValid = faceCount > 0;
+        for (int k = 1; k <= faceCount; k++)
+        {
+            try
+            {
+                dynamic f = allFaces.Item(k);
+                double area = Convert.ToDouble(f.Area);
+                Array fMin = Array.CreateInstance(typeof(double), 3);
+                Array fMax = Array.CreateInstance(typeof(double), 3);
+                f.GetExactRange(ref fMin, ref fMax);
+                for (int i = 0; i < 3; i++)
+                    moment[i] += area * 0.5 * (Convert.ToDouble(fMin.GetValue(i)) + Convert.ToDouble(fMax.GetValue(i)));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Could not read Area/GetExactRange for face #{Index} during sync edit snapshot.", k);
+                momentValid = false;
+                break;
+            }
+        }
+        return new SyncGeometrySnapshot(volMm3, faceCount, constCount, minM, maxM, moment, momentValid);
     }
 
     private static void VerifySyncEditChangedGeometry(string opName, SyncGeometrySnapshot before, SyncGeometrySnapshot after, bool allowCopyOrDetach)
@@ -363,14 +409,27 @@ public sealed partial class SolidEdgeBackend
             }
         }
 
+        bool momentChanged = false;
+        if (before.SurfaceMomentValid && after.SurfaceMomentValid)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                if (Math.Abs(after.SurfaceMomentM3[i] - before.SurfaceMomentM3[i]) > 1e-11)
+                {
+                    momentChanged = true;
+                    break;
+                }
+            }
+        }
+
         if (allowCopyOrDetach)
         {
-            if (!volChanged && !facesChanged && !constChanged && !rangeChanged)
-                throw new InvalidOperationException($"Solid Edge {opName} (Copy/Detach) completed without modifying geometry, face count, or construction bodies.");
+            if (!volChanged && !facesChanged && !constChanged && !rangeChanged && !momentChanged)
+                throw new InvalidOperationException($"Solid Edge {opName} (Copy/Detach) completed without modifying geometry, face count, surface moment, or construction bodies.");
             return;
         }
 
-        if (!volChanged && !facesChanged && !rangeChanged)
-            throw new InvalidOperationException($"Solid Edge {opName} completed as a silent no-op (volume remained {after.VolumeMm3:F2} mm³, bounding box and face count unchanged). Verify the selected face is unconstrained and valid for this edit.");
+        if (!volChanged && !facesChanged && !rangeChanged && !momentChanged)
+            throw new InvalidOperationException($"Solid Edge {opName} completed as a silent no-op (volume remained {after.VolumeMm3:F2} mm³, bounding box, face count, and surface moment unchanged). Verify the selected face is unconstrained and valid for this edit.");
     }
 }

@@ -261,4 +261,8 @@ public interface ICadBackend : IAsyncDisposable
     Task<OperationResult> SyncMoveFacesAsync(SyncMoveFacesRequest request, CancellationToken ct = default);
     Task<OperationResult> SyncRotateFacesAsync(SyncRotateFacesRequest request, CancellationToken ct = default);
     Task<OperationResult> SyncRadiateFacesAsync(SyncRadiateFacesRequest request, CancellationToken ct = default);
+
+    // Tutorial Batch 1 (G11): Occurrence Face Query & Planar Face-to-Face Assembly Mate
+    Task<IReadOnlyList<FaceTopologyInfo>> QueryOccurrenceFacesAsync(string occurrenceName, string? geometryFilter = null, CancellationToken ct = default);
+    Task<OperationResult> AddPlanarFaceMateAsync(PlanarFaceMateRequest request, CancellationToken ct = default);
 }

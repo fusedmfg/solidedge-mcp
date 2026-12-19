@@ -1412,3 +1412,15 @@ public sealed record SyncRadiateFacesRequest(
     IReadOnlyList<int> FaceIndices,
     double DeltaRadiusMm,
     bool RadiateAllCoaxialFaces = true);
+
+// === Tutorial Batch 1 (G11): Planar Face-to-Face Assembly Mate ===
+
+public sealed record PlanarFaceMateRequest(
+    string Occurrence1Name,
+    string Occurrence2Name,
+    int Face1Index = 0,
+    int Face2Index = 0,
+    bool AlignNormals = false,
+    double OffsetMm = 0.0,
+    bool FixedOffset = true,
+    bool UngroundSecond = true);

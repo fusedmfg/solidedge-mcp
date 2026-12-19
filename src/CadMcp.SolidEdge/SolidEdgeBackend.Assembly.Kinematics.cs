@@ -478,6 +478,105 @@ public sealed partial class SolidEdgeBackend
                 ComInterop.TryGetName(rel, "CenterPlaneMate"));
         }, ct);
 
+    public Task<IReadOnlyList<FaceTopologyInfo>> QueryOccurrenceFacesAsync(
+        string occurrenceName,
+        string? geometryFilter = null,
+        CancellationToken ct = default) =>
+        _session.RunOnStaAsync<IReadOnlyList<FaceTopologyInfo>>(() =>
+        {
+            if (string.IsNullOrWhiteSpace(occurrenceName))
+                throw new ArgumentException("OccurrenceName cannot be empty.", nameof(occurrenceName));
+
+            dynamic assy = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(assy, "QueryOccurrenceFaces", SeConstants.IgAssemblyDocument, SeConstants.IgSyncAssemblyDocument);
+            dynamic occ = ReferenceResolver.FindOccurrence(assy, occurrenceName);
+            dynamic? occDoc = occ.OccurrenceDocument;
+            if (occDoc is null)
+                throw new InvalidOperationException($"Occurrence '{occurrenceName}' has no loaded document (it may be suppressed or unloaded).");
+            ReferenceResolver.RequireDocumentType(occDoc, "QueryOccurrenceFaces",
+                SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument,
+                SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            return Topology.TopologyQueryService.QueryFaces(occDoc, geometryFilter);
+        }, ct);
+
+    public Task<OperationResult> AddPlanarFaceMateAsync(PlanarFaceMateRequest request, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            if (string.IsNullOrWhiteSpace(request.Occurrence1Name))
+                throw new ArgumentException("Occurrence1Name cannot be empty.", nameof(request));
+            if (string.IsNullOrWhiteSpace(request.Occurrence2Name))
+                throw new ArgumentException("Occurrence2Name cannot be empty.", nameof(request));
+            if (request.Face1Index < 0 || request.Face2Index < 0)
+                throw new ArgumentOutOfRangeException(nameof(request), "Face indices must be >= 0 (0 = auto-detect first planar face).");
+            if (!double.IsFinite(request.OffsetMm))
+                throw new ArgumentOutOfRangeException(nameof(request), "OffsetMm must be finite.");
+            if (!request.FixedOffset && Math.Abs(request.OffsetMm) > 1e-6)
+                throw new ArgumentException("Non-zero OffsetMm cannot be combined with FixedOffset=false (floating offset).", nameof(request));
+
+            dynamic assy = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(assy, "AddPlanarFaceMate", SeConstants.IgAssemblyDocument, SeConstants.IgSyncAssemblyDocument);
+            dynamic occ1 = ReferenceResolver.FindOccurrence(assy, request.Occurrence1Name);
+            dynamic occ2 = ReferenceResolver.FindOccurrence(assy, request.Occurrence2Name);
+            string name1 = ComInterop.TryGetName(occ1, request.Occurrence1Name);
+            string name2 = ComInterop.TryGetName(occ2, request.Occurrence2Name);
+            if (string.Equals(name1, name2, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException($"Cannot create a planar face mate between an occurrence and itself ('{name1}').", nameof(request));
+
+            var (face1, idx1) = ResolveOccurrenceFace((object)occ1, name1, request.Face1Index, preferCylindrical: false);
+            var (face2, idx2) = ResolveOccurrenceFace((object)occ2, name2, request.Face2Index, preferCylindrical: false);
+            if (request.Face1Index > 0 && !string.Equals(Topology.TopologyQueryService.DescribeTopologyGeometry(face1), "Planar", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException($"Face index {idx1} on '{name1}' is not Planar.", nameof(request));
+            if (request.Face2Index > 0 && !string.Equals(Topology.TopologyQueryService.DescribeTopologyGeometry(face2), "Planar", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException($"Face index {idx2} on '{name2}' is not Planar.", nameof(request));
+
+            dynamic ref1 = assy.CreateReference(occ1, face1);
+            dynamic ref2 = assy.CreateReference(occ2, face2);
+
+            if (request.UngroundSecond)
+                RemoveGroundRelations(occ2, _logger);
+
+            Array pt1 = new double[] { 0, 0, 0 };
+            Array pt2 = new double[] { 0, 0, 0 };
+            // Element1 = moving placement occurrence (occ2), Element2 = stationary target occurrence (occ1)
+            dynamic? rel = assy.Relations3d.AddPlanar(ref2, ref1, request.AlignNormals, ref pt2, ref pt1);
+            if (rel is null)
+                throw new InvalidOperationException($"Solid Edge failed to create Planar face mate between '{name1}' and '{name2}'.");
+
+            try
+            {
+                rel.NormalsAligned = request.AlignNormals;
+                rel.FixedOffset = request.FixedOffset;
+                if (request.FixedOffset)
+                    rel.Offset = SeConstants.MmToM(request.OffsetMm);
+            }
+            catch
+            {
+                TryDeleteRelation(rel, "PlanarFaceMate");
+                throw;
+            }
+
+            ValidateOrDeleteRelation(rel, "PlanarFaceMate");
+            bool actualAligned = Convert.ToBoolean(rel.NormalsAligned);
+            bool actualFixed = Convert.ToBoolean(rel.FixedOffset);
+            double actualOffsetMm = Math.Round(SeConstants.MToMm(Convert.ToDouble(rel.Offset)), 4);
+            if (actualAligned != request.AlignNormals || actualFixed != request.FixedOffset ||
+                (request.FixedOffset && Math.Abs(actualOffsetMm - request.OffsetMm) > 1e-2))
+            {
+                TryDeleteRelation(rel, "PlanarFaceMate");
+                throw new InvalidOperationException(
+                    $"Solid Edge PlanarFaceMate did not honor requested parameters (requested AlignNormals={request.AlignNormals}, FixedOffset={request.FixedOffset}, OffsetMm={request.OffsetMm:F2}; actual AlignNormals={actualAligned}, FixedOffset={actualFixed}, OffsetMm={actualOffsetMm:F2}).");
+            }
+
+            ReferenceResolver.FitActiveView(assy);
+            string modeLabel = actualAligned ? "Planar Align" : "Planar Mate";
+            return new OperationResult(
+                true,
+                $"Added {modeLabel} (offset {actualOffsetMm:F2} mm, fixed={actualFixed}) between '{name1}' (face #{idx1}) and '{name2}' (face #{idx2}).",
+                ComInterop.TryGetName(rel, "PlanarFaceMate"),
+                new { Face1Index = idx1, Face2Index = idx2, NormalsAligned = actualAligned, FixedOffset = actualFixed, OffsetMm = actualOffsetMm });
+        }, ct);
+
     public Task<OperationResult> AddCoordinateSystemMateAsync(CoordinateSystemMateRequest request, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
@@ -1101,7 +1200,12 @@ public sealed partial class SolidEdgeBackend
     private static (object Face, int FaceIndex) ResolveOccurrenceFace(object occObj, string occName, int requestedFaceIndex, bool preferCylindrical)
     {
         dynamic occ = occObj;
-        dynamic partDoc = occ.OccurrenceDocument;
+        dynamic? partDoc = occ.OccurrenceDocument;
+        if (partDoc is null)
+            throw new InvalidOperationException($"Occurrence '{occName}' has no loaded document (it may be suppressed or unloaded).");
+        ReferenceResolver.RequireDocumentType(partDoc, "ResolveOccurrenceFace",
+            SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument,
+            SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
         dynamic model = ReferenceResolver.GetPrimaryModel(partDoc, requireBody: true);
         dynamic faces = model.Body.Faces(SeConstants.IgQueryAll);
         int faceCount = (int)faces.Count;

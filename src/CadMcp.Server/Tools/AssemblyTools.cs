@@ -440,4 +440,31 @@ public sealed class AssemblyTools(ICadBackend cad)
         var res = await cad.ListWireHarnessAsync(ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
+
+    [McpServerTool(Name = "cad_query_occurrence_faces"), Description("Query B-rep faces (1-based index, geometry type, area, bounding box, center in part-local mm) of a specific occurrence in the active assembly so face-based mates can target exact planar or cylindrical faces.")]
+    public async Task<string> QueryOccurrenceFacesAsync(
+        [Description("Occurrence name from cad_list_occurrences.")] string occurrenceName,
+        [Description("Optional geometry filter: 'Planar', 'Cylindrical', 'Conical', 'Spherical', 'Toroidal', 'BSpline', or null for all.")] string? geometryFilter = null,
+        CancellationToken ct = default)
+    {
+        var res = await cad.QueryOccurrenceFacesAsync(occurrenceName, geometryFilter, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_add_planar_face_mate"), Description("Add a planar face-to-face Mate (opposing normals) or Planar Align (same normal direction) relationship between two assembly occurrences with an optional fixed offset (mm).")]
+    public async Task<string> AddPlanarFaceMateAsync(
+        [Description("First (stationary/reference) occurrence name.")] string occurrence1Name,
+        [Description("Second (moving) occurrence name.")] string occurrence2Name,
+        [Description("1-based planar face index on occurrence 1 (0 = auto-detect first planar face).")] int face1Index = 0,
+        [Description("1-based planar face index on occurrence 2 (0 = auto-detect first planar face).")] int face2Index = 0,
+        [Description("False for Mate (opposing face normals, default); true for Planar Align (same normal direction).")] bool alignNormals = false,
+        [Description("Fixed offset distance in mm (default 0.0 for flush contact; signed for overhang/gap).")] double offsetMm = 0.0,
+        [Description("True for fixed offset distance (default); false for floating offset.")] bool fixedOffset = true,
+        [Description("Automatically remove GroundRelation3d from occurrence 2 before mating (default true).")] bool ungroundSecond = true,
+        CancellationToken ct = default)
+    {
+        var req = new PlanarFaceMateRequest(occurrence1Name, occurrence2Name, face1Index, face2Index, alignNormals, offsetMm, fixedOffset, ungroundSecond);
+        var res = await cad.AddPlanarFaceMateAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
 }

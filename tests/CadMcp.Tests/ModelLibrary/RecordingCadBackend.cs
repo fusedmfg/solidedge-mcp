@@ -1072,6 +1072,16 @@ public sealed class RecordingCadBackend : ICadBackend
         Task.FromResult(new OperationResult(true, "PointMate", "PointMate_1"));
     public Task<OperationResult> AddCenterPlaneMateAsync(CenterPlaneMateRequest request, CancellationToken ct = default) =>
         Task.FromResult(new OperationResult(true, "CenterPlaneMate", "CenterPlaneMate_1"));
+    public Task<IReadOnlyList<FaceTopologyInfo>> QueryOccurrenceFacesAsync(string occurrenceName, string? geometryFilter = null, CancellationToken ct = default)
+    {
+        _callLog.Add($"QueryOccurrenceFaces:{occurrenceName}:{geometryFilter ?? "All"}");
+        return Task.FromResult<IReadOnlyList<FaceTopologyInfo>>([]);
+    }
+    public Task<OperationResult> AddPlanarFaceMateAsync(PlanarFaceMateRequest request, CancellationToken ct = default)
+    {
+        _callLog.Add($"AddPlanarFaceMate:{request.Occurrence1Name}#{request.Face1Index}->{request.Occurrence2Name}#{request.Face2Index}:align={request.AlignNormals}:off={request.OffsetMm:F2}:fixed={request.FixedOffset}:unground={request.UngroundSecond}");
+        return Task.FromResult(new OperationResult(true, "PlanarFaceMate", "PlanarFaceMate_1"));
+    }
     public Task<OperationResult> AddCoordinateSystemMateAsync(CoordinateSystemMateRequest request, CancellationToken ct = default) =>
         Task.FromResult(new OperationResult(true, "CoordinateSystemMate", "CoordinateSystemMate_1"));
     public Task<OperationResult> AddRigidSetAsync(IReadOnlyList<string> occurrenceNames, CancellationToken ct = default) =>
