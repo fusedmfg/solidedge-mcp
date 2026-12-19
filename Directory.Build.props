@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
-    <Version>0.1.0-preview.3</Version>
+    <Version>0.1.0-preview.4</Version>
     <Company>FusedMfg</Company>
     <Authors>FusedMfg</Authors>
     <Copyright>Copyright (c) 2026 FusedMfg</Copyright>

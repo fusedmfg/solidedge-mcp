@@ -41,7 +41,7 @@ builder.Services.AddSingleton<ICadBackend, SolidEdgeBackend>();
 
 string serverVersion = Assembly.GetExecutingAssembly()
     .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-    ?? "0.1.0-preview.3";
+    ?? "0.1.0-preview.4";
 
 builder.Services
     .AddMcpServer(options =>
