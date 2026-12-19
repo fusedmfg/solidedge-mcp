@@ -204,25 +204,62 @@ public sealed partial class SolidEdgeBackend
                 new { VolumeCubicMm = volMm3 });
         }, ct);
 
+    internal static string ResolveSplitBodyExportExtension(string? exportFormat)
+    {
+        if (string.IsNullOrWhiteSpace(exportFormat))
+            return ".par";
+
+        string key = exportFormat.Trim().TrimStart('.').ToUpperInvariant();
+        return key switch
+        {
+            "PAR" or "PART" => ".par",
+            "THREEMF" or "3MF" => ".3mf",
+            "STL" => ".stl",
+            "STEP" or "STP" => ".stp",
+            "PARASOLIDTEXT" or "X_T" => ".x_t",
+            "PARASOLIDBINARY" or "X_B" => ".x_b",
+            _ => throw new ArgumentException(
+                $"Unsupported split exportFormat '{exportFormat}'. Expected Par, ThreeMf (.3mf), Stl (.stl), Step (.stp), ParasolidText (.x_t), or ParasolidBinary (.x_b).",
+                nameof(exportFormat))
+        };
+    }
+
     public Task<OperationResult> SplitBodyAsync(
         string bodyNameOrIndex,
         PlaneReference splitPlane,
         double planeOffsetMm = 0,
+        string? exportDirectory = null,
+        string? exportPrefix = null,
+        string? exportFormat = null,
         CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
             if (!double.IsFinite(planeOffsetMm))
                 throw new ArgumentException("Plane offset must be a finite number.", nameof(planeOffsetMm));
 
+            string? normalizedExportDir = string.IsNullOrWhiteSpace(exportDirectory) || string.Equals(exportDirectory.Trim(), "null", StringComparison.OrdinalIgnoreCase)
+                ? null
+                : exportDirectory.Trim();
+            string? normalizedExportPrefix = string.IsNullOrWhiteSpace(exportPrefix) || string.Equals(exportPrefix.Trim(), "null", StringComparison.OrdinalIgnoreCase)
+                ? null
+                : exportPrefix.Trim();
+
+            bool doExport = normalizedExportDir is not null;
+            string exportExt = doExport ? ResolveSplitBodyExportExtension(exportFormat) : ".par";
+
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "SplitBody", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(SplitBodyAsync));
             ReferenceResolver.EnsureOrderedMode(doc);
-            var (_, modelObj) = ReferenceResolver.ResolveModelByNameOrIndex((object)doc, bodyNameOrIndex, requireBody: true);
+            var (targetIndex, modelObj) = ReferenceResolver.ResolveModelByNameOrIndex((object)doc, bodyNameOrIndex, requireBody: true);
             dynamic model = modelObj;
+            string resolvedName = ComInterop.TryGetName((object)model, $"Body_{targetIndex}");
+            int beforeCount = (int)doc.Models.Count;
+
             model.ActivateBody();
             ClearPendingNewBody(doc);
 
             dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, splitPlane, planeOffsetMm);
-            int beforeCount = (int)doc.Models.Count;
 
             object?[] callArgs =
             [
@@ -242,11 +279,113 @@ public sealed partial class SolidEdgeBackend
             if (afterCount <= beforeCount)
                 throw new InvalidOperationException($"SplitBody did not produce a second design body (body count remained {afterCount}; ensure the split plane intersects the body).");
 
+            // Collect resulting split body indices: the original target body + newly created bodies
+            var splitBodyIndices = new List<int> { targetIndex };
+            for (int i = beforeCount + 1; i <= afterCount; i++)
+                splitBodyIndices.Add(i);
+
+            var bodySummaries = new List<object>(splitBodyIndices.Count);
+            foreach (int idx in splitBodyIndices)
+            {
+                dynamic bm = doc.Models.Item(idx);
+                string bName = ComInterop.TryGetName((object)bm, $"Body_{idx}");
+                double volMm3 = 0;
+                try { volMm3 = Math.Round((double)bm.Body.Volume * 1e9, 4); }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not read volume for split body #{Index}.", idx); }
+                bodySummaries.Add(new { Index = idx, Name = bName, VolumeCubicMm = volMm3 });
+            }
+
+            var exportedFiles = new List<object>();
+            if (doExport)
+            {
+                string outDir = Path.GetFullPath(normalizedExportDir!);
+                Directory.CreateDirectory(outDir);
+                string rawPrefix = normalizedExportPrefix ?? resolvedName;
+                string safePrefix = string.Concat(rawPrefix.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+                if (string.IsNullOrWhiteSpace(safePrefix)) safePrefix = "split_body";
+
+                dynamic app = _session.GetApplicationOnSta();
+                try
+                {
+                    int partNum = 0;
+                    foreach (int idx in splitBodyIndices)
+                    {
+                        partNum++;
+                        dynamic bm = doc.Models.Item(idx);
+                        string bName = ComInterop.TryGetName((object)bm, $"Body_{idx}");
+                        string outPath = Path.Combine(outDir, $"{safePrefix}_part{partNum}{exportExt}");
+                        if (File.Exists(outPath))
+                            File.Delete(outPath);
+
+                        long bytes;
+                        if (exportExt.Equals(".par", StringComparison.OrdinalIgnoreCase))
+                        {
+                            ComInterop.Invoke((object)bm, "SaveBody", _logger, outPath, SeConstants.SeSaveBodyAsPartDocument);
+                            bytes = ReferenceResolver.EnsureNonEmptyFile(outPath, $"SplitBody.SaveBody({bName})");
+                        }
+                        else if (exportExt.Equals(".x_t", StringComparison.OrdinalIgnoreCase))
+                        {
+                            ComInterop.Invoke((object)bm, "SaveBody", _logger, outPath, SeConstants.SeSaveBodyAsParasolidText);
+                            bytes = ReferenceResolver.EnsureNonEmptyFile(outPath, $"SplitBody.SaveBody({bName})");
+                        }
+                        else if (exportExt.Equals(".x_b", StringComparison.OrdinalIgnoreCase))
+                        {
+                            ComInterop.Invoke((object)bm, "SaveBody", _logger, outPath, SeConstants.SeSaveBodyAsParasolidBinary);
+                            bytes = ReferenceResolver.EnsureNonEmptyFile(outPath, $"SplitBody.SaveBody({bName})");
+                        }
+                        else
+                        {
+                            // Export the individual body as lossless Parasolid (.x_t), import into a fresh Part, and SaveAs to target format (.3mf/.stl/.stp).
+                            string tempXt = Path.Combine(outDir, $"{safePrefix}._split_tmp_{partNum}_{Guid.NewGuid():N}.x_t");
+                            dynamic? tempDoc = null;
+                            try
+                            {
+                                ComInterop.Invoke((object)bm, "SaveBody", _logger, tempXt, SeConstants.SeSaveBodyAsParasolidText);
+                                ReferenceResolver.EnsureNonEmptyFile(tempXt, $"SplitBody.TempParasolid({bName})");
+                                tempDoc = app.Documents.Add(SeConstants.ProgIdPartDocument);
+                                ReferenceResolver.EnsureOrderedMode(tempDoc);
+                                dynamic importedModel = tempDoc.Models.AddBodyFeature(tempXt);
+                                ReferenceResolver.ValidateBaseModel(importedModel, "SplitExportBody");
+                                tempDoc.SaveAs(outPath);
+                                bytes = ReferenceResolver.EnsureNonEmptyFile(outPath, $"SplitBody.Export({bName})");
+                            }
+                            finally
+                            {
+                                if (tempDoc is not null)
+                                {
+                                    try { tempDoc.Close(false); }
+                                    catch (Exception ex) { _logger.LogDebug(ex, "Could not close temp split export document for '{Path}'.", outPath); }
+                                }
+                                if (File.Exists(tempXt))
+                                {
+                                    try { File.Delete(tempXt); }
+                                    catch (Exception ex) { _logger.LogDebug(ex, "Could not delete temp split Parasolid file '{Path}'.", tempXt); }
+                                }
+                                string tempLog = Path.ChangeExtension(tempXt, ".log");
+                                if (File.Exists(tempLog))
+                                {
+                                    try { File.Delete(tempLog); }
+                                    catch (Exception ex) { _logger.LogDebug(ex, "Could not delete temp split translator log '{Path}'.", tempLog); }
+                                }
+                            }
+                        }
+
+                        exportedFiles.Add(new { BodyIndex = idx, BodyName = bName, FilePath = outPath, Bytes = bytes });
+                    }
+                }
+                finally
+                {
+                    try { doc.Activate(); }
+                    catch (Exception ex) { _logger.LogDebug(ex, "Could not re-activate original part document after split export."); }
+                }
+            }
+
             ReferenceResolver.FitActiveView(doc);
+            string exportNote = exportedFiles.Count > 0 ? $"; exported {exportedFiles.Count} file(s) ({exportExt})" : "";
             return new OperationResult(
                 true,
-                $"Split body '{bodyNameOrIndex}' with plane '{splitPlane}' (offset {planeOffsetMm:F2} mm); design body count is now {afterCount}.",
+                $"Split body '{bodyNameOrIndex}' with plane '{splitPlane}' (offset {planeOffsetMm:F2} mm); design body count is now {afterCount}{exportNote}.",
                 ComInterop.TryGetName(feat, "SplitBody"),
-                new { BodyCount = afterCount });
+                new { BodyCount = afterCount, SplitBodies = bodySummaries, ExportedFiles = exportedFiles });
         }, ct);
 }

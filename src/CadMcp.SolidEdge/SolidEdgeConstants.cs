@@ -25,6 +25,12 @@ internal static class SeConstants
     public const int SeModelingModeSynchronous = 1;
     public const int SeModelingModeOrdered = 2;
 
+    // SaveBodyConstants (verified from interop.SolidEdgeConstantLib.dll)
+    public const int SeSaveBodyAsPartDocument = 0;
+    public const int SeSaveBodyAsSheetMetalDocument = 1;
+    public const int SeSaveBodyAsParasolidText = 2;
+    public const int SeSaveBodyAsParasolidBinary = 3;
+
     // SheetMetalGlobalConstants
     public const int SeSheetMetalGlobalMaterialThickness = 4;
     public const int SeSheetMetalGlobalBendRadius = 5;

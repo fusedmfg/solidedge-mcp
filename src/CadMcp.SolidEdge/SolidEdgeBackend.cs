@@ -88,14 +88,56 @@ public sealed partial class SolidEdgeBackend : ICadBackend
             return DescribeDocument(doc);
         }, ct);
 
+    internal static bool IsForeignCadImportExtension(string? filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+            return false;
+        string ext = Path.GetExtension(filePath);
+        return string.Equals(ext, ".step", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(ext, ".stp", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(ext, ".iges", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(ext, ".igs", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(ext, ".x_t", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(ext, ".x_b", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(ext, ".sat", StringComparison.OrdinalIgnoreCase);
+    }
+
     public Task<DocumentInfo> OpenDocumentAsync(string filePath, CancellationToken ct = default) =>
         _session.RunOnStaAsync<DocumentInfo>(() =>
         {
-            if (!File.Exists(filePath))
-                throw new FileNotFoundException($"CAD file not found: {filePath}", filePath);
+            if (string.IsNullOrWhiteSpace(filePath))
+                throw new ArgumentException("File path cannot be empty.", nameof(filePath));
+            string full = Path.GetFullPath(filePath);
+            if (!File.Exists(full))
+                throw new FileNotFoundException($"CAD file not found: {full}", full);
 
             dynamic app = _session.GetApplicationOnSta();
-            dynamic doc = app.Documents.Open(Path.GetFullPath(filePath));
+            dynamic doc;
+            if (IsForeignCadImportExtension(full))
+            {
+                // Solid Edge's Documents.Open() throws COMException on neutral formats (.step/.stp/.igs/.x_t)
+                // when DisplayAlerts=false suppresses the template picker dialog (#47).
+                // Auto-translate into a new Part document via Models.AddBodyFeature, with rollback on failure.
+                doc = app.Documents.Add(SeConstants.ProgIdPartDocument);
+                try
+                {
+                    ReferenceResolver.EnsureOrderedMode(doc);
+                    dynamic model = doc.Models.AddBodyFeature(full);
+                    ReferenceResolver.ValidateBaseModel(model, "ImportedBody");
+                    ReferenceResolver.FitActiveView(doc);
+                }
+                catch
+                {
+                    try { doc.Close(false); }
+                    catch (Exception closeEx) { _logger.LogDebug(closeEx, "Could not close temporary part after failed foreign CAD open for '{Path}'.", full); }
+                    throw;
+                }
+            }
+            else
+            {
+                doc = app.Documents.Open(full);
+            }
+
             ClearPendingNewBody(doc);
             TrackOwnedDocument(doc);
             return DescribeDocument(doc);

@@ -49,11 +49,12 @@ public interface ICadBackend : IAsyncDisposable
     Task<OperationResult> CircularPatternAsync(CircularPatternRequest request, CancellationToken ct = default);
     Task<OperationResult> LinearPatternAsync(LinearPatternRequest request, CancellationToken ct = default);
     Task<OperationResult> MirrorFeaturesAsync(MirrorFeaturesRequest request, CancellationToken ct = default);
+    Task<OperationResult> MirrorBodyAsync(PlaneReference mirrorPlane, double planeOffsetMm = 0, string? bodyNameOrIndex = null, bool removeOriginal = false, CancellationToken ct = default);
 
     // Advanced Solid Features: Loft, Sweep, Shell, Draft, Ribs, Datum Planes (P1)
     Task<OperationResult> LoftProfilesAsync(LoftRequest request, CancellationToken ct = default);
     Task<OperationResult> SweepProfileAsync(SweepProfileRequest request, CancellationToken ct = default);
-    Task<OperationResult> ShellBodyAsync(double wallThicknessMm, IReadOnlyList<int>? openFaceIndices = null, bool outward = false, CancellationToken ct = default);
+    Task<OperationResult> ShellBodyAsync(double wallThicknessMm, IReadOnlyList<int>? openFaceIndices = null, bool outward = false, string? openFaceSelector = null, CancellationToken ct = default);
     Task<OperationResult> AddDraftAsync(PlaneReference draftPlane, IReadOnlyList<int> faceIndices, double angleDegrees, CancellationToken ct = default);
     Task<OperationResult> AddRibAsync(RibRequest request, CancellationToken ct = default);
     Task<OperationResult> CreateDatumPlaneAsync(PlaneReference basePlane, double offsetMm = 0, double? angleDegrees = null, string? name = null, CancellationToken ct = default);
@@ -126,7 +127,7 @@ public interface ICadBackend : IAsyncDisposable
     Task<OperationResult> CreatePmiModelViewAsync(string name, int renderMode = 1, CancellationToken ct = default);
 
     // Tier 2: Assembly Interference, Occurrence Transforms & BOM
-    Task<InterferenceCheckResult> CheckInterferenceAsync(IReadOnlyList<string>? set1Occurrences = null, IReadOnlyList<string>? set2Occurrences = null, InterferenceComparisonMode comparisonMode = InterferenceComparisonMode.Set1VsAllOther, CancellationToken ct = default);
+    Task<InterferenceCheckResult> CheckInterferenceAsync(IReadOnlyList<string>? set1Occurrences = null, IReadOnlyList<string>? set2Occurrences = null, InterferenceComparisonMode comparisonMode = InterferenceComparisonMode.Set1VsAllOther, bool includeHidden = false, CancellationToken ct = default);
     Task<OccurrenceTransformInfo> GetOccurrenceTransformAsync(string occurrenceName, CancellationToken ct = default);
     Task<OccurrenceTransformInfo> SetOccurrenceTransformAsync(string occurrenceName, double xMm, double yMm, double zMm, double rotXDeg = 0, double rotYDeg = 0, double rotZDeg = 0, CancellationToken ct = default);
     Task<OperationResult> UpdateOccurrenceAsync(string occurrenceName, bool? visible = null, bool? includeInBom = null, bool delete = false, CancellationToken ct = default);
@@ -148,7 +149,7 @@ public interface ICadBackend : IAsyncDisposable
 
     // Tier 2: Body Scaling, Splitting & Construction Surfaces
     Task<OperationResult> ScaleBodyAsync(string bodyNameOrIndex, double scaleX, double scaleY, double scaleZ, CancellationToken ct = default);
-    Task<OperationResult> SplitBodyAsync(string bodyNameOrIndex, PlaneReference splitPlane, double planeOffsetMm = 0, CancellationToken ct = default);
+    Task<OperationResult> SplitBodyAsync(string bodyNameOrIndex, PlaneReference splitPlane, double planeOffsetMm = 0, string? exportDirectory = null, string? exportPrefix = null, string? exportFormat = null, CancellationToken ct = default);
     Task<OperationResult> CreateExtrudedSurfaceAsync(IReadOnlyList<Point2D> pathPointsMm, double depthMm, PlaneReference plane = default, double planeOffsetMm = 0, ExtrudeDirection direction = ExtrudeDirection.Positive, bool closedProfile = false, bool wantEndCaps = false, CancellationToken ct = default);
     Task<OperationResult> CreateOffsetSurfaceAsync(int faceIndex, double offsetMm, bool flipSide = false, CancellationToken ct = default);
     Task<OperationResult> ThickenSurfaceAsync(int surfaceIndex, double thicknessMm, ExtrudeDirection direction = ExtrudeDirection.Positive, bool fromOffsetSurfaces = false, string? surfaceCollection = null, CancellationToken ct = default);

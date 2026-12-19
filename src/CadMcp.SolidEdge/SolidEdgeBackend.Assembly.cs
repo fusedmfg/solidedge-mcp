@@ -115,6 +115,7 @@ public sealed partial class SolidEdgeBackend
         IReadOnlyList<string>? set1Occurrences = null,
         IReadOnlyList<string>? set2Occurrences = null,
         InterferenceComparisonMode comparisonMode = InterferenceComparisonMode.Set1VsAllOther,
+        bool includeHidden = false,
         CancellationToken ct = default) =>
         _session.RunOnStaAsync<InterferenceCheckResult>(() =>
         {
@@ -133,18 +134,37 @@ public sealed partial class SolidEdgeBackend
 
             dynamic assy = GetActiveDoc();
             ReferenceResolver.RequireDocumentType(assy, "CheckInterference", SeConstants.IgAssemblyDocument, SeConstants.IgSyncAssemblyDocument);
+            string docName = ComInterop.TryGetName((object)assy, "Assembly");
             int totalOccs = (int)assy.Occurrences.Count;
             if (totalOccs == 0)
-                throw new InvalidOperationException("Assembly contains no occurrences to check for interference.");
+                throw new InvalidOperationException($"Assembly '{docName}' contains no occurrences to check for interference.");
 
             var set1Pairs = new List<(object Obj, string Name)>();
             if (defaultAll)
             {
+                bool filterHidden = !includeHidden || comparisonMode == InterferenceComparisonMode.Set1VsVisible;
                 for (int i = 1; i <= totalOccs; i++)
                 {
                     dynamic o = assy.Occurrences.Item(i);
+                    bool suppressed = false;
+                    try { suppressed = (bool)o.Suppressed; }
+                    catch (Exception ex) { _logger.LogDebug(ex, "Could not read Suppressed on Occurrence[{Index}] in CheckInterference.", i); }
+                    if (suppressed) continue;
+
+                    if (filterHidden)
+                    {
+                        bool visible = true;
+                        try { visible = (bool)o.Visible; }
+                        catch (Exception ex) { _logger.LogDebug(ex, "Could not read Visible on Occurrence[{Index}] in CheckInterference.", i); }
+                        if (!visible) continue;
+                    }
+
                     set1Pairs.Add(((object)o, ComInterop.TryGetName((object)o, $"Occurrence_{i}")));
                 }
+
+                if (set1Pairs.Count == 0)
+                    throw new InvalidOperationException(
+                        $"Assembly '{docName}' has {totalOccs} occurrence(s), but 0 active{(filterHidden ? " visible" : "")} occurrences to check for interference.");
             }
             else
             {
@@ -156,9 +176,9 @@ public sealed partial class SolidEdgeBackend
             }
             var set1Objs = set1Pairs.Select(p => p.Obj).ToList();
 
-            // When checking all occurrences with no explicit filter, Set1VsAllOther has an empty complement;
-            // use Set1VsItself so all pairs within the assembly are checked.
-            var effectiveMode = (defaultAll && comparisonMode == InterferenceComparisonMode.Set1VsAllOther)
+            // When checking all occurrences with no explicit filter, Set1VsAllOther and Set1VsVisible
+            // have an empty complement; use Set1VsItself so all pairs within the selected set are checked.
+            var effectiveMode = (defaultAll && comparisonMode is InterferenceComparisonMode.Set1VsAllOther or InterferenceComparisonMode.Set1VsVisible)
                 ? InterferenceComparisonMode.Set1VsItself
                 : comparisonMode;
 
@@ -223,10 +243,10 @@ public sealed partial class SolidEdgeBackend
             }
 
             string summary = status == InterferenceStatus.NoInterference
-                ? $"No interference detected across {set1Objs.Count} checked occurrence(s) ({effectiveMode})."
-                : $"Interference status '{status}' with {numInt} interference pair(s) detected across {set1Objs.Count} checked occurrence(s) ({effectiveMode}).";
+                ? $"No interference detected across {set1Objs.Count} checked occurrence(s) in '{docName}' ({effectiveMode})."
+                : $"Interference status '{status}' with {numInt} interference pair(s) detected across {set1Objs.Count} checked occurrence(s) in '{docName}' ({effectiveMode}).";
 
-            return new InterferenceCheckResult(status, numInt, set1Objs.Count, effectiveMode, summary, pairs);
+            return new InterferenceCheckResult(status, numInt, set1Objs.Count, effectiveMode, summary, pairs, docName);
         }, ct);
 
     private static InterferenceStatus MapInterferenceStatus(int rawStatus) =>

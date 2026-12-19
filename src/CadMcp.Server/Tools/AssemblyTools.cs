@@ -11,25 +11,31 @@ public sealed class AssemblyTools(ICadBackend cad)
 {
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
 
-    [McpServerTool(Name = "cad_check_interference"), Description("Run Solid Edge 3D interference analysis on the active assembly (.asm) across all occurrences or between specified occurrence sets, returning status, count, and colliding occurrence Pairs (OccurrenceA, OccurrenceB, Confirmed).")]
+    [McpServerTool(Name = "cad_check_interference"), Description("Run Solid Edge 3D interference analysis on the active assembly (.asm) across all visible/active occurrences or between specified occurrence sets, returning status, count, checked document name, and colliding occurrence Pairs (OccurrenceA, OccurrenceB, Confirmed).")]
     public async Task<string> CheckInterferenceAsync(
-        [Description("Optional JSON array of occurrence names for Set 1 (omit or null to check all occurrences).")] string? set1OccurrencesJson = null,
+        [Description("Optional JSON array of occurrence names for Set 1 (omit or null to check all visible/active occurrences).")] string? set1OccurrencesJson = null,
         [Description("Optional JSON array of occurrence names for Set 2 (required only when comparisonMode is Set1VsSet2).")] string? set2OccurrencesJson = null,
         [Description("Comparison mode: Set1VsAllOther (default), Set1VsVisible, Set1VsItself, or Set1VsSet2.")] string comparisonMode = "Set1VsAllOther",
+        [Description("Include hidden occurrences when set1OccurrencesJson is omitted/null (default false).")] bool includeHidden = false,
         CancellationToken ct = default)
     {
-        IReadOnlyList<string>? set1 = string.IsNullOrWhiteSpace(set1OccurrencesJson)
-            ? null
-            : JsonSerializer.Deserialize<List<string>>(set1OccurrencesJson, JsonOpts)
-                ?? throw new ArgumentException("Invalid set1OccurrencesJson.", nameof(set1OccurrencesJson));
-        IReadOnlyList<string>? set2 = string.IsNullOrWhiteSpace(set2OccurrencesJson)
-            ? null
-            : JsonSerializer.Deserialize<List<string>>(set2OccurrencesJson, JsonOpts)
-                ?? throw new ArgumentException("Invalid set2OccurrencesJson.", nameof(set2OccurrencesJson));
+        IReadOnlyList<string>? set1 = ParseOptionalStringListJson(set1OccurrencesJson, nameof(set1OccurrencesJson));
+        IReadOnlyList<string>? set2 = ParseOptionalStringListJson(set2OccurrencesJson, nameof(set2OccurrencesJson));
 
         var mode = EnumParser.ParseStrict<InterferenceComparisonMode>(comparisonMode, nameof(comparisonMode));
-        var res = await cad.CheckInterferenceAsync(set1, set2, mode, ct);
+        var res = await cad.CheckInterferenceAsync(set1, set2, mode, includeHidden, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    private static IReadOnlyList<string>? ParseOptionalStringListJson(string? json, string paramName)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return null;
+        string trimmed = json.Trim();
+        if (string.Equals(trimmed, "null", StringComparison.OrdinalIgnoreCase))
+            return null;
+        return JsonSerializer.Deserialize<List<string>>(trimmed, JsonOpts)
+            ?? throw new ArgumentException($"Invalid {paramName}.", paramName);
     }
 
     [McpServerTool(Name = "cad_get_occurrence_transform"), Description("Get the 3D position (mm), Euler rotation angles (deg), visibility, and BOM inclusion state of an assembly occurrence.")]

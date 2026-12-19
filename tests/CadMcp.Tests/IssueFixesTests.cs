@@ -1005,4 +1005,336 @@ public sealed class IssueFixesTests
             LiveTestCleanup.DeleteDirectoryBestEffort(tmpDir);
         }
     }
+
+    // === Headless Unit Tests (#46, #47, #48, #49) ===
+
+    [Fact]
+    public void Issue46_ParseGuideCurvesJson_SupportsObjectAndShorthandFormats()
+    {
+        Assert.Null(AdvancedModelingTools.ParseGuideCurvesJson(null));
+        Assert.Null(AdvancedModelingTools.ParseGuideCurvesJson("   "));
+        Assert.Null(AdvancedModelingTools.ParseGuideCurvesJson("null"));
+
+        string objJson = """
+            [
+              {
+                "pointsMm": [{"x":0,"y":20,"z":0},{"x":0,"y":25,"z":30},{"x":0,"y":15,"z":60}],
+                "curveType": "Spline"
+              },
+              {
+                "pointsMm": [{"x":20,"y":0,"z":0},{"x":15,"y":0,"z":60}],
+                "curveType": "Polyline"
+              }
+            ]
+            """;
+        var parsedObj = AdvancedModelingTools.ParseGuideCurvesJson(objJson);
+        Assert.NotNull(parsedObj);
+        Assert.Equal(2, parsedObj!.Count);
+        Assert.Equal("Spline", parsedObj[0].CurveType);
+        Assert.Equal(3, parsedObj[0].PointsMm.Count);
+        Assert.Equal("Polyline", parsedObj[1].CurveType);
+        Assert.Equal(2, parsedObj[1].PointsMm.Count);
+
+        string shorthandJson = """
+            [
+              [{"x":0,"y":10,"z":0},{"x":0,"y":12,"z":50}]
+            ]
+            """;
+        var parsedShort = AdvancedModelingTools.ParseGuideCurvesJson(shorthandJson);
+        Assert.NotNull(parsedShort);
+        Assert.Single(parsedShort!);
+        Assert.Equal("Spline", parsedShort[0].CurveType);
+        Assert.Equal(2, parsedShort[0].PointsMm.Count);
+
+        Assert.Throws<ArgumentException>(() => AdvancedModelingTools.ParseGuideCurvesJson("{\"not\":\"array\"}"));
+        Assert.Throws<ArgumentException>(() => AdvancedModelingTools.ParseGuideCurvesJson("[42]"));
+    }
+
+    [Fact]
+    public async Task Issue46_MirrorBody_ToolRoutesToBackend()
+    {
+        var mock = new CadMcp.Tests.ModelLibrary.RecordingCadBackend();
+        await mock.CreateNewPartAsync();
+        var tools = new AdvancedModelingTools(mock);
+
+        string res = await tools.MirrorBodyAsync(mirrorPlane: "FrontXZ", planeOffsetMm: 5.0, bodyNameOrIndex: "1", removeOriginal: true);
+        Assert.Contains("\"Success\": true", res, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("MirrorBody(plane=FrontXZ,offset=5,body=1,removeOriginal=True)", mock.CallLog);
+    }
+
+    [Fact]
+    public void Issue47_IsForeignCadImportExtension_RecognizesNeutralFormatsOnly()
+    {
+        Assert.True(SolidEdgeBackend.IsForeignCadImportExtension(@"C:\parts\gear.step"));
+        Assert.True(SolidEdgeBackend.IsForeignCadImportExtension(@"C:\parts\gear.STEP"));
+        Assert.True(SolidEdgeBackend.IsForeignCadImportExtension(@"C:\parts\gear.stp"));
+        Assert.True(SolidEdgeBackend.IsForeignCadImportExtension(@"C:\parts\gear.iges"));
+        Assert.True(SolidEdgeBackend.IsForeignCadImportExtension(@"C:\parts\gear.igs"));
+        Assert.True(SolidEdgeBackend.IsForeignCadImportExtension(@"C:\parts\gear.x_t"));
+        Assert.True(SolidEdgeBackend.IsForeignCadImportExtension(@"C:\parts\gear.x_b"));
+        Assert.True(SolidEdgeBackend.IsForeignCadImportExtension(@"C:\parts\gear.sat"));
+
+        Assert.False(SolidEdgeBackend.IsForeignCadImportExtension(null));
+        Assert.False(SolidEdgeBackend.IsForeignCadImportExtension(""));
+        Assert.False(SolidEdgeBackend.IsForeignCadImportExtension(@"C:\parts\gear.par"));
+        Assert.False(SolidEdgeBackend.IsForeignCadImportExtension(@"C:\parts\gear.asm"));
+        Assert.False(SolidEdgeBackend.IsForeignCadImportExtension(@"C:\parts\gear.psm"));
+        Assert.False(SolidEdgeBackend.IsForeignCadImportExtension(@"C:\parts\gear.dft"));
+    }
+
+    [Fact]
+    public async Task Issue48_AssemblyTools_CheckInterference_HandlesNullLiteralAndIncludeHidden()
+    {
+        var mock = new CadMcp.Tests.ModelLibrary.RecordingCadBackend();
+        await mock.CreateNewAssemblyAsync();
+        var tools = new AssemblyTools(mock);
+
+        string res1 = await tools.CheckInterferenceAsync(set1OccurrencesJson: "null", comparisonMode: "Set1VsAllOther", includeHidden: false);
+        Assert.Contains("\"Status\":", res1);
+        Assert.Contains("CheckInterference(Set1VsAllOther,includeHidden=False)", mock.CallLog);
+
+        string res2 = await tools.CheckInterferenceAsync(set1OccurrencesJson: null, comparisonMode: "Set1VsItself", includeHidden: true);
+        Assert.Contains("\"Status\":", res2);
+        Assert.Contains("CheckInterference(Set1VsItself,includeHidden=True)", mock.CallLog);
+    }
+
+    [Fact]
+    public void Issue49_ShellBody_DirectionalSelector_SelectsExpectedFacesAndRejectsInvalid()
+    {
+        // Simulate a 6-face box (X: -30..30, Y: -20..20, Z: 0..10) plus a coplanar split bottom face (#7)
+        var faces = new List<SolidEdgeBackend.ShellFaceCandidate>
+        {
+            new(1, new(-30, -20, 0), new(0, 20, 0), new(-15, 0, 0), 1200, new(0, 0, -1)),   // Bottom left half
+            new(2, new(-30, -20, 10), new(30, 20, 10), new(0, 0, 10), 2400, new(0, 0, 1)),  // Top
+            new(3, new(-30, -20, 0), new(-30, 20, 10), new(-30, 0, 5), 400, new(-1, 0, 0)), // Left (-X)
+            new(4, new(30, -20, 0), new(30, 20, 10), new(30, 0, 5), 400, new(1, 0, 0)),     // Right (+X)
+            new(5, new(-30, -20, 0), new(30, -20, 10), new(0, -20, 5), 600, new(0, -1, 0)), // Front (-Y)
+            new(6, new(-30, 20, 0), new(30, 20, 10), new(0, 20, 5), 600, new(0, 1, 0)),     // Back (+Y)
+            new(7, new(0, -20, 0), new(30, 20, 0), new(15, 0, 0), 1200, new(0, 0, -1)),     // Bottom right half (coplanar Z=0)
+        };
+
+        var bottom = SolidEdgeBackend.SelectOpenFaceIndices(faces, SolidEdgeBackend.ParseOpenFaceSelectors("Bottom"));
+        Assert.Equal(2, bottom.Count);
+        Assert.Contains(1, bottom);
+        Assert.Contains(7, bottom);
+
+        var top = SolidEdgeBackend.SelectOpenFaceIndices(faces, SolidEdgeBackend.ParseOpenFaceSelectors("MaxZ"));
+        Assert.Equal([2], top);
+
+        var ends = SolidEdgeBackend.SelectOpenFaceIndices(faces, SolidEdgeBackend.ParseOpenFaceSelectors("MinX, MaxX"));
+        Assert.Equal([3, 4], ends);
+
+        Assert.Empty(SolidEdgeBackend.ParseOpenFaceSelectors("null"));
+        Assert.Throws<ArgumentException>(() => SolidEdgeBackend.ParseOpenFaceSelectors(",,,"));
+        Assert.Throws<ArgumentException>(() => SolidEdgeBackend.ParseOpenFaceSelectors("Diagonal"));
+    }
+
+    [Fact]
+    public void Issue49_SplitBody_ResolveExportExtension_ValidatesFormats()
+    {
+        Assert.Equal(".par", SolidEdgeBackend.ResolveSplitBodyExportExtension(null));
+        Assert.Equal(".par", SolidEdgeBackend.ResolveSplitBodyExportExtension("Par"));
+        Assert.Equal(".3mf", SolidEdgeBackend.ResolveSplitBodyExportExtension("ThreeMf"));
+        Assert.Equal(".3mf", SolidEdgeBackend.ResolveSplitBodyExportExtension(".3mf"));
+        Assert.Equal(".stl", SolidEdgeBackend.ResolveSplitBodyExportExtension("Stl"));
+        Assert.Equal(".stp", SolidEdgeBackend.ResolveSplitBodyExportExtension("Step"));
+        Assert.Equal(".x_t", SolidEdgeBackend.ResolveSplitBodyExportExtension("ParasolidText"));
+        Assert.Equal(".x_b", SolidEdgeBackend.ResolveSplitBodyExportExtension("ParasolidBinary"));
+        Assert.Throws<ArgumentException>(() => SolidEdgeBackend.ResolveSplitBodyExportExtension("Pdf"));
+    }
+
+    // === Live Solid Edge 2026 Tests (#46, #47, #48, #49) ===
+
+    [Fact]
+    [Trait("Category", "Live")]
+    public async Task Live_Issue46_LoftWithGuideCurves_AndMirrorBody_ProducesSymmetricSolid()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("SOLIDEDGE_LIVE_TESTS"), "1", StringComparison.Ordinal))
+            return;
+
+        await using var backend = LiveTestBackendFactory.Create();
+        try
+        {
+            await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
+            await backend.CreateNewPartAsync();
+
+            // Build a 4-station half-hull polygon loft on TopXY (offset along +Z: 0, 30, 60, 90), residing in +Y (>= 0)
+            var sections = new List<LoftSection>
+            {
+                new(0, "Polygon", PolygonPointsMm: [new(-15, 0), new(15, 0), new(15, 20), new(-15, 20)]),
+                new(30, "Polygon", PolygonPointsMm: [new(-20, 0), new(20, 0), new(20, 30), new(-20, 30)]),
+                new(60, "Polygon", PolygonPointsMm: [new(-18, 0), new(18, 0), new(18, 26), new(-18, 26)]),
+                new(90, "Polygon", PolygonPointsMm: [new(-10, 0), new(10, 0), new(10, 15), new(-10, 15)]),
+            };
+            // Longitudinal 3D spline guide curve passing through the top-outer spine of all 4 sections
+            var guides = new List<LoftGuideCurve>
+            {
+                new([new(0, 20, 0), new(0, 30, 30), new(0, 26, 60), new(0, 15, 90)], "Spline")
+            };
+
+            var loftRes = await backend.LoftProfilesAsync(new LoftRequest(PlaneReference.FromStandard(StandardPlane.TopXY), sections, false, guides));
+            Assert.True(loftRes.Success, loftRes.Message);
+
+            var halfMass = await backend.GetMassPropertiesAsync();
+            Assert.True(halfMass.VolumeCubicMm > 1000, $"Expected positive half-hull volume, got {halfMass.VolumeCubicMm}");
+
+            // Mirror the entire lofted half-body across FrontXZ (Y = 0) to create a 100% symmetric full body
+            var mirrorRes = await backend.MirrorBodyAsync(PlaneReference.FromStandard(StandardPlane.FrontXZ));
+            Assert.True(mirrorRes.Success, mirrorRes.Message);
+
+            var fullMass = await backend.GetMassPropertiesAsync();
+            Assert.InRange(fullMass.VolumeCubicMm, halfMass.VolumeCubicMm * 1.95, halfMass.VolumeCubicMm * 2.05);
+
+            var bbox = await backend.GetBoundingBoxAsync();
+            Assert.InRange(bbox.MinMm.Y, -31.0, -29.0);
+            Assert.InRange(bbox.MaxMm.Y, 29.0, 31.0);
+
+            // Also verify MirrorParts.AddByBodies path (explicit bodyNameOrIndex + removeOriginal=true)
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(20, 10, 10, CenterXMm: 20))).Success);
+            var mirroredOnly = await backend.MirrorBodyAsync(PlaneReference.FromStandard(StandardPlane.RightYZ), bodyNameOrIndex: "1", removeOriginal: true);
+            Assert.True(mirroredOnly.Success, mirroredOnly.Message);
+            var mirroredBox = await backend.GetBoundingBoxAsync();
+            Assert.InRange(mirroredBox.MinMm.X, -30.5, -29.5);
+            Assert.InRange(mirroredBox.MaxMm.X, -10.5, -9.5);
+        }
+        finally
+        {
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Live")]
+    public async Task Live_Issue47_OpenDocument_AutoTranslatesStepFile()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("SOLIDEDGE_LIVE_TESTS"), "1", StringComparison.Ordinal))
+            return;
+
+        await using var backend = LiveTestBackendFactory.Create();
+        string tmpDir = Path.Combine(Path.GetTempPath(), $"se_issue47_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmpDir);
+        try
+        {
+            await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(40, 25, 15))).Success);
+
+            string stepPath = Path.Combine(tmpDir, "GearBox_47.step");
+            var exp = await backend.ExportAsync(stepPath, CadExportFormat.Step);
+            Assert.True(exp.FileSizeBytes > 0);
+            await backend.CloseDocumentAsync(false);
+
+            // Issue #47: cad_open_document on .step must succeed cleanly instead of throwing COMException
+            var opened = await backend.OpenDocumentAsync(stepPath);
+            Assert.Equal("1", opened.DocumentType); // igPartDocument
+
+            var bbox = await backend.GetBoundingBoxAsync();
+            Assert.InRange(bbox.SizeXMm, 39.5, 40.5);
+            Assert.InRange(bbox.SizeYMm, 24.5, 25.5);
+            Assert.InRange(bbox.SizeZMm, 14.5, 15.5);
+        }
+        finally
+        {
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
+            LiveTestCleanup.DeleteDirectoryBestEffort(tmpDir);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Live")]
+    public async Task Live_Issue48_CheckInterference_NullSet1ChecksAllVisibleActiveOccurrences()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("SOLIDEDGE_LIVE_TESTS"), "1", StringComparison.Ordinal))
+            return;
+
+        await using var backend = LiveTestBackendFactory.Create();
+        string tmpDir = Path.Combine(Path.GetTempPath(), $"se_issue48_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmpDir);
+        try
+        {
+            await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
+
+            string blockPath = Path.Combine(tmpDir, "Block_48.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(20, 20, 20))).Success);
+            Assert.True((await backend.SaveDocumentAsync(blockPath)).Success);
+            await backend.CloseDocumentAsync(false);
+
+            await backend.CreateNewAssemblyAsync();
+            // Pair 1 (overlapping at X=0 and X=10)
+            var occ1 = await backend.AddAssemblyOccurrenceAsync(blockPath, 0, 0, 0);
+            var occ2 = await backend.AddAssemblyOccurrenceAsync(blockPath, 10, 0, 0);
+            // Pair 2 (overlapping at X=100 and X=110)
+            var occ3 = await backend.AddAssemblyOccurrenceAsync(blockPath, 100, 0, 0);
+            var occ4 = await backend.AddAssemblyOccurrenceAsync(blockPath, 110, 0, 0);
+            // Hidden occurrence far away at X=300
+            var occ5 = await backend.AddAssemblyOccurrenceAsync(blockPath, 300, 0, 0);
+            await backend.UpdateOccurrenceAsync(occ5.Name, visible: false);
+
+            var defaultRes = await backend.CheckInterferenceAsync();
+            Assert.Equal(4, defaultRes.CheckedSet1Count);
+            Assert.Equal(2, defaultRes.InterferenceCount);
+            Assert.Equal(InterferenceStatus.ConfirmedInterference, defaultRes.Status);
+            Assert.False(string.IsNullOrWhiteSpace(defaultRes.DocumentName));
+
+            var withHiddenRes = await backend.CheckInterferenceAsync(includeHidden: true);
+            Assert.Equal(5, withHiddenRes.CheckedSet1Count);
+            Assert.Equal(2, withHiddenRes.InterferenceCount);
+        }
+        finally
+        {
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
+            LiveTestCleanup.DeleteDirectoryBestEffort(tmpDir);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Live")]
+    public async Task Live_Issue49_ShellBodyDirectionalSelector_AndSplitBodyKeepBothExport()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("SOLIDEDGE_LIVE_TESTS"), "1", StringComparison.Ordinal))
+            return;
+
+        await using var backend = LiveTestBackendFactory.Create();
+        string tmpDir = Path.Combine(Path.GetTempPath(), $"se_issue49_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmpDir);
+        try
+        {
+            await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
+            await backend.CreateNewPartAsync();
+            // 60 x 40 x 30 box (solid volume = 72,000 mm^3)
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(60, 40, 30))).Success);
+
+            // Shell with 2 mm wall opening the Bottom (MinZ) face via directional selector
+            // Expected inner cavity: 56 x 36 x 28 = 56,448 mm^3 -> shell volume = 15,552 mm^3
+            var shellRes = await backend.ShellBodyAsync(2.0, openFaceIndices: null, outward: false, openFaceSelector: "Bottom");
+            Assert.True(shellRes.Success, shellRes.Message);
+            var shelledMass = await backend.GetMassPropertiesAsync();
+            Assert.InRange(shelledMass.VolumeCubicMm, 15000, 16100);
+
+            // Split the shelled body along RightYZ (X=0), keeping both bodies AND exporting each half to .3mf
+            var splitRes = await backend.SplitBodyAsync(
+                "1",
+                PlaneReference.FromStandard(StandardPlane.RightYZ),
+                planeOffsetMm: 0,
+                exportDirectory: tmpDir,
+                exportPrefix: "shell_half",
+                exportFormat: "ThreeMf");
+            Assert.True(splitRes.Success, splitRes.Message);
+
+            var bodies = await backend.ListBodiesAsync();
+            Assert.Equal(2, bodies.Count);
+
+            string p1 = Path.Combine(tmpDir, "shell_half_part1.3mf");
+            string p2 = Path.Combine(tmpDir, "shell_half_part2.3mf");
+            Assert.True(File.Exists(p1) && new FileInfo(p1).Length > 0, $"Expected non-empty {p1}");
+            Assert.True(File.Exists(p2) && new FileInfo(p2).Length > 0, $"Expected non-empty {p2}");
+        }
+        finally
+        {
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
+            LiveTestCleanup.DeleteDirectoryBestEffort(tmpDir);
+        }
+    }
 }

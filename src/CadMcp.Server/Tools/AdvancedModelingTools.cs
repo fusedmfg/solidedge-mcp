@@ -149,19 +149,69 @@ public sealed class AdvancedModelingTools(ICadBackend cad)
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 
+    [McpServerTool(Name = "cad_mirror_body"), Description("Mirror an entire solid design body across a reference plane (TopXY, FrontXZ, RightYZ, Datum:<name>, or Face:<index>) to form a symmetric full body (or mirror-only when removeOriginal=true). Ideal for lofted aerodynamic hulls/fuselages built as a half-body.")]
+    public async Task<string> MirrorBodyAsync(
+        [Description("Mirror plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name-or-index>, or Face:<1-based-index>.")] string mirrorPlane = "FrontXZ",
+        [Description("Optional plane offset (mm).")] double planeOffsetMm = 0,
+        [Description("Optional target body name or 1-based index (omit to mirror the active/primary body).")] string? bodyNameOrIndex = null,
+        [Description("Set true to remove the original half-body and keep only the mirrored copy (default false, merges both halves).")] bool removeOriginal = false,
+        CancellationToken ct = default)
+    {
+        var res = await cad.MirrorBodyAsync(PlaneReference.Parse(mirrorPlane), planeOffsetMm, bodyNameOrIndex, removeOriginal, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
     // === P1: LOFT, SWEEP, SHELL, DRAFT, RIB, DATUM PLANES ===
 
-    [McpServerTool(Name = "cad_loft_profiles"), Description("Loft smoothly through 2 or more cross-sections (Circle, Rectangle, Polygon, Ellipse, or Spline) on parallel offset planes (e.g. round-to-square duct, boat hull, aerodynamic fuselage).")]
+    [McpServerTool(Name = "cad_loft_profiles"), Description("Loft smoothly through 2 or more cross-sections (Circle, Rectangle, Polygon, Ellipse, or Spline) on parallel offset planes, optionally guided by 3D spline/polyline guide rails (guideCurvesJson).")]
     public async Task<string> LoftProfilesAsync(
         [Description("JSON array of LoftSection objects: [{\"planeOffsetMm\":0,\"shapeType\":\"Rectangle\",\"widthMm\":60,\"depthMm\":60},{\"planeOffsetMm\":80,\"shapeType\":\"Circle\",\"diameterMm\":40}].")] string sectionsJson,
         [Description("Base reference plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name-or-index>, or Face:<1-based-index>.")] string basePlane = "TopXY",
         [Description("Set true for lofted cutout.")] bool isCutout = false,
+        [Description("Optional JSON array of 3D guide curves connecting the loft sections. Accepts either [{\"pointsMm\":[{\"x\":0,\"y\":0,\"z\":0},...],\"curveType\":\"Spline\"|\"Polyline\"}] or shorthand [[{\"x\":0,\"y\":0,\"z\":0},...]].")] string? guideCurvesJson = null,
         CancellationToken ct = default)
     {
         var sections = JsonSerializer.Deserialize<List<LoftSection>>(sectionsJson, JsonOpts) ?? throw new ArgumentException("Invalid sectionsJson.");
-        var req = new LoftRequest(PlaneReference.Parse(basePlane), sections, isCutout);
+        IReadOnlyList<LoftGuideCurve>? guideCurves = ParseGuideCurvesJson(guideCurvesJson);
+        var req = new LoftRequest(PlaneReference.Parse(basePlane), sections, isCutout, guideCurves);
         var res = await cad.LoftProfilesAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    public static IReadOnlyList<LoftGuideCurve>? ParseGuideCurvesJson(string? guideCurvesJson)
+    {
+        if (string.IsNullOrWhiteSpace(guideCurvesJson))
+            return null;
+        string trimmed = guideCurvesJson.Trim();
+        if (string.Equals(trimmed, "null", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        using var doc = JsonDocument.Parse(trimmed);
+        if (doc.RootElement.ValueKind != JsonValueKind.Array)
+            throw new ArgumentException("guideCurvesJson must be a JSON array.", nameof(guideCurvesJson));
+
+        var result = new List<LoftGuideCurve>(doc.RootElement.GetArrayLength());
+        foreach (var el in doc.RootElement.EnumerateArray())
+        {
+            if (el.ValueKind == JsonValueKind.Array)
+            {
+                var pts = JsonSerializer.Deserialize<List<Point3D>>(el.GetRawText(), JsonOpts)
+                    ?? throw new ArgumentException("Invalid 3D point array in guideCurvesJson.", nameof(guideCurvesJson));
+                result.Add(new LoftGuideCurve(pts, "Spline"));
+            }
+            else if (el.ValueKind == JsonValueKind.Object)
+            {
+                var gc = JsonSerializer.Deserialize<LoftGuideCurve>(el.GetRawText(), JsonOpts)
+                    ?? throw new ArgumentException("Invalid guide curve object in guideCurvesJson.", nameof(guideCurvesJson));
+                string normalizedType = string.IsNullOrWhiteSpace(gc.CurveType) ? "Spline" : gc.CurveType.Trim();
+                result.Add(gc with { CurveType = normalizedType });
+            }
+            else
+            {
+                throw new ArgumentException("Each entry in guideCurvesJson must be an object {\"pointsMm\":[...]} or an array of 3D points.", nameof(guideCurvesJson));
+            }
+        }
+        return result;
     }
 
     [McpServerTool(Name = "cad_sweep_profile"), Description("Sweep a circular cross-section along a multi-point path (e.g. bent tubing, handles, O-ring grooves).")]
@@ -178,17 +228,18 @@ public sealed class AdvancedModelingTools(ICadBackend cad)
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 
-    [McpServerTool(Name = "cad_shell_body"), Description("Hollow out the active solid body into a uniform thin-walled shell, optionally removing specified 1-based open face indices from cad_query_faces.")]
+    [McpServerTool(Name = "cad_shell_body"), Description("Hollow out the active solid body into a uniform thin-walled shell, optionally removing open faces by 1-based face indices (openFaceIndicesJson) and/or directional/extremum selector (openFaceSelector: Bottom/MinZ/-Z, Top/MaxZ/+Z, Left/MinX/-X, Right/MaxX/+X, Front/MinY/-Y, Back/MaxY/+Y; comma-separated for multiple).")]
     public async Task<string> ShellBodyAsync(
         [Description("Uniform wall thickness in millimeters.")] double wallThicknessMm,
         [Description("Optional JSON array of 1-based face indices to open/remove, e.g. [6].")] string? openFaceIndicesJson = null,
         [Description("Set true to thicken outward instead of hollowing inward.")] bool outward = false,
+        [Description("Optional directional/extremum open-face selector(s), e.g. 'Bottom', 'Top', 'MinZ', 'MaxX', or comma-separated 'MinX,MaxX'.")] string? openFaceSelector = null,
         CancellationToken ct = default)
     {
-        IReadOnlyList<int>? openFaces = string.IsNullOrWhiteSpace(openFaceIndicesJson)
+        IReadOnlyList<int>? openFaces = string.IsNullOrWhiteSpace(openFaceIndicesJson) || string.Equals(openFaceIndicesJson.Trim(), "null", StringComparison.OrdinalIgnoreCase)
             ? null
             : JsonSerializer.Deserialize<List<int>>(openFaceIndicesJson);
-        var res = await cad.ShellBodyAsync(wallThicknessMm, openFaces, outward, ct);
+        var res = await cad.ShellBodyAsync(wallThicknessMm, openFaces, outward, openFaceSelector, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 

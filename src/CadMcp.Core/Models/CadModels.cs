@@ -355,10 +355,15 @@ public sealed record LoftSection(
     double CenterYMm = 0,
     IReadOnlyList<Point2D>? PolygonPointsMm = null);
 
+public sealed record LoftGuideCurve(
+    IReadOnlyList<Point3D> PointsMm,
+    string CurveType = "Spline"); // "Spline" (3D B-spline) or "Polyline" (3D line segments)
+
 public sealed record LoftRequest(
     PlaneReference BasePlane,
     IReadOnlyList<LoftSection> Sections,
-    bool IsCutout = false);
+    bool IsCutout = false,
+    IReadOnlyList<LoftGuideCurve>? GuideCurves = null);
 
 public sealed record SweepProfileRequest(
     PlaneReference PathPlane,
@@ -539,7 +544,8 @@ public sealed record InterferenceCheckResult(
     int CheckedSet1Count,
     InterferenceComparisonMode ComparisonMode,
     string Summary,
-    IReadOnlyList<InterferencePairInfo>? Pairs = null);
+    IReadOnlyList<InterferencePairInfo>? Pairs = null,
+    string? DocumentName = null);
 
 public sealed record OccurrenceTransformInfo(
     string Name,

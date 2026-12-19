@@ -37,7 +37,7 @@ public sealed class SessionTools(ICadBackend cad)
         return JsonSerializer.Serialize(doc, JsonOpts);
     }
 
-    [McpServerTool(Name = "cad_open_document"), Description("Open an existing CAD document (.par, .asm, .psm, .x_t, .x_b, .stp) in Solid Edge 2026.")]
+    [McpServerTool(Name = "cad_open_document"), Description("Open an existing CAD document (.par, .asm, .psm, .dft) in Solid Edge 2026, or auto-translate neutral CAD files (.step, .stp, .iges, .igs, .x_t, .x_b, .sat) into a new Part document.")]
     public async Task<string> OpenDocumentAsync(
         [Description("Full file path to open.")] string filePath,
         CancellationToken ct = default)

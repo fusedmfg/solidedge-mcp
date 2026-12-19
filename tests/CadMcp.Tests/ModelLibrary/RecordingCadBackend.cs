@@ -347,6 +347,14 @@ public sealed class RecordingCadBackend : ICadBackend
         return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
     }
 
+    public Task<OperationResult> MirrorBodyAsync(PlaneReference mirrorPlane, double planeOffsetMm = 0, string? bodyNameOrIndex = null, bool removeOriginal = false, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("MirrorPart");
+        _callLog.Add($"MirrorBody(plane={mirrorPlane},offset={planeOffsetMm},body={bodyNameOrIndex ?? "active"},removeOriginal={removeOriginal})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
     public Task<OperationResult> LoftProfilesAsync(LoftRequest request, CancellationToken ct = default)
     {
         EnsureActiveDoc();
@@ -365,11 +373,11 @@ public sealed class RecordingCadBackend : ICadBackend
         return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
     }
 
-    public Task<OperationResult> ShellBodyAsync(double wallThicknessMm, IReadOnlyList<int>? openFaceIndices = null, bool outward = false, CancellationToken ct = default)
+    public Task<OperationResult> ShellBodyAsync(double wallThicknessMm, IReadOnlyList<int>? openFaceIndices = null, bool outward = false, string? openFaceSelector = null, CancellationToken ct = default)
     {
         EnsureActiveDoc();
         var feat = AddFeature("ThinWall");
-        _callLog.Add($"Shell(t={wallThicknessMm},open={openFaceIndices?.Count ?? 0})");
+        _callLog.Add($"Shell(t={wallThicknessMm},open={openFaceIndices?.Count ?? 0},selector={openFaceSelector ?? "none"})");
         return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
     }
 
@@ -636,11 +644,11 @@ public sealed class RecordingCadBackend : ICadBackend
 
     // === Tier 2 Implementations ===
 
-    public Task<InterferenceCheckResult> CheckInterferenceAsync(IReadOnlyList<string>? set1Occurrences = null, IReadOnlyList<string>? set2Occurrences = null, InterferenceComparisonMode comparisonMode = InterferenceComparisonMode.Set1VsAllOther, CancellationToken ct = default)
+    public Task<InterferenceCheckResult> CheckInterferenceAsync(IReadOnlyList<string>? set1Occurrences = null, IReadOnlyList<string>? set2Occurrences = null, InterferenceComparisonMode comparisonMode = InterferenceComparisonMode.Set1VsAllOther, bool includeHidden = false, CancellationToken ct = default)
     {
         EnsureActiveDoc();
-        _callLog.Add($"CheckInterference({comparisonMode})");
-        return Task.FromResult(new InterferenceCheckResult(InterferenceStatus.NoInterference, 0, set1Occurrences?.Count ?? 1, comparisonMode, "No interference", []));
+        _callLog.Add($"CheckInterference({comparisonMode},includeHidden={includeHidden})");
+        return Task.FromResult(new InterferenceCheckResult(InterferenceStatus.NoInterference, 0, set1Occurrences?.Count ?? 1, comparisonMode, "No interference", [], _activeDoc));
     }
 
     public Task<OccurrenceTransformInfo> GetOccurrenceTransformAsync(string occurrenceName, CancellationToken ct = default)
@@ -748,11 +756,11 @@ public sealed class RecordingCadBackend : ICadBackend
         return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
     }
 
-    public Task<OperationResult> SplitBodyAsync(string bodyNameOrIndex, PlaneReference splitPlane, double planeOffsetMm = 0, CancellationToken ct = default)
+    public Task<OperationResult> SplitBodyAsync(string bodyNameOrIndex, PlaneReference splitPlane, double planeOffsetMm = 0, string? exportDirectory = null, string? exportPrefix = null, string? exportFormat = null, CancellationToken ct = default)
     {
         EnsureActiveDoc();
         var feat = AddFeature("SplitBody");
-        _callLog.Add($"SplitBody({bodyNameOrIndex},{splitPlane},{planeOffsetMm})");
+        _callLog.Add($"SplitBody({bodyNameOrIndex},{splitPlane},{planeOffsetMm},exportDir={exportDirectory ?? "none"},fmt={exportFormat ?? "default"})");
         return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
     }
 

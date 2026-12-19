@@ -539,6 +539,78 @@ public sealed partial class SolidEdgeBackend
             return new OperationResult(true, $"Mirrored {featArray.Length} feature(s) across {request.MirrorPlane}.", ComInterop.TryGetName(mirror, "MirrorCopy"));
         }, ct);
 
+    public Task<OperationResult> MirrorBodyAsync(
+        PlaneReference mirrorPlane,
+        double planeOffsetMm = 0,
+        string? bodyNameOrIndex = null,
+        bool removeOriginal = false,
+        CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (!double.IsFinite(planeOffsetMm))
+                throw new ArgumentOutOfRangeException(nameof(planeOffsetMm), "Mirror plane offset must be a finite number.");
+
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "MirrorBody", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(MirrorBodyAsync));
+            ReferenceResolver.EnsureOrderedMode(doc);
+
+            dynamic model;
+            string bodyLabel;
+            if (string.IsNullOrWhiteSpace(bodyNameOrIndex))
+            {
+                model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
+                bodyLabel = ComInterop.TryGetName((object)model, "Body_1");
+            }
+            else
+            {
+                var (resolvedIdx, resolvedModel) = ReferenceResolver.ResolveModelByNameOrIndex((object)doc, bodyNameOrIndex, requireBody: true);
+                model = resolvedModel;
+                model.ActivateBody();
+                bodyLabel = ComInterop.TryGetName((object)model, $"Body_{resolvedIdx}");
+            }
+
+            double volBeforeMm3 = 0;
+            try { volBeforeMm3 = Math.Round((double)model.Body.Volume * 1e9, 4); }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not read body volume before MirrorBody."); }
+
+            dynamic plane = ReferenceResolver.ResolveRefPlane(doc, mirrorPlane, planeOffsetMm);
+
+            dynamic? mirror;
+            if (!removeOriginal && string.IsNullOrWhiteSpace(bodyNameOrIndex) && (int)doc.Models.Count == 1)
+            {
+                mirror = model.MirrorParts.Add(plane);
+            }
+            else
+            {
+                object?[] args = [plane, 1, ComInterop.ToDispatchArray((object)model.Body), removeOriginal];
+                mirror = ComInterop.InvokeByRef((object)model.MirrorParts, "AddByBodies", [2], _logger, args);
+            }
+
+            if (mirror is null)
+                throw new InvalidOperationException($"Solid Edge failed to mirror body '{bodyLabel}' across {mirrorPlane}.");
+
+            ReferenceResolver.ValidateFeatureStatus(mirror, "MirrorPart");
+
+            double volAfterMm3;
+            try { volAfterMm3 = Math.Round((double)model.Body.Volume * 1e9, 4); }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException($"MirrorBody could not read resulting body volume for '{bodyLabel}'.", ex);
+            }
+
+            if (volAfterMm3 <= 0)
+                throw new InvalidOperationException($"MirrorBody produced an invalid/empty body (volume={volAfterMm3:F4} mm³).");
+
+            ReferenceResolver.FitActiveView(doc);
+            string featName = ComInterop.TryGetName(mirror, "MirrorPart");
+            return new OperationResult(
+                true,
+                $"Mirrored body '{bodyLabel}' across {mirrorPlane} (offset {planeOffsetMm:F2} mm, removeOriginal={removeOriginal}; volume {volBeforeMm3:F2} -> {volAfterMm3:F2} mm³).",
+                featName,
+                new { Body = bodyLabel, RemoveOriginal = removeOriginal, VolumeBeforeMm3 = volBeforeMm3, VolumeAfterMm3 = volAfterMm3 });
+        }, ct);
+
     // --- Advanced Solid Features (Loft, Sweep, Shell, Draft, Rib, Datum) ---
 
     public Task<OperationResult> LoftProfilesAsync(LoftRequest request, CancellationToken ct = default) =>
@@ -586,9 +658,56 @@ public sealed partial class SolidEdgeBackend
                 }
             }
 
+            // Pre-validate optional 3D guide curves before mutating document state (#46)
+            if (request.GuideCurves is { Count: > 0 })
+            {
+                for (int gi = 0; gi < request.GuideCurves.Count; gi++)
+                {
+                    var gc = request.GuideCurves[gi] ?? throw new ArgumentException($"Loft guide curve #{gi + 1} cannot be null.", nameof(request));
+                    string curveType = string.IsNullOrWhiteSpace(gc.CurveType) ? "Spline" : gc.CurveType.Trim();
+                    if (!curveType.Equals("Spline", StringComparison.OrdinalIgnoreCase) &&
+                        !curveType.Equals("Polyline", StringComparison.OrdinalIgnoreCase))
+                        throw new ArgumentException($"Unsupported loft guide curve #{gi + 1} CurveType '{gc.CurveType}'. Expected 'Spline' or 'Polyline'.", nameof(request));
+                    if (gc.PointsMm is null || gc.PointsMm.Count < 2)
+                        throw new ArgumentException($"Loft guide curve #{gi + 1} requires at least 2 3D points.", nameof(request));
+                    for (int pi = 0; pi < gc.PointsMm.Count; pi++)
+                    {
+                        var pt = gc.PointsMm[pi] ?? throw new ArgumentException($"Loft guide curve #{gi + 1} point #{pi + 1} cannot be null.", nameof(request));
+                        if (!double.IsFinite(pt.X) || !double.IsFinite(pt.Y) || !double.IsFinite(pt.Z))
+                            throw new ArgumentOutOfRangeException(nameof(request), $"Loft guide curve #{gi + 1} point #{pi + 1} has non-finite coordinates.");
+                        if (pi > 0)
+                        {
+                            var prev = gc.PointsMm[pi - 1];
+                            double dx = pt.X - prev.X, dy = pt.Y - prev.Y, dz = pt.Z - prev.Z;
+                            if (Math.Sqrt(dx * dx + dy * dy + dz * dz) < 1e-6)
+                                throw new ArgumentException($"Loft guide curve #{gi + 1} has coincident consecutive points at indices {pi - 1} and {pi}.", nameof(request));
+                        }
+                    }
+
+                    // Solid Edge AddLoftedProtrusion / LoftedProtrusions.AddSimple accepts open planar Profile guide curves.
+                    // Validate coplanarity along a constant-X, constant-Y, or constant-Z plane upfront before mutating the document.
+                    const double planarTol = 1e-4;
+                    bool isPlanar =
+                        gc.PointsMm.All(p => Math.Abs(p.X - gc.PointsMm[0].X) <= planarTol) ||
+                        gc.PointsMm.All(p => Math.Abs(p.Y - gc.PointsMm[0].Y) <= planarTol) ||
+                        gc.PointsMm.All(p => Math.Abs(p.Z - gc.PointsMm[0].Z) <= planarTol);
+                    if (!isPlanar)
+                        throw new ArgumentException(
+                            $"Loft guide curve #{gi + 1} must lie on a constant-X, constant-Y, or constant-Z plane (e.g. centerline dorsal/ventral keel or side profile rail) for Solid Edge AddLoftedProtrusion.",
+                            nameof(request));
+                }
+            }
+
             dynamic doc = GetActiveDoc();
             ReferenceResolver.RequireDocumentType(doc, "LoftProfiles", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
             ReferenceResolver.EnsureOrderedMode(doc);
+
+            // When guide curves are provided (#46), build open planar guide Profiles and pass them to
+            // Solid Edge's Models.AddLoftedProtrusion / LoftedProtrusions.AddSimple with full rollback on error.
+            if (request.GuideCurves is { Count: > 0 })
+            {
+                return LoftProfilesWithGuideCurvesOnSta((object)doc, request);
+            }
 
             var sections = new object[request.Sections.Count];
             var sectionTypes = new object[request.Sections.Count];
@@ -654,6 +773,214 @@ public sealed partial class SolidEdgeBackend
             ReferenceResolver.FitActiveView(doc);
             return new OperationResult(true, $"Created {request.Sections.Count}-section lofted {(request.IsCutout ? "cutout" : "protrusion")}.", featName);
         }, ct);
+
+    private OperationResult LoftProfilesWithGuideCurvesOnSta(object docObj, LoftRequest request)
+    {
+        dynamic doc = docObj;
+        bool hadExistingBody = (int)doc.Models.Count > 0 && !IsPendingNewBody(doc);
+        if (request.IsCutout && !hadExistingBody)
+            throw new InvalidOperationException("Cannot create a lofted cutout on an empty part or pending new body.");
+
+        dynamic? existingTargetModel = hadExistingBody ? ReferenceResolver.GetPrimaryModel(doc, requireBody: true) : null;
+
+        int n = request.Sections.Count;
+        var builtSections = new List<BuiltProfile>(n);
+        var createdSketches = new List<dynamic>();
+        var createdProfiles = new List<dynamic>();
+        var guideCurveObjs = new List<object>();
+
+        try
+        {
+            // Build sections via SketchProfileBuilder (same path as standard loft) and planar guide profiles
+            // so Solid Edge's native Models.AddLoftedProtrusion / LoftedProtrusions.AddSimple handles guide rails directly (#46).
+            var sections = new object[n];
+            var sectionTypes = new object[n];
+            var origins = new object[n];
+            var segMaps = new object[n];
+
+            for (int i = 0; i < n; i++)
+            {
+                var s = request.Sections[i];
+                dynamic rp = ReferenceResolver.ResolveRefPlane(doc, request.BasePlane, s.PlaneOffsetMm);
+                var builder = SketchProfileBuilder.Begin(doc, rp, _logger);
+
+                if (s.ShapeType.Equals("Circle", StringComparison.OrdinalIgnoreCase))
+                    builder.AddCircle(s.CenterXMm, s.CenterYMm, s.DiameterMm!.Value);
+                else if (s.ShapeType.Equals("Rectangle", StringComparison.OrdinalIgnoreCase))
+                    builder.AddRectangle(s.CenterXMm, s.CenterYMm, s.WidthMm!.Value, s.DepthMm!.Value);
+                else if (s.ShapeType.Equals("Ellipse", StringComparison.OrdinalIgnoreCase))
+                    builder.AddEllipse(s.CenterXMm, s.CenterYMm, s.WidthMm!.Value, s.DepthMm!.Value);
+                else if (s.ShapeType.Equals("Spline", StringComparison.OrdinalIgnoreCase))
+                    builder.AddClosedBSpline(s.PolygonPointsMm!);
+                else
+                    builder.AddClosedPolygon(s.PolygonPointsMm!);
+
+                var built = builder.CompleteClosed($"LoftSection_{i + 1}");
+                built.Hide();
+                builtSections.Add(built);
+                sections[i] = built.Profile;
+                sectionTypes[i] = SeConstants.IgProfileBasedCrossSection;
+                origins[i] = built.OriginOnCurveM;
+                segMaps[i] = 0;
+            }
+
+            foreach (var gc in request.GuideCurves!)
+            {
+                string curveType = string.IsNullOrWhiteSpace(gc.CurveType) ? "Spline" : gc.CurveType.Trim();
+                bool usePolyline = curveType.Equals("Polyline", StringComparison.OrdinalIgnoreCase) || gc.PointsMm.Count == 2;
+                if (!TryBuildPlanarGuideProfile(doc, gc, usePolyline, out object? guideSk, out object? guideProf))
+                    throw new ArgumentException("Loft guide curve must lie on a constant-X, constant-Y, or constant-Z plane.", nameof(request));
+
+                createdSketches.Add(guideSk!);
+                createdProfiles.Add(guideProf!);
+                guideCurveObjs.Add(guideProf!);
+            }
+
+            string featName;
+            object guideArr = guideCurveObjs.ToArray();
+            if (!hadExistingBody)
+            {
+                dynamic model = ComInterop.Invoke((object)doc.Models, "AddLoftedProtrusion", _logger,
+                    sections.Length, sections, sectionTypes, origins, segMaps,
+                    SeConstants.IgRight,
+                    SeConstants.IgNone, 0.0, ComInterop.NullDispatch,
+                    SeConstants.IgNone, 0.0, ComInterop.NullDispatch,
+                    SeConstants.IgNone, 0.0,
+                    SeConstants.IgNone, 0.0,
+                    guideCurveObjs.Count, guideArr)!;
+                ReferenceResolver.ValidateBaseModel(model, "GuidedLoftedProtrusion");
+                ClearPendingNewBody(doc);
+                featName = ComInterop.TryGetName(model, "LoftedProtrusion");
+            }
+            else
+            {
+                object targetColl = request.IsCutout ? (object)existingTargetModel!.LoftedCutouts : (object)existingTargetModel!.LoftedProtrusions;
+                int materialSide = request.IsCutout ? SeConstants.IgLeft : SeConstants.IgRight;
+                dynamic feat = ComInterop.Invoke(targetColl, "AddSimple", _logger,
+                    sections.Length, sections, sectionTypes, origins,
+                    materialSide,
+                    SeConstants.IgNone,
+                    SeConstants.IgNone,
+                    guideCurveObjs.Count, guideArr)!;
+                ReferenceResolver.ValidateFeatureStatus(feat, request.IsCutout ? "GuidedLoftedCutout" : "GuidedLoftedProtrusion");
+                featName = ComInterop.TryGetName(feat, request.IsCutout ? "LoftedCutout" : "LoftedProtrusion");
+            }
+
+            foreach (var p in createdProfiles)
+            {
+                try { p.Visible = false; }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not hide guided loft guide profile."); }
+            }
+
+            ReferenceResolver.FitActiveView(doc);
+            return new OperationResult(
+                true,
+                $"Created {n}-section guided loft {(request.IsCutout ? "cutout" : "protrusion")} with {request.GuideCurves!.Count} guide curve(s).",
+                featName,
+                new { SectionCount = n, GuideCurveCount = request.GuideCurves!.Count });
+        }
+        catch
+        {
+            for (int k = createdSketches.Count - 1; k >= 0; k--)
+            {
+                try { createdSketches[k].Delete(); }
+                catch (Exception delEx) { _logger.LogDebug(delEx, "Could not delete orphaned guided loft guide sketch during rollback."); }
+            }
+            for (int k = builtSections.Count - 1; k >= 0; k--)
+            {
+                try { ((dynamic)builtSections[k].Profile).Parent.Delete(); }
+                catch (Exception delEx) { _logger.LogDebug(delEx, "Could not delete orphaned guided loft section profile set during rollback."); }
+            }
+            throw;
+        }
+    }
+
+    private bool TryBuildPlanarGuideProfile(dynamic doc, LoftGuideCurve gc, bool usePolyline, out object? sketchObj, out object? profileObj)
+    {
+        sketchObj = null;
+        profileObj = null;
+        var pts = gc.PointsMm;
+        const double tol = 1e-4;
+
+        bool constX = pts.All(p => Math.Abs(p.X - pts[0].X) <= tol);
+        bool constY = pts.All(p => Math.Abs(p.Y - pts[0].Y) <= tol);
+        bool constZ = pts.All(p => Math.Abs(p.Z - pts[0].Z) <= tol);
+        if (!constX && !constY && !constZ)
+            return false;
+
+        // Map world (X,Y,Z) to Solid Edge's verified RefPlane sketch (u,v) coordinates:
+        // TopXY (1): normal +Z, u=+X, v=+Y
+        // RightYZ (2): normal +X, u=+Y, v=+Z
+        // FrontXZ (3): normal -Y, u=+X, v=+Z (offset along -Y, so offsetMm = -Y)
+        PlaneReference planeRef;
+        double offsetMm;
+        var pts2d = new List<Point2D>(pts.Count);
+        if (constX)
+        {
+            planeRef = PlaneReference.FromStandard(StandardPlane.RightYZ);
+            offsetMm = pts[0].X;
+            foreach (var p in pts) pts2d.Add(new Point2D(p.Y, p.Z));
+        }
+        else if (constY)
+        {
+            planeRef = PlaneReference.FromStandard(StandardPlane.FrontXZ);
+            offsetMm = -pts[0].Y;
+            foreach (var p in pts) pts2d.Add(new Point2D(p.X, p.Z));
+        }
+        else
+        {
+            planeRef = PlaneReference.FromStandard(StandardPlane.TopXY);
+            offsetMm = pts[0].Z;
+            foreach (var p in pts) pts2d.Add(new Point2D(p.X, p.Y));
+        }
+
+        dynamic rp = ReferenceResolver.ResolveRefPlane(doc, planeRef, offsetMm);
+        dynamic sketch = doc.Sketches.Add();
+        try
+        {
+            dynamic profile = sketch.Profiles.Add(rp);
+
+            if (usePolyline)
+            {
+                dynamic? prevLine = null;
+                for (int i = 0; i < pts2d.Count - 1; i++)
+                {
+                    dynamic line = profile.Lines2d.AddBy2Points(
+                        SeConstants.MmToM(pts2d[i].X), SeConstants.MmToM(pts2d[i].Y),
+                        SeConstants.MmToM(pts2d[i + 1].X), SeConstants.MmToM(pts2d[i + 1].Y));
+                    if (prevLine is not null)
+                        profile.Relations2d.AddKeypoint(prevLine, SeConstants.IgLineEnd, line, SeConstants.IgLineStart);
+                    prevLine = line;
+                }
+            }
+            else
+            {
+                double[] coordsM = new double[pts2d.Count * 2];
+                for (int i = 0; i < pts2d.Count; i++)
+                {
+                    coordsM[i * 2] = SeConstants.MmToM(pts2d[i].X);
+                    coordsM[i * 2 + 1] = SeConstants.MmToM(pts2d[i].Y);
+                }
+                int order = Math.Min(3, pts2d.Count);
+                Array coordArr = coordsM;
+                profile.BSplineCurves2d.AddByPoints(order, pts2d.Count, ref coordArr);
+            }
+
+            int endStatus = Convert.ToInt32(profile.End(SeConstants.IgProfileOpen));
+            if (endStatus != 0)
+                _logger.LogDebug("Guided loft open profile.End(IgProfileOpen) returned status {Status}.", endStatus);
+
+            sketchObj = (object)sketch;
+            profileObj = (object)profile;
+            return true;
+        }
+        catch
+        {
+            try { sketch.Delete(); }
+            catch (Exception delEx) { _logger.LogDebug(delEx, "Could not delete failed planar guide sketch during rollback."); }
+            throw;
+        }
+    }
 
     public Task<OperationResult> SweepProfileAsync(SweepProfileRequest request, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
@@ -733,28 +1060,229 @@ public sealed partial class SolidEdgeBackend
             return new OperationResult(true, $"Swept Ø{request.SectionDiameterMm:F2} mm section along {request.PathPointsMm.Count}-point path.", featName);
         }, ct);
 
-    public Task<OperationResult> ShellBodyAsync(double wallThicknessMm, IReadOnlyList<int>? openFaceIndices = null, bool outward = false, CancellationToken ct = default) =>
+    internal readonly record struct ShellFaceCandidate(
+        int Index,
+        Point3D MinMm,
+        Point3D MaxMm,
+        Point3D CentroidMm,
+        double AreaMm2,
+        Point3D? Normal);
+
+    internal static IReadOnlyList<(string Token, double DirX, double DirY, double DirZ)> ParseOpenFaceSelectors(string? openFaceSelector)
+    {
+        if (string.IsNullOrWhiteSpace(openFaceSelector))
+            return [];
+        string trimmed = openFaceSelector.Trim();
+        if (string.Equals(trimmed, "null", StringComparison.OrdinalIgnoreCase))
+            return [];
+
+        string[] tokens = trimmed.Split([',', ';', '|'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (tokens.Length == 0)
+            throw new ArgumentException($"openFaceSelector '{openFaceSelector}' contains no valid selector tokens.", nameof(openFaceSelector));
+
+        var result = new List<(string Token, double DirX, double DirY, double DirZ)>(tokens.Length);
+        foreach (string raw in tokens)
+        {
+            string key = raw.Trim().ToUpperInvariant().Replace("_", "").Replace(" ", "");
+            (double dx, double dy, double dz) = key switch
+            {
+                "BOTTOM" or "MINZ" or "-Z" or "NEGZ" => (0.0, 0.0, -1.0),
+                "TOP" or "MAXZ" or "+Z" or "POSZ" => (0.0, 0.0, 1.0),
+                "LEFT" or "MINX" or "-X" or "NEGX" => (-1.0, 0.0, 0.0),
+                "RIGHT" or "MAXX" or "+X" or "POSX" => (1.0, 0.0, 0.0),
+                "FRONT" or "MINY" or "-Y" or "NEGY" => (0.0, -1.0, 0.0),
+                "BACK" or "MAXY" or "+Y" or "POSY" => (0.0, 1.0, 0.0),
+                _ => throw new ArgumentException(
+                    $"Unsupported openFaceSelector '{raw}'. Expected Bottom/MinZ/-Z, Top/MaxZ/+Z, Left/MinX/-X, Right/MaxX/+X, Front/MinY/-Y, or Back/MaxY/+Y (comma-separated for multiple).",
+                    nameof(openFaceSelector))
+            };
+            result.Add((raw.Trim(), dx, dy, dz));
+        }
+        return result;
+    }
+
+    internal static IReadOnlyList<int> SelectOpenFaceIndices(
+        IReadOnlyList<ShellFaceCandidate> faces,
+        IReadOnlyList<(string Token, double DirX, double DirY, double DirZ)> selectors)
+    {
+        if (faces.Count == 0 || selectors.Count == 0)
+            return [];
+
+        var selected = new List<int>();
+        var seen = new HashSet<int>();
+
+        static double ExtremumScore(ShellFaceCandidate f, double dx, double dy, double dz)
+        {
+            if (dx > 0) return f.MaxMm.X;
+            if (dx < 0) return -f.MinMm.X;
+            if (dy > 0) return f.MaxMm.Y;
+            if (dy < 0) return -f.MinMm.Y;
+            if (dz > 0) return f.MaxMm.Z;
+            return -f.MinMm.Z;
+        }
+
+        static double CentroidScore(ShellFaceCandidate f, double dx, double dy, double dz) =>
+            f.CentroidMm.X * dx + f.CentroidMm.Y * dy + f.CentroidMm.Z * dz;
+
+        static double NormalDot(ShellFaceCandidate f, double dx, double dy, double dz) =>
+            f.Normal is null ? double.NaN : (f.Normal.X * dx + f.Normal.Y * dy + f.Normal.Z * dz);
+
+        foreach (var (_, dx, dy, dz) in selectors)
+        {
+            // 1. Prefer faces whose outward normal aligns with the selector direction (dot >= 0.7, ~45 deg).
+            var aligned = faces.Where(f =>
+            {
+                double dot = NormalDot(f, dx, dy, dz);
+                return double.IsFinite(dot) && dot >= 0.7;
+            }).ToList();
+
+            if (aligned.Count > 0)
+            {
+                double bestExtremum = aligned.Max(f => ExtremumScore(f, dx, dy, dz));
+                // Include coplanar/split faces on the exact same extremum plane (within 0.1 mm), e.g. mirrored half-bodies
+                var extremumFaces = aligned
+                    .Where(f => bestExtremum - ExtremumScore(f, dx, dy, dz) <= 0.1)
+                    .OrderByDescending(f => f.AreaMm2)
+                    .ToList();
+                foreach (var f in extremumFaces)
+                {
+                    if (seen.Add(f.Index))
+                        selected.Add(f.Index);
+                }
+                continue;
+            }
+
+            // 2. Fallback for curved/non-planar faces where no face normal exceeds 0.7:
+            // pick the face(s) touching the body extremum (within 0.1 mm of the winning extremum face)
+            // ordered by normal alignment, centroid projection, and area.
+            double bodyBest = faces.Max(f => ExtremumScore(f, dx, dy, dz));
+            var nearExtremum = faces.Where(f => bodyBest - ExtremumScore(f, dx, dy, dz) <= 0.5).ToList();
+            ShellFaceCandidate best = nearExtremum
+                .OrderByDescending(f =>
+                {
+                    double dot = NormalDot(f, dx, dy, dz);
+                    return double.IsFinite(dot) ? dot : double.NegativeInfinity;
+                })
+                .ThenByDescending(f => CentroidScore(f, dx, dy, dz))
+                .ThenByDescending(f => f.AreaMm2)
+                .First();
+
+            double bestScore = ExtremumScore(best, dx, dy, dz);
+            foreach (var f in nearExtremum.Where(f => Math.Abs(ExtremumScore(f, dx, dy, dz) - bestScore) <= 0.1))
+            {
+                if (seen.Add(f.Index))
+                    selected.Add(f.Index);
+            }
+        }
+
+        return selected;
+    }
+
+    private Point3D? TryReadFaceUnitNormal(dynamic face)
+    {
+        try
+        {
+            object?[] rangeArgs = [new double[2], new double[2]];
+            ComInterop.InvokeByRef((object)face, "GetParamRange", [0, 1], _logger, rangeArgs);
+            if (rangeArgs[0] is not double[] minP || rangeArgs[1] is not double[] maxP || minP.Length < 2 || maxP.Length < 2)
+                return null;
+
+            double[] midP = [(minP[0] + maxP[0]) * 0.5, (minP[1] + maxP[1]) * 0.5];
+            object?[] normArgs = [1, midP, new double[3]];
+            ComInterop.InvokeByRef((object)face, "GetNormal", [1, 2], _logger, normArgs);
+            if (normArgs[2] is not double[] n || n.Length < 3)
+                return null;
+
+            double len = Math.Sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+            if (!double.IsFinite(len) || len < 1e-9)
+                return null;
+
+            return new Point3D(n[0] / len, n[1] / len, n[2] / len);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not read Face.GetNormal during ShellBody openFaceSelector resolution.");
+            return null;
+        }
+    }
+
+    public Task<OperationResult> ShellBodyAsync(
+        double wallThicknessMm,
+        IReadOnlyList<int>? openFaceIndices = null,
+        bool outward = false,
+        string? openFaceSelector = null,
+        CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
+            if (!double.IsFinite(wallThicknessMm) || wallThicknessMm <= 0)
+                throw new ArgumentOutOfRangeException(nameof(wallThicknessMm), "Wall thickness must be a finite positive number.");
+
+            var parsedSelectors = ParseOpenFaceSelectors(openFaceSelector);
+
             dynamic doc = GetActiveDoc();
             ReferenceResolver.RequireDocumentType(doc, "ShellBody", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
             EnsureNoPendingNewBody(doc, nameof(ShellBodyAsync));
             ReferenceResolver.EnsureOrderedMode(doc);
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             dynamic allFaces = model.Body.Faces(SeConstants.IgQueryAll);
+            int faceCount = (int)allFaces.Count;
+
+            var resolvedIndices = new List<int>();
+            var seen = new HashSet<int>();
+
+            if (openFaceIndices is { Count: > 0 })
+            {
+                for (int i = 0; i < openFaceIndices.Count; i++)
+                {
+                    int idx = openFaceIndices[i];
+                    if (idx < 1 || idx > faceCount)
+                        throw new ArgumentOutOfRangeException(nameof(openFaceIndices), $"Face index {idx} is out of range (1..{faceCount}).");
+                    if (seen.Add(idx))
+                        resolvedIndices.Add(idx);
+                }
+            }
+
+            if (parsedSelectors.Count > 0)
+            {
+                var candidates = new List<ShellFaceCandidate>(faceCount);
+                for (int i = 1; i <= faceCount; i++)
+                {
+                    dynamic face = allFaces.Item(i);
+                    double areaMm2 = 0;
+                    try { areaMm2 = Math.Round((double)face.Area * 1e6, 4); }
+                    catch (Exception ex) { _logger.LogDebug(ex, "Could not read Face[{Index}].Area.", i); }
+
+                    Array minPt = Array.CreateInstance(typeof(double), 3);
+                    Array maxPt = Array.CreateInstance(typeof(double), 3);
+                    face.GetExactRange(ref minPt, ref maxPt);
+                    var min = TopologyQueryService.ToPoint3DMm(minPt);
+                    var max = TopologyQueryService.ToPoint3DMm(maxPt);
+                    var centroid = new Point3D(
+                        Math.Round((min.X + max.X) / 2.0, 4),
+                        Math.Round((min.Y + max.Y) / 2.0, 4),
+                        Math.Round((min.Z + max.Z) / 2.0, 4));
+                    Point3D? normal = TryReadFaceUnitNormal(face);
+                    candidates.Add(new ShellFaceCandidate(i, min, max, centroid, areaMm2, normal));
+                }
+
+                var selectorMatches = SelectOpenFaceIndices(candidates, parsedSelectors);
+                if (selectorMatches.Count == 0)
+                    throw new InvalidOperationException($"openFaceSelector '{openFaceSelector}' did not match any faces on the active body ({faceCount} total face(s)).");
+
+                foreach (int idx in selectorMatches)
+                {
+                    if (seen.Add(idx))
+                        resolvedIndices.Add(idx);
+                }
+            }
 
             int side = outward ? SeConstants.IgOutside : SeConstants.IgInside;
             dynamic thinWall;
-            if (openFaceIndices is { Count: > 0 })
+            if (resolvedIndices.Count > 0)
             {
-                int faceCount = (int)allFaces.Count;
-                var openArr = new object[openFaceIndices.Count];
-                for (int i = 0; i < openFaceIndices.Count; i++)
-                {
-                    if (openFaceIndices[i] < 1 || openFaceIndices[i] > faceCount)
-                        throw new ArgumentOutOfRangeException(nameof(openFaceIndices), $"Face index {openFaceIndices[i]} is out of range (1..{faceCount}).");
-                    openArr[i] = allFaces.Item(openFaceIndices[i]);
-                }
+                var openArr = new object[resolvedIndices.Count];
+                for (int i = 0; i < resolvedIndices.Count; i++)
+                    openArr[i] = allFaces.Item(resolvedIndices[i]);
                 thinWall = model.Thinwalls.Add(side, SeConstants.MmToM(wallThicknessMm), openArr);
             }
             else
@@ -762,7 +1290,12 @@ public sealed partial class SolidEdgeBackend
                 thinWall = model.Thinwalls.Add(side, SeConstants.MmToM(wallThicknessMm));
             }
             ReferenceResolver.ValidateFeatureStatus(thinWall, "ThinWall");
-            return new OperationResult(true, $"Shelled body to {wallThicknessMm:F2} mm wall thickness ({openFaceIndices?.Count ?? 0} open face(s)).", ComInterop.TryGetName(thinWall, "ThinWall"));
+            string selectorNote = string.IsNullOrWhiteSpace(openFaceSelector) ? "" : $", selector='{openFaceSelector}'";
+            return new OperationResult(
+                true,
+                $"Shelled body to {wallThicknessMm:F2} mm wall thickness ({resolvedIndices.Count} open face(s){selectorNote}).",
+                ComInterop.TryGetName(thinWall, "ThinWall"),
+                new { WallThicknessMm = wallThicknessMm, Outward = outward, OpenFaceIndices = resolvedIndices, OpenFaceSelector = openFaceSelector });
         }, ct);
 
     public Task<OperationResult> AddDraftAsync(PlaneReference draftPlane, IReadOnlyList<int> faceIndices, double angleDegrees, CancellationToken ct = default) =>
