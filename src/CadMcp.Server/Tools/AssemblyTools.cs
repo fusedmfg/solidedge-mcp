@@ -425,11 +425,13 @@ public sealed class AssemblyTools(ICadBackend cad)
         [Description("Optional RGB green component (0.0..1.0).")] double? green = null,
         [Description("Optional RGB blue component (0.0..1.0).")] double? blue = null,
         [Description("Generate 3D solid physical conductor geometry along the path (default true).")] bool createPhysicalConductor = true,
+        [Description("Optional custom wire name (e.g. 'Wire-MC-9 Neg', 'Arm Motor Pos').")] string? name = null,
+        [Description("Optional extra added cut length in mm (e.g. 500.0 for vertical elevator travel slack; overrides global adders when > 0).")] double addedLengthMm = 0.0,
         CancellationToken ct = default)
     {
         var waypoints = JsonSerializer.Deserialize<List<Point3D>>(waypointsJson, JsonOpts)
             ?? throw new ArgumentException("Invalid waypointsJson.", nameof(waypointsJson));
-        var req = new WireHarnessConductorRequest(waypoints, outerDiameterMm, description, red, green, blue, createPhysicalConductor);
+        var req = new WireHarnessConductorRequest(waypoints, outerDiameterMm, description, red, green, blue, createPhysicalConductor, name, addedLengthMm);
         var res = await cad.AddWireHarnessConductorAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }

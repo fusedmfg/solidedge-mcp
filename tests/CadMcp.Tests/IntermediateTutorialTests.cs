@@ -42,6 +42,44 @@ public sealed class IntermediateTutorialTests
     }
 
     [Fact]
+    public async Task AssemblyTools_AddWireHarnessConductor_SupportsNameAndAddedLengthMm()
+    {
+        var mock = new CadMcp.Tests.ModelLibrary.RecordingCadBackend();
+        await mock.CreateNewAssemblyAsync();
+        var tools = new AssemblyTools(mock);
+        string json = """[{"x":0,"y":0,"z":0},{"x":60,"y":20,"z":15}]""";
+        string result = await tools.AddWireHarnessConductorAsync(
+            json,
+            outerDiameterMm: 3.2,
+            description: "12AWG_Stranded_Red",
+            red: 0.9, green: 0.1, blue: 0.1,
+            name: "Arm Motor Pos",
+            addedLengthMm: 500.0);
+        Assert.Contains("\"Success\": true", result, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Arm Motor Pos", result);
+        Assert.Contains(mock.CallLog, e => e.Contains("+500mm", StringComparison.Ordinal));
+
+        string listJson = await tools.ListWireHarnessAsync();
+        Assert.Contains("\"Name\": \"Arm Motor Pos\"", listJson);
+        Assert.Contains("\"CutLengthMm\": 620", listJson);
+    }
+
+    [Theory]
+    [InlineData(-10.0)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public async Task SolidEdgeBackend_AddWireHarnessConductor_RejectsInvalidAddedLength(double invalidAddedLengthMm)
+    {
+        await using var backend = LiveTestBackendFactory.Create();
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            backend.AddWireHarnessConductorAsync(new WireHarnessConductorRequest(
+                [new(0, 0, 0), new(50, 0, 0)],
+                OuterDiameterMm: 3.0,
+                AddedLengthMm: invalidAddedLengthMm)));
+    }
+
+    [Fact]
     public async Task EngineeringTools_CreateGear_AcceptsRotationOffsetDeg()
     {
         var mock = new CadMcp.Tests.ModelLibrary.RecordingCadBackend();
@@ -1348,10 +1386,12 @@ public sealed class IntermediateTutorialTests
     }
 
     /// <summary>
-    /// Intermediate Tutorial #7: Introduction to Wiring Your FIRST Robot (coordinates with Tier 9 #12)
-    /// FRC electrical control board with 12V battery, Power Distribution Panel, roboRIO,
-    /// and 2 motor controllers, wired with 5 color-coded 3D physical harness conductors
-    /// using G7 cad_add_wire_harness_conductor + cad_list_wire_harness.
+    /// Authentic Tutorial 10: Introduction to Wiring your FIRST Robot (Team 3339 BumbleB, docs/tutorials/10-first-robot-wiring.md)
+    /// Models the BumbleB electrical deck, PDP, Motor Controllers (MC-9, MC-10), Connector Stack,
+    /// Arm/Elevator/Drive Motors, and 5mm Zip-Tie routing clips; routes 12-AWG color-coded physical
+    /// conductors (White/Green MC wires + Red/Black motor wires through trunk bundle) with G13 custom
+    /// names &amp; +500.0 mm vertical-lift added cut length on Arm Motor wires, verifies the harness cut-list
+    /// report, creates Wiring / Left Side Wiring assembly configurations, and renders 1280x720.
     /// </summary>
     [Fact]
     [Trait("Category", "Live")]
@@ -1361,109 +1401,166 @@ public sealed class IntermediateTutorialTests
             return;
 
         string tmpDir = Path.Combine(Path.GetTempPath(), $"se_tut_i07_{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tmpDir);
-        string renderPath = ResolveRenderPath(tmpDir, "intermediate-07-robot-wiring.png");
-
         await using var backend = LiveTestBackendFactory.Create();
-        await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
 
         try
         {
-            // Part 1: Polycarbonate Control Board Deck (240 x 160 x 5 mm)
-            string deckPath = Path.Combine(tmpDir, "ControlBoardDeck.par");
+            Directory.CreateDirectory(tmpDir);
+            string renderPath = ResolveRenderPath(tmpDir, "intermediate-07-robot-wiring.png");
+            await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
+
+            // Part 1: Polycarbonate Control Board Deck (260 x 180 x 5 mm with mounting slots)
+            string deckPath = Path.Combine(tmpDir, "Control_Board_Deck.par");
             await backend.CreateNewPartAsync();
-            await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(240.0, 160.0, 5.0, Direction: ExtrudeDirection.Negative));
-            await backend.AddChamferAllEdgesAsync(1.5);
-            await backend.SetFaceStyleAsync(new FaceStyleRequest("BoardSlate", FaceStyleTarget.Body, Red: 0.26, Green: 0.29, Blue: 0.34));
-            await backend.SaveDocumentAsync(deckPath);
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(260.0, 180.0, 5.0, Direction: ExtrudeDirection.Negative))).Success);
+            Assert.True((await backend.ExtrudeSlotAsync(new ExtrudeSlotRequest(
+                new Point2D(-20, -68), new Point2D(20, -68), SlotWidthMm: 8.0, DepthMm: 8.0,
+                Plane: PlaneReference.TopXY, PlaneOffsetMm: 1.0, Direction: ExtrudeDirection.Negative, IsCutout: true))).Success);
+            Assert.True((await backend.AddChamferAllEdgesAsync(1.2)).Success);
+            await backend.SetMaterialAsync("Aluminum, 6061-T6");
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("BumbleB_Deck_Slate", FaceStyleTarget.Body, Red: 0.24, Green: 0.27, Blue: 0.32));
+            Assert.True((await backend.SaveDocumentAsync(deckPath)).Success);
             await backend.CloseDocumentAsync(false);
 
-            // Part 2: 12V SLA Robot Battery
-            string battPath = Path.Combine(tmpDir, "Battery12V.par");
-            await backend.CreateNewPartAsync();
-            await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(68.0, 44.0, 48.0, Direction: ExtrudeDirection.Positive));
-            await backend.SetFaceStyleAsync(new FaceStyleRequest("BatteryBlack", FaceStyleTarget.Body, Red: 0.12, Green: 0.12, Blue: 0.13));
-            await backend.SaveDocumentAsync(battPath);
-            await backend.CloseDocumentAsync(false);
-
-            // Part 3: Power Distribution Panel (PDP)
+            // Part 2: Power Distribution Panel (PDP) with main busbar lugs
             string pdpPath = Path.Combine(tmpDir, "PDP.par");
             await backend.CreateNewPartAsync();
-            await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(76.0, 52.0, 22.0, Direction: ExtrudeDirection.Positive));
-            await backend.SetFaceStyleAsync(new FaceStyleRequest("PdpCharcoal", FaceStyleTarget.Body, Red: 0.20, Green: 0.22, Blue: 0.25));
-            await backend.SaveDocumentAsync(pdpPath);
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(80.0, 56.0, 22.0, Direction: ExtrudeDirection.Positive))).Success);
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(8.0, 6.0, CenterXMm: 26, CenterYMm: -14, Plane: PlaneReference.TopXY, PlaneOffsetMm: 22.0, Direction: ExtrudeDirection.Positive))).Success);
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(8.0, 6.0, CenterXMm: 26, CenterYMm: 14, Plane: PlaneReference.TopXY, PlaneOffsetMm: 22.0, Direction: ExtrudeDirection.Positive))).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("BumbleB_PDP_Charcoal", FaceStyleTarget.Body, Red: 0.18, Green: 0.20, Blue: 0.23));
+            Assert.True((await backend.SaveDocumentAsync(pdpPath)).Success);
             await backend.CloseDocumentAsync(false);
 
-            // Part 4: roboRIO Controller
-            string rioPath = Path.Combine(tmpDir, "RoboRIO.par");
+            // Part 3: Motor Controller (MC-9 / MC-10 Talon/Victor style with dual terminal posts)
+            string mcPath = Path.Combine(tmpDir, "Motor_Controller.par");
             await backend.CreateNewPartAsync();
-            await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(56.0, 52.0, 24.0, Direction: ExtrudeDirection.Positive));
-            await backend.SetFaceStyleAsync(new FaceStyleRequest("RioBlue", FaceStyleTarget.Body, Red: 0.14, Green: 0.42, Blue: 0.78));
-            await backend.SaveDocumentAsync(rioPath);
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(42.0, 26.0, 14.0, Direction: ExtrudeDirection.Positive))).Success);
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(4.5, 4.0, CenterXMm: 14, CenterYMm: -6, Plane: PlaneReference.TopXY, PlaneOffsetMm: 14.0, Direction: ExtrudeDirection.Positive))).Success);
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(4.5, 4.0, CenterXMm: 14, CenterYMm: 6, Plane: PlaneReference.TopXY, PlaneOffsetMm: 14.0, Direction: ExtrudeDirection.Positive))).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("BumbleB_MC_Orange", FaceStyleTarget.Body, Red: 0.88, Green: 0.36, Blue: 0.08));
+            Assert.True((await backend.SaveDocumentAsync(mcPath)).Success);
             await backend.CloseDocumentAsync(false);
 
-            // Part 5: Motor Controller
-            string mcPath = Path.Combine(tmpDir, "MotorController.par");
+            // Part 4: Anderson PowerPole Connector Stack
+            string connPath = Path.Combine(tmpDir, "Connector_Stack.par");
             await backend.CreateNewPartAsync();
-            await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(36.0, 24.0, 14.0, Direction: ExtrudeDirection.Positive));
-            await backend.SetFaceStyleAsync(new FaceStyleRequest("McOrange", FaceStyleTarget.Body, Red: 0.88, Green: 0.36, Blue: 0.08));
-            await backend.SaveDocumentAsync(mcPath);
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(24.0, 76.0, 16.0, Direction: ExtrudeDirection.Positive))).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("BumbleB_Connector_Blue", FaceStyleTarget.Body, Red: 0.14, Green: 0.42, Blue: 0.78));
+            Assert.True((await backend.SaveDocumentAsync(connPath)).Success);
             await backend.CloseDocumentAsync(false);
 
-            // Assembly: Place control board components and save before routing wire harness
-            string asmPath = Path.Combine(tmpDir, "FirstRobotWiring.asm");
+            // Part 5: FRC Motor Unit (Arm / Elevator / Drive Motor with output shaft & terminal cap)
+            string motorPath = Path.Combine(tmpDir, "Robot_Motor.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(36.0, 56.0, Direction: ExtrudeDirection.Positive))).Success);
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(8.0, 14.0, Plane: PlaneReference.TopXY, PlaneOffsetMm: 56.0, Direction: ExtrudeDirection.Positive))).Success);
+            await backend.SetMaterialAsync("Stainless Steel, 316");
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("BumbleB_Motor_Gunmetal", FaceStyleTarget.Body, Red: 0.34, Green: 0.36, Blue: 0.40));
+            Assert.True((await backend.SaveDocumentAsync(motorPath)).Success);
+            await backend.CloseDocumentAsync(false);
+
+            // Part 6: 5mm Zip-Tie Routing Clip
+            string zipPath = Path.Combine(tmpDir, "Zip_Tie_5mm.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(18.0, 5.0, Direction: ExtrudeDirection.Positive))).Success);
+            Assert.True((await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(12.0, 7.0, Plane: PlaneReference.TopXY, PlaneOffsetMm: -1.0, Direction: ExtrudeDirection.Positive, IsCutout: true))).Success);
+            await backend.SetFaceStyleAsync(new FaceStyleRequest("BumbleB_ZipTie_Black", FaceStyleTarget.Body, Red: 0.10, Green: 0.10, Blue: 0.12));
+            Assert.True((await backend.SaveDocumentAsync(zipPath)).Success);
+            await backend.CloseDocumentAsync(false);
+
+            // Assembly: Team 3339 BumbleB Electrical Routing Layout (save before routing harness!)
+            string asmPath = Path.Combine(tmpDir, "Robot_Assembly_With_Wires.asm");
             await backend.CreateNewAssemblyAsync();
             await backend.AddAssemblyOccurrenceAsync(deckPath, 0, 0, 0);
-            await backend.AddAssemblyOccurrenceAsync(battPath, -72, -36, 0);
-            await backend.AddAssemblyOccurrenceAsync(pdpPath, -66, 36, 0);
-            await backend.AddAssemblyOccurrenceAsync(rioPath, 68, 36, 0);
-            await backend.AddAssemblyOccurrenceAsync(mcPath, 40, -40, 0);
-            await backend.AddAssemblyOccurrenceAsync(mcPath, 88, -40, 0);
-            await backend.SaveDocumentAsync(asmPath);
+            await backend.AddAssemblyOccurrenceAsync(pdpPath, -78, 42, 0);
+            await backend.AddAssemblyOccurrenceAsync(mcPath, -86, -16, 0); // MC-9
+            await backend.AddAssemblyOccurrenceAsync(mcPath, -86, -54, 0); // MC-10
+            await backend.AddAssemblyOccurrenceAsync(connPath, -20, -34, 0); // Connector Stack
+            await backend.AddAssemblyOccurrenceAsync(motorPath, 88, 52, 0);  // Arm Motor (BumbleB0227)
+            await backend.AddAssemblyOccurrenceAsync(motorPath, 88, 0, 0);   // Left Front Elevator Motor
+            await backend.AddAssemblyOccurrenceAsync(motorPath, 88, -52, 0); // Left Upper Drive Motor
+            // Zip-Tie routing clips forming Left Motors Bundle corridor
+            var z1 = await backend.AddAssemblyOccurrenceAsync(zipPath, 34, 18, 16);
+            await backend.SetOccurrenceTransformAsync(z1.Name, 34, 18, 16, rotXDeg: 90, rotYDeg: 0, rotZDeg: 90);
+            var z2 = await backend.AddAssemblyOccurrenceAsync(zipPath, 34, -22, 16);
+            await backend.SetOccurrenceTransformAsync(z2.Name, 34, -22, 16, rotXDeg: 90, rotYDeg: 0, rotZDeg: 90);
+            Assert.True((await backend.SaveDocumentAsync(asmPath)).Success);
 
-            // Route 5 color-coded 3D physical conductors via G7 cad_add_wire_harness_conductor
-            var w1 = await backend.AddWireHarnessConductorAsync(new WireHarnessConductorRequest(
-                [new(-52, -14, 48), new(-52, 0, 52), new(-52, 12, 22)],
-                OuterDiameterMm: 5.0, Description: "12AWG_MainPos_Red", Red: 0.90, Green: 0.10, Blue: 0.10));
-            Assert.True(w1.Success);
+            // Video #1: 4x 12-AWG Motor Controller wires (MC-9 / MC-10 White Neg + Green Pos)
+            Assert.True((await backend.AddWireHarnessConductorAsync(new WireHarnessConductorRequest(
+                [new(-72, -10, 18), new(-46, -10, 26), new(-26, -12, 16)],
+                OuterDiameterMm: 3.2, Description: "12AWG_Stranded_Copper_White",
+                Red: 0.94, Green: 0.94, Blue: 0.96, Name: "Wire-MC-9 Neg"))).Success);
+            Assert.True((await backend.AddWireHarnessConductorAsync(new WireHarnessConductorRequest(
+                [new(-72, -22, 18), new(-46, -22, 26), new(-26, -22, 16)],
+                OuterDiameterMm: 3.2, Description: "12AWG_Stranded_Copper_Green",
+                Red: 0.12, Green: 0.72, Blue: 0.24, Name: "Wire-MC-9 Pos"))).Success);
+            Assert.True((await backend.AddWireHarnessConductorAsync(new WireHarnessConductorRequest(
+                [new(-72, -48, 18), new(-46, -48, 26), new(-26, -46, 16)],
+                OuterDiameterMm: 3.2, Description: "12AWG_Stranded_Copper_White",
+                Red: 0.94, Green: 0.94, Blue: 0.96, Name: "Wire-MC-10 Neg"))).Success);
+            Assert.True((await backend.AddWireHarnessConductorAsync(new WireHarnessConductorRequest(
+                [new(-72, -60, 18), new(-46, -60, 26), new(-26, -56, 16)],
+                OuterDiameterMm: 3.2, Description: "12AWG_Stranded_Copper_Green",
+                Red: 0.12, Green: 0.72, Blue: 0.24, Name: "Wire-MC-10 Pos"))).Success);
 
-            var w2 = await backend.AddWireHarnessConductorAsync(new WireHarnessConductorRequest(
-                [new(-86, -14, 48), new(-86, 0, 52), new(-86, 12, 22)],
-                OuterDiameterMm: 5.0, Description: "12AWG_MainGnd_Black", Red: 0.10, Green: 0.10, Blue: 0.10));
-            Assert.True(w2.Success);
+            // Video #2-#7: Arm Motor Pos & Neg (12-AWG Red/Black) routed through Zip-Tie bundle
+            // with G13 +500.0 mm added length for vertical elevator lift travel!
+            Assert.True((await backend.AddWireHarnessConductorAsync(new WireHarnessConductorRequest(
+                [new(82, 52, 56), new(56, 42, 40), new(34, 18, 22), new(34, -22, 22), new(-12, -16, 16)],
+                OuterDiameterMm: 3.2, Description: "12AWG_Stranded_Copper_Red",
+                Red: 0.88, Green: 0.12, Blue: 0.12, Name: "Arm Motor Pos", AddedLengthMm: 500.0))).Success);
+            Assert.True((await backend.AddWireHarnessConductorAsync(new WireHarnessConductorRequest(
+                [new(94, 52, 56), new(62, 38, 38), new(36, 18, 18), new(36, -22, 18), new(-12, -24, 16)],
+                OuterDiameterMm: 3.2, Description: "12AWG_Stranded_Copper_Black",
+                Red: 0.10, Green: 0.10, Blue: 0.12, Name: "Arm Motor Neg", AddedLengthMm: 500.0))).Success);
 
-            var w3 = await backend.AddWireHarnessConductorAsync(new WireHarnessConductorRequest(
-                [new(-28, 36, 14), new(4, 36, 20), new(40, 36, 16)],
-                OuterDiameterMm: 3.5, Description: "16AWG_RioPower_Red", Red: 0.88, Green: 0.16, Blue: 0.16));
-            Assert.True(w3.Success);
+            // Left Front Elevator Motor & Left Upper Drive Motor Pos/Neg through shared Left Motors Bundle
+            Assert.True((await backend.AddWireHarnessConductorAsync(new WireHarnessConductorRequest(
+                [new(84, 0, 56), new(56, 4, 34), new(32, -22, 20), new(-12, -34, 16)],
+                OuterDiameterMm: 3.2, Description: "12AWG_Stranded_Copper_Red",
+                Red: 0.88, Green: 0.12, Blue: 0.12, Name: "Left Front Elevator Motor Pos"))).Success);
+            Assert.True((await backend.AddWireHarnessConductorAsync(new WireHarnessConductorRequest(
+                [new(84, -52, 56), new(58, -42, 34), new(34, -24, 16), new(-12, -46, 16)],
+                OuterDiameterMm: 3.2, Description: "12AWG_Stranded_Copper_Red",
+                Red: 0.88, Green: 0.12, Blue: 0.12, Name: "Left Upper Drive Motor Pos"))).Success);
+            Assert.True((await backend.AddWireHarnessConductorAsync(new WireHarnessConductorRequest(
+                [new(94, -52, 56), new(62, -46, 30), new(36, -26, 14), new(-12, -56, 16)],
+                OuterDiameterMm: 3.2, Description: "12AWG_Stranded_Copper_Black",
+                Red: 0.10, Green: 0.10, Blue: 0.12, Name: "Left Upper Drive Motor Neg"))).Success);
 
-            var w4 = await backend.AddWireHarnessConductorAsync(new WireHarnessConductorRequest(
-                [new(68, 10, 14), new(68, -10, 18), new(40, -28, 14)],
-                OuterDiameterMm: 2.8, Description: "18AWG_CAN_Yellow", Red: 0.95, Green: 0.80, Blue: 0.08));
-            Assert.True(w4.Success);
-
-            var w5 = await backend.AddWireHarnessConductorAsync(new WireHarnessConductorRequest(
-                [new(76, 10, 14), new(88, -10, 18), new(88, -28, 14)],
-                OuterDiameterMm: 2.8, Description: "18AWG_CAN_Green", Red: 0.12, Green: 0.72, Blue: 0.24));
-            Assert.True(w5.Success);
-
+            // Video #7: Harness Cut-List Report verification (assert +500 mm added length on Arm Motor wires!)
             var summary = await backend.ListWireHarnessAsync();
-            Assert.Equal(5, summary.PathCount);
+            Assert.Equal(9, summary.PathCount);
             Assert.True(summary.HarnessCount >= 1);
-            Assert.Equal(5, summary.Conductors.Count);
+            Assert.Equal(9, summary.Conductors.Count);
             Assert.All(summary.Conductors, c =>
             {
-                Assert.True(c.TrueLengthMm > 10.0, $"Expected positive conductor length for {c.Name}");
-                Assert.True(c.OuterDiameterMm >= 2.5, $"Expected valid outer diameter for {c.Name}");
+                Assert.True(c.TrueLengthMm > 30.0, $"Expected positive conductor length for {c.Name}");
+                Assert.True(c.OuterDiameterMm >= 3.0, $"Expected 12-AWG outer diameter for {c.Name}");
                 Assert.False(string.IsNullOrWhiteSpace(c.Description));
             });
-            Assert.Contains(summary.Conductors, c => c.Description == "12AWG_MainPos_Red" && Math.Abs(c.OuterDiameterMm - 5.0) < 0.05 && c.ColorRef > 0);
-            Assert.Contains(summary.Conductors, c => c.Description == "18AWG_CAN_Yellow" && Math.Abs(c.OuterDiameterMm - 2.8) < 0.05 && c.ColorRef > 0);
+            var armPos = Assert.Single(summary.Conductors, c => c.Name == "Arm Motor Pos");
+            var armNeg = Assert.Single(summary.Conductors, c => c.Name == "Arm Motor Neg");
+            Assert.InRange(armPos.CutLengthMm - armPos.TrueLengthMm, 499.0, 501.0);
+            Assert.InRange(armNeg.CutLengthMm - armNeg.TrueLengthMm, 499.0, 501.0);
+            var mc9Neg = Assert.Single(summary.Conductors, c => c.Name == "Wire-MC-9 Neg" && c.Description == "12AWG_Stranded_Copper_White");
+            Assert.True(mc9Neg.CutLengthMm < mc9Neg.TrueLengthMm + 50.0,
+                $"Expected non-adder Wire-MC-9 Neg not to receive +500 mm adder (True={mc9Neg.TrueLengthMm:F1}, Cut={mc9Neg.CutLengthMm:F1}).");
+            Assert.Contains(summary.Conductors, c => c.Name == "Wire-MC-10 Pos" && c.Description == "12AWG_Stranded_Copper_Green");
 
-            await backend.SaveDocumentAsync(asmPath);
+            // Video #7-#8: Save Wiring & Left Side Wiring assembly configurations
+            var cfgWiring = await backend.ManageAssemblyConfigurationAsync(AssemblyConfigAction.Add, "Wiring");
+            Assert.Contains("Wiring", cfgWiring.Configurations);
+            var cfgLeft = await backend.ManageAssemblyConfigurationAsync(AssemblyConfigAction.Add, "Left Side Wiring");
+            Assert.Contains("Left Side Wiring", cfgLeft.Configurations);
+
+            Assert.True((await backend.SaveDocumentAsync(asmPath)).Success);
             await backend.SetCameraViewAsync(CameraPreset.Isometric);
             var shot = await backend.CaptureViewportAsync(renderPath, 1280, 720);
-            Assert.True(shot.FileSizeBytes > 8000);
+            Assert.True(File.Exists(shot.OutputPath));
+            Assert.True(shot.FileSizeBytes > 8000, $"Robot Wiring render unexpectedly small ({shot.FileSizeBytes} bytes).");
         }
         finally
         {

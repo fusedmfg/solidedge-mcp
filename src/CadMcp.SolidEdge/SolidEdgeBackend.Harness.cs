@@ -9,42 +9,46 @@ public sealed partial class SolidEdgeBackend
 {
     // === Electrical Wire Harness & 3D Route Paths (#32 / Tier 9 #12) ===
 
-    public Task<OperationResult> AddWireHarnessConductorAsync(WireHarnessConductorRequest request, CancellationToken ct = default) =>
-        _session.RunOnStaAsync(() =>
+    public Task<OperationResult> AddWireHarnessConductorAsync(WireHarnessConductorRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.WaypointsMm is null || request.WaypointsMm.Count < 2)
+            throw new ArgumentException("Wire harness conductor requires at least 2 3D waypoints.", nameof(request));
+        if (!double.IsFinite(request.OuterDiameterMm) || request.OuterDiameterMm <= 0)
+            throw new ArgumentOutOfRangeException(nameof(request), "OuterDiameterMm must be a finite positive number.");
+        if (!double.IsFinite(request.AddedLengthMm) || request.AddedLengthMm < 0)
+            throw new ArgumentOutOfRangeException(nameof(request), "AddedLengthMm must be a finite non-negative number.");
+
+        for (int i = 0; i < request.WaypointsMm.Count; i++)
         {
-            ArgumentNullException.ThrowIfNull(request);
-            if (request.WaypointsMm is null || request.WaypointsMm.Count < 2)
-                throw new ArgumentException("Wire harness conductor requires at least 2 3D waypoints.", nameof(request));
-            if (!double.IsFinite(request.OuterDiameterMm) || request.OuterDiameterMm <= 0)
-                throw new ArgumentOutOfRangeException(nameof(request), "OuterDiameterMm must be a finite positive number.");
-
-            for (int i = 0; i < request.WaypointsMm.Count; i++)
+            var p = request.WaypointsMm[i] ?? throw new ArgumentException($"Waypoint at index {i} cannot be null.", nameof(request));
+            if (!double.IsFinite(p.X) || !double.IsFinite(p.Y) || !double.IsFinite(p.Z))
+                throw new ArgumentOutOfRangeException(nameof(request), $"Waypoint at index {i} contains non-finite coordinates.");
+            if (i > 0)
             {
-                var p = request.WaypointsMm[i] ?? throw new ArgumentException($"Waypoint at index {i} cannot be null.", nameof(request));
-                if (!double.IsFinite(p.X) || !double.IsFinite(p.Y) || !double.IsFinite(p.Z))
-                    throw new ArgumentOutOfRangeException(nameof(request), $"Waypoint at index {i} contains non-finite coordinates.");
-                if (i > 0)
-                {
-                    var prev = request.WaypointsMm[i - 1];
-                    double dist = Math.Sqrt(
-                        (p.X - prev.X) * (p.X - prev.X) +
-                        (p.Y - prev.Y) * (p.Y - prev.Y) +
-                        (p.Z - prev.Z) * (p.Z - prev.Z));
-                    if (dist < 1e-4)
-                        throw new ArgumentException($"Consecutive waypoints {i - 1} and {i} are coincident.", nameof(request));
-                }
+                var prev = request.WaypointsMm[i - 1];
+                double dist = Math.Sqrt(
+                    (p.X - prev.X) * (p.X - prev.X) +
+                    (p.Y - prev.Y) * (p.Y - prev.Y) +
+                    (p.Z - prev.Z) * (p.Z - prev.Z));
+                if (dist < 1e-4)
+                    throw new ArgumentException($"Consecutive waypoints {i - 1} and {i} are coincident.", nameof(request));
             }
+        }
 
-            bool hasRgb = request.Red.HasValue || request.Green.HasValue || request.Blue.HasValue;
-            if (hasRgb)
+        bool hasRgb = request.Red.HasValue || request.Green.HasValue || request.Blue.HasValue;
+        if (hasRgb)
+        {
+            if (!request.Red.HasValue || !request.Green.HasValue || !request.Blue.HasValue ||
+                !double.IsFinite(request.Red.Value) || !double.IsFinite(request.Green.Value) || !double.IsFinite(request.Blue.Value) ||
+                request.Red.Value is < 0 or > 1 || request.Green.Value is < 0 or > 1 || request.Blue.Value is < 0 or > 1)
             {
-                if (!request.Red.HasValue || !request.Green.HasValue || !request.Blue.HasValue ||
-                    !double.IsFinite(request.Red.Value) || !double.IsFinite(request.Green.Value) || !double.IsFinite(request.Blue.Value) ||
-                    request.Red.Value is < 0 or > 1 || request.Green.Value is < 0 or > 1 || request.Blue.Value is < 0 or > 1)
-                {
-                    throw new ArgumentOutOfRangeException(nameof(request), "Red, Green, and Blue must all be finite values in [0.0, 1.0].");
-                }
+                throw new ArgumentOutOfRangeException(nameof(request), "Red, Green, and Blue must all be finite values in [0.0, 1.0].");
             }
+        }
+
+        return _session.RunOnStaAsync(() =>
+        {
 
             dynamic doc = GetActiveDoc();
             ReferenceResolver.RequireDocumentType(doc, "AddWireHarnessConductor", SeConstants.IgAssemblyDocument);
@@ -112,6 +116,14 @@ public sealed partial class SolidEdgeBackend
 
                 wire.OuterDiameter = SeConstants.MmToM(request.OuterDiameterMm);
                 try { wire.Description = description; } catch (Exception ex) { _logger.LogDebug(ex, "Could not set Wire.Description."); }
+                if (!string.IsNullOrWhiteSpace(request.Name))
+                    wire.Name = request.Name.Trim();
+
+                if (request.AddedLengthMm > 0)
+                {
+                    wire.UseGlobalAdders = false;
+                    wire.SetAdders(0.0, SeConstants.MmToM(request.AddedLengthMm), 0.0, 0.0);
+                }
 
                 if (hasRgb)
                 {
@@ -125,21 +137,37 @@ public sealed partial class SolidEdgeBackend
                     wire.CreatePhysicalConductor();
 
                 string wireName = ComInterop.TryGetName(wire, "Wire");
+                if (!string.IsNullOrWhiteSpace(request.Name) &&
+                    !string.Equals(wireName, request.Name.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException(
+                        $"Solid Edge did not apply requested wire name '{request.Name.Trim()}' (read back '{wireName}').");
+                }
+
                 double trueLenMm = SeConstants.MToMm((double)wire.TrueLength);
                 double cutLenMm = SeConstants.MToMm((double)wire.CutLength);
                 double odMm = SeConstants.MToMm((double)wire.OuterDiameter);
 
                 if (!double.IsFinite(trueLenMm) || trueLenMm <= 0)
-                    throw new InvalidOperationException($"Wire harness conductor '{wireName}' computed invalid length ({trueLenMm}).");
+                    throw new InvalidOperationException($"Wire harness conductor '{wireName}' computed invalid true length ({trueLenMm}).");
+                if (!double.IsFinite(cutLenMm) || cutLenMm <= 0)
+                    throw new InvalidOperationException($"Wire harness conductor '{wireName}' computed invalid cut length ({cutLenMm}).");
                 if (!double.IsFinite(odMm) || odMm <= 0)
                     throw new InvalidOperationException($"Wire harness conductor '{wireName}' reported invalid outer diameter ({odMm}).");
+                if (request.AddedLengthMm > 0)
+                {
+                    double tolMm = Math.Min(0.5, request.AddedLengthMm * 0.25);
+                    if (cutLenMm < trueLenMm + request.AddedLengthMm - tolMm)
+                        throw new InvalidOperationException(
+                            $"Wire harness conductor '{wireName}' failed to apply AddedLengthMm ({request.AddedLengthMm:F2} mm): TrueLength={trueLenMm:F2} mm, CutLength={cutLenMm:F2} mm.");
+                }
 
                 committed = true;
                 ReferenceResolver.FitActiveView(doc);
 
                 return new OperationResult(
                     true,
-                    $"Routed wire harness conductor '{wireName}' ({description}, Ø{odMm:F2} mm, length {trueLenMm:F1} mm) along {pathName}.",
+                    $"Routed wire harness conductor '{wireName}' ({description}, Ø{odMm:F2} mm, true {trueLenMm:F1} mm, cut {cutLenMm:F1} mm) along {pathName}.",
                     wireName,
                     new
                     {
@@ -148,6 +176,7 @@ public sealed partial class SolidEdgeBackend
                         Description = description,
                         TrueLengthMm = Math.Round(trueLenMm, 3),
                         CutLengthMm = Math.Round(cutLenMm, 3),
+                        AddedLengthMm = Math.Round(request.AddedLengthMm, 3),
                         OuterDiameterMm = Math.Round(odMm, 3),
                         PhysicalConductorCreated = request.CreatePhysicalConductor
                     });
@@ -167,6 +196,7 @@ public sealed partial class SolidEdgeBackend
                 }
             }
         }, ct);
+    }
 
     public Task<WireHarnessSummary> ListWireHarnessAsync(CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>

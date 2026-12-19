@@ -1363,7 +1363,9 @@ public sealed record WireHarnessConductorRequest(
     double? Red = null,
     double? Green = null,
     double? Blue = null,
-    bool CreatePhysicalConductor = true);
+    bool CreatePhysicalConductor = true,
+    string? Name = null,
+    double AddedLengthMm = 0.0);
 
 public sealed record WireHarnessConductorInfo(
     int Index,

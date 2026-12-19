@@ -170,8 +170,8 @@ internal static class SeConstants
     public const int SeImageQualityHigh = 3;
 
     // Variable query constants
-    public const int SeVariableNameByBoth = 1;
-    public const int SeVariableVarTypeBoth = 1;
+    public const int SeVariableNameByBoth = 2;
+    public const int SeVariableVarTypeBoth = 3;
 
     // AddBodyTypeConstants
     public const int IgPartType = 1;

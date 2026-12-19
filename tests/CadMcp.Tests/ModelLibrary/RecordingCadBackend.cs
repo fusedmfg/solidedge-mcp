@@ -1161,18 +1161,36 @@ public sealed class RecordingCadBackend : ICadBackend
         return Task.FromResult(new OperationResult(true, $"Applied style '{request.StyleName}' to {request.Target}.", request.FeatureName));
     }
 
+    private readonly List<WireHarnessConductorInfo> _wireConductors = [];
+
     public Task<OperationResult> AddWireHarnessConductorAsync(WireHarnessConductorRequest request, CancellationToken ct = default)
     {
         EnsureActiveDoc();
-        var f = AddFeature("WireConductor");
-        _callLog.Add($"AddWireHarnessConductor({request.Description},{request.WaypointsMm.Count}pts)");
+        string wireName = string.IsNullOrWhiteSpace(request.Name) ? $"Wire {_wireConductors.Count + 1}" : request.Name.Trim();
+        var f = AddFeature(wireName);
+        int colorRef = request.Red.HasValue && request.Green.HasValue && request.Blue.HasValue
+            ? (int)Math.Round(request.Red.Value * 255.0) | ((int)Math.Round(request.Green.Value * 255.0) << 8) | ((int)Math.Round(request.Blue.Value * 255.0) << 16)
+            : 255;
+        _wireConductors.Add(new WireHarnessConductorInfo(
+            _wireConductors.Count + 1,
+            wireName,
+            "Wire",
+            request.Description,
+            120.0,
+            120.0 + request.AddedLengthMm,
+            request.OuterDiameterMm,
+            colorRef));
+        string suffix = request.AddedLengthMm > 0 ? $",+{request.AddedLengthMm}mm" : string.Empty;
+        _callLog.Add($"AddWireHarnessConductor({request.Description},{request.WaypointsMm.Count}pts{suffix})");
         return Task.FromResult(new OperationResult(true, $"Routed {request.Description} ({request.WaypointsMm.Count} waypoints).", f.Name));
     }
 
     public Task<WireHarnessSummary> ListWireHarnessAsync(CancellationToken ct = default)
     {
         EnsureActiveDoc();
-        return Task.FromResult(new WireHarnessSummary(1, 1, [new(1, "Wire 1", "Wire", "18AWG", 120.0, 120.0, 3.0, 255)]));
+        if (_wireConductors.Count == 0)
+            return Task.FromResult(new WireHarnessSummary(1, 1, [new(1, "Wire 1", "Wire", "18AWG", 120.0, 120.0, 3.0, 255)]));
+        return Task.FromResult(new WireHarnessSummary(_wireConductors.Count, 1, [.. _wireConductors]));
     }
 
     public Task<OperationResult> SetAssemblyRelationRangeAsync(int relationIndex, double rangeLow, double rangeHigh, bool enabled = true, CancellationToken ct = default)
