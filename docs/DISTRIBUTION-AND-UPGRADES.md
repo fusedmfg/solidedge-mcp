@@ -12,6 +12,15 @@
 - **Uninstall:** `dotnet tool uninstall --global FusedMfg.SolidEdgeMcp`
 - **Build locally:** `dotnet pack src/CadMcp.Server/CadMcp.Server.csproj -c Release -o artifacts/nupkg`
 
+### Local Side-by-Side Dev/Workstation Install (Zero-Downtime Patching on Windows)
+Because `dotnet tool update -g` cannot overwrite a locked `.exe` while an MCP client session is running `solidedge-mcp.exe`, local workstation upgrades use versioned directories + an NTFS `current` junction:
+
+```powershell
+pwsh -File scripts/Install-Local.ps1
+```
+
+This publishes into `%LOCALAPPDATA%\SolidEdgeMcp\versions\<version>-<sha>\`, flips the `%LOCALAPPDATA%\SolidEdgeMcp\current` junction, prepends it to User `PATH`, and prunes old unlocked versions (skipping any still in use by active sessions). Running MCP sessions stay undisturbed, and any newly launched session immediately picks up the new build.
+
 ### Channel B: Self-Contained Windows Single-File Binary + WinGet (Zero-Runtime End Users)
 For Solid Edge engineers who do not have the .NET SDK installed:
 
