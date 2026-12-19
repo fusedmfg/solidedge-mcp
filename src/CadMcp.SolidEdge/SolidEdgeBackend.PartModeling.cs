@@ -556,13 +556,11 @@ public sealed partial class SolidEdgeBackend
                 dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: false);
                 object targetColl = request.IsCutout ? (object)model.LoftedCutouts : (object)model.LoftedProtrusions;
                 int materialSide = request.IsCutout ? SeConstants.IgLeft : SeConstants.IgRight;
-                dynamic feat = ComInterop.Invoke(targetColl, "Add", _logger,
-                    sections.Length, sections, sectionTypes, origins, segMaps,
+                dynamic feat = ComInterop.Invoke(targetColl, "AddSimple", _logger,
+                    sections.Length, sections, sectionTypes, origins,
                     materialSide,
-                    SeConstants.IgNone, 0.0, ComInterop.NullDispatch,
-                    SeConstants.IgNone, 0.0, ComInterop.NullDispatch,
-                    SeConstants.IgNone, 0.0,
-                    SeConstants.IgNone, 0.0)!;
+                    SeConstants.IgNone,
+                    SeConstants.IgNone)!;
                 ReferenceResolver.ValidateFeatureStatus(feat, request.IsCutout ? "LoftedCutout" : "LoftedProtrusion");
                 featName = ComInterop.TryGetName(feat, request.IsCutout ? "LoftedCutout" : "LoftedProtrusion");
             }
