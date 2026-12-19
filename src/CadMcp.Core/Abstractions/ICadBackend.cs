@@ -84,6 +84,7 @@ public interface ICadBackend : IAsyncDisposable
     Task<MassPropertiesResult> GetMassPropertiesAsync(double densityGramsPerCm3 = 7.85, CancellationToken ct = default);
     Task<BoundingBoxResult> GetBoundingBoxAsync(CancellationToken ct = default);
     Task<BoundingBoxResult> GetBoundingBoxAsync(bool includeHidden, CancellationToken ct = default) => GetBoundingBoxAsync(ct);
+    Task<BoundingBoxResult> GetBoundingBoxAsync(bool includeHidden, bool includePerOccurrence, CancellationToken ct = default) => GetBoundingBoxAsync(includeHidden, ct);
     Task<OperationResult> SetCameraViewAsync(CameraPreset preset, CancellationToken ct = default);
     Task<ScreenshotResult> CaptureViewportAsync(string outputPath, int width = 1280, int height = 720, CancellationToken ct = default);
 

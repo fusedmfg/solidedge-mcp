@@ -205,12 +205,40 @@ public sealed record MassPropertiesResult(
     double DensityGramsPerCm3,
     Point3D CenterOfGravityMm);
 
+public sealed record BoundingBoxExtremeOwner(
+    double ValueMm,
+    string OccurrenceName,
+    string OccurrencePath);
+
+public sealed record BoundingBoxExtremes(
+    BoundingBoxExtremeOwner XMin,
+    BoundingBoxExtremeOwner XMax,
+    BoundingBoxExtremeOwner YMin,
+    BoundingBoxExtremeOwner YMax,
+    BoundingBoxExtremeOwner ZMin,
+    BoundingBoxExtremeOwner ZMax);
+
+public sealed record OccurrenceBoundingBox(
+    string OccurrenceName,
+    string OccurrencePath,
+    Point3D MinMm,
+    Point3D MaxMm,
+    double SizeXMm,
+    double SizeYMm,
+    double SizeZMm,
+    bool Visible,
+    bool IsSubassembly);
+
 public sealed record BoundingBoxResult(
     Point3D MinMm,
     Point3D MaxMm,
     double SizeXMm,
     double SizeYMm,
-    double SizeZMm);
+    double SizeZMm,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    BoundingBoxExtremes? Extremes = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<OccurrenceBoundingBox>? Occurrences = null);
 
 public sealed record ExportResult(
     string OutputPath,

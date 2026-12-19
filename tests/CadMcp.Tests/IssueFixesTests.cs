@@ -1,7 +1,9 @@
 using System.Text.Json;
 using CadMcp.Core.Models;
+using CadMcp.Server;
 using CadMcp.Server.Tools;
 using CadMcp.SolidEdge;
+using ModelContextProtocol.Protocol;
 using Xunit;
 
 namespace CadMcp.Tests;
@@ -632,6 +634,375 @@ public sealed class IssueFixesTests
         finally
         {
             await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(sessionB);
+        }
+    }
+
+    // === Feature #44 & #45 Headless Unit Tests ===
+
+    [Fact]
+    public void Issue44_DocumentTargetingFilter_AugmentsOnlyDocumentScopedToolsAndIsIdempotent()
+    {
+        var baseSchema = JsonSerializer.SerializeToElement(new
+        {
+            type = "object",
+            properties = new
+            {
+                widthMm = new { type = "number" }
+            },
+            required = new[] { "widthMm" }
+        });
+
+        var tools = new List<Tool>
+        {
+            new() { Name = "cad_extrude_box", InputSchema = baseSchema },
+            new() { Name = "cad_get_bounding_box", InputSchema = baseSchema },
+            new() { Name = "cad_save_document", InputSchema = baseSchema },
+            new() { Name = "cad_close_document", InputSchema = baseSchema },
+            new() { Name = "cad_capture_viewport", InputSchema = baseSchema },
+            new() { Name = "cad_connect", InputSchema = baseSchema },
+            new() { Name = "cad_status", InputSchema = baseSchema },
+            new() { Name = "cad_list_documents", InputSchema = baseSchema },
+            new() { Name = "cad_select_document", InputSchema = baseSchema },
+            new() { Name = "cad_new_part", InputSchema = baseSchema },
+            new() { Name = "cad_open_document", InputSchema = baseSchema },
+            new() { Name = "cad_calculate_thread", InputSchema = baseSchema }
+        };
+
+        DocumentTargetingFilter.AugmentTools(tools);
+        DocumentTargetingFilter.AugmentTools(tools); // Must be idempotent
+
+        foreach (var tool in tools)
+        {
+            var props = tool.InputSchema.GetProperty("properties");
+            bool expectedScoped = DocumentTargetingFilter.IsDocumentScopedTool(tool.Name);
+            Assert.Equal(expectedScoped, props.TryGetProperty("documentName", out var docNameProp));
+            Assert.Equal(expectedScoped, props.TryGetProperty("documentPath", out var docPathProp));
+            if (expectedScoped)
+            {
+                Assert.Equal("string", docNameProp.GetProperty("type").GetString());
+                Assert.Equal("string", docPathProp.GetProperty("type").GetString());
+                Assert.True(props.TryGetProperty("widthMm", out _));
+            }
+        }
+    }
+
+    [Fact]
+    public void Issue44_DocumentTargetingFilter_ExtractsAndStripsTargetArgumentsAndRejectsInvalid()
+    {
+        var args = new Dictionary<string, JsonElement>
+        {
+            ["widthMm"] = JsonSerializer.SerializeToElement(25.0),
+            ["documentName"] = JsonSerializer.SerializeToElement("  Bracket.par  "),
+            ["documentPath"] = JsonSerializer.SerializeToElement(@"C:\proj\Bracket.par")
+        };
+        var req = new CallToolRequestParams { Name = "cad_extrude_box", Arguments = args };
+
+        var filtered = DocumentTargetingFilter.ExtractTargetArguments(req, out string? docName, out string? docPath);
+        Assert.Equal("Bracket.par", docName);
+        Assert.Equal(@"C:\proj\Bracket.par", docPath);
+        Assert.NotNull(filtered?.Arguments);
+        Assert.Single(filtered!.Arguments!);
+        Assert.True(filtered.Arguments!.ContainsKey("widthMm"));
+        Assert.False(filtered.Arguments!.ContainsKey("documentName"));
+        Assert.False(filtered.Arguments!.ContainsKey("documentPath"));
+
+        // Whitespace-only or non-string target must fail fast
+        var blankReq = new CallToolRequestParams
+        {
+            Name = "cad_get_bounding_box",
+            Arguments = new Dictionary<string, JsonElement>
+            {
+                ["documentName"] = JsonSerializer.SerializeToElement("   ")
+            }
+        };
+        Assert.Throws<ArgumentException>(() => DocumentTargetingFilter.ExtractTargetArguments(blankReq, out _, out _));
+
+        var badTypeReq = new CallToolRequestParams
+        {
+            Name = "cad_get_bounding_box",
+            Arguments = new Dictionary<string, JsonElement>
+            {
+                ["documentPath"] = JsonSerializer.SerializeToElement(12345)
+            }
+        };
+        Assert.Throws<ArgumentException>(() => DocumentTargetingFilter.ExtractTargetArguments(badTypeReq, out _, out _));
+
+        // Non-document-scoped tools are untouched
+        var nonScoped = new CallToolRequestParams
+        {
+            Name = "cad_status",
+            Arguments = new Dictionary<string, JsonElement>
+            {
+                ["documentName"] = JsonSerializer.SerializeToElement("Ignored.par")
+            }
+        };
+        var same = DocumentTargetingFilter.ExtractTargetArguments(nonScoped, out string? ignoredName, out string? ignoredPath);
+        Assert.Null(ignoredName);
+        Assert.Null(ignoredPath);
+        Assert.Same(nonScoped, same);
+    }
+
+    [Fact]
+    public async Task Issue44_SolidEdgeSession_TargetDocumentScope_FlowsIntoStaAndClearsAfterCall()
+    {
+        await using var session = new SolidEdgeSession();
+
+        Assert.Null(await session.RunOnStaAsync(() => session.ActiveTargetDocumentOnSta));
+
+        using (SolidEdgeSession.BeginTargetDocumentScope("Wheel.par", @"C:\cad\Wheel.par"))
+        {
+            var observed = await session.RunOnStaAsync(() => session.ActiveTargetDocumentOnSta);
+            Assert.NotNull(observed);
+            Assert.Equal("Wheel.par", observed!.DocumentName);
+            Assert.Equal(@"C:\cad\Wheel.par", observed.DocumentPath);
+        }
+
+        // Scope disposed -> cleared on subsequent STA calls
+        Assert.Null(await session.RunOnStaAsync(() => session.ActiveTargetDocumentOnSta));
+
+        // Concurrent tasks with distinct scopes contending on _callGate must stay isolated
+        var t1 = Task.Run(async () =>
+        {
+            using (SolidEdgeSession.BeginTargetDocumentScope("DocA.par", null))
+            {
+                return await session.RunOnStaAsync(() =>
+                {
+                    Thread.Sleep(10);
+                    return session.ActiveTargetDocumentOnSta?.DocumentName;
+                });
+            }
+        });
+        var t2 = Task.Run(async () =>
+        {
+            using (SolidEdgeSession.BeginTargetDocumentScope("DocB.par", null))
+            {
+                return await session.RunOnStaAsync(() =>
+                {
+                    Thread.Sleep(10);
+                    return session.ActiveTargetDocumentOnSta?.DocumentName;
+                });
+            }
+        });
+        var observedNames = await Task.WhenAll(t1, t2);
+        Assert.Equal("DocA.par", observedNames[0]);
+        Assert.Equal("DocB.par", observedNames[1]);
+        Assert.Null(session.ActiveTargetDocumentOnSta);
+    }
+
+    [Fact]
+    public async Task Issue45_InteropTools_GetBoundingBox_RoutesIncludePerOccurrenceFlag()
+    {
+        var mock = new CadMcp.Tests.ModelLibrary.RecordingCadBackend();
+        await mock.CreateNewAssemblyAsync();
+        var tools = new InteropTools(mock);
+
+        string perOccJson = await tools.GetBoundingBoxAsync(includeHidden: false, includePerOccurrence: true);
+        Assert.Contains("\"SizeXMm\": 50", perOccJson);
+        Assert.Contains("GetBoundingBox(includePerOccurrence=true)", mock.CallLog);
+
+        string bothJson = await tools.GetBoundingBoxAsync(includeHidden: true, includePerOccurrence: true);
+        Assert.Contains("\"SizeXMm\": 50", bothJson);
+        Assert.Contains("GetBoundingBox(includeHidden=true,includePerOccurrence=true)", mock.CallLog);
+    }
+
+    [Fact]
+    public void Issue45_AggregateAssemblyBoundingBox_ComputesExtremesAndOptionalPerOccurrence()
+    {
+        // Simulates a vehicle assembly with a 2.5 mm Y-asymmetry (-158.5 mm vs +156.0 mm) owned by a sub-occurrence
+        IReadOnlyList<SolidEdgeBackend.RawOccurrenceBox> boxes =
+        [
+            new("Chassis.par:1", "Chassis.par:1", -0.200, -0.100, 0.000, 0.250, 0.100, 0.080, Visible: true, IsSubassembly: false),
+            new("LeftHub.par:1", "FrontAxle.asm:1 / LeftHub.par:1", -0.050, -0.1585, -0.020, 0.050, -0.120, 0.060, Visible: true, IsSubassembly: false),
+            new("RightHub.par:1", "FrontAxle.asm:1 / RightHub.par:1", -0.050, 0.120, -0.015, 0.050, 0.156, 0.120, Visible: true, IsSubassembly: false)
+        ];
+
+        var summary = SolidEdgeBackend.AggregateAssemblyBoundingBox(boxes, includePerOccurrence: false);
+        Assert.Equal(-200.0, summary.MinMm.X);
+        Assert.Equal(-158.5, summary.MinMm.Y);
+        Assert.Equal(-20.0, summary.MinMm.Z);
+        Assert.Equal(250.0, summary.MaxMm.X);
+        Assert.Equal(156.0, summary.MaxMm.Y);
+        Assert.Equal(120.0, summary.MaxMm.Z);
+        Assert.Null(summary.Occurrences);
+
+        Assert.NotNull(summary.Extremes);
+        Assert.Equal("Chassis.par:1", summary.Extremes!.XMin.OccurrencePath);
+        Assert.Equal(-200.0, summary.Extremes.XMin.ValueMm);
+        Assert.Equal("Chassis.par:1", summary.Extremes.XMax.OccurrencePath);
+        Assert.Equal(250.0, summary.Extremes.XMax.ValueMm);
+        Assert.Equal("LeftHub.par:1", summary.Extremes.YMin.OccurrenceName);
+        Assert.Equal("FrontAxle.asm:1 / LeftHub.par:1", summary.Extremes.YMin.OccurrencePath);
+        Assert.Equal(-158.5, summary.Extremes.YMin.ValueMm);
+        Assert.Equal("FrontAxle.asm:1 / RightHub.par:1", summary.Extremes.YMax.OccurrencePath);
+        Assert.Equal(156.0, summary.Extremes.YMax.ValueMm);
+        Assert.Equal("FrontAxle.asm:1 / LeftHub.par:1", summary.Extremes.ZMin.OccurrencePath);
+        Assert.Equal("FrontAxle.asm:1 / RightHub.par:1", summary.Extremes.ZMax.OccurrencePath);
+
+        // When includePerOccurrence=false, JSON omits Occurrences
+        string summaryJson = JsonSerializer.Serialize(summary);
+        Assert.DoesNotContain("\"Occurrences\"", summaryJson);
+        Assert.Contains("\"Extremes\"", summaryJson);
+
+        var detailed = SolidEdgeBackend.AggregateAssemblyBoundingBox(boxes, includePerOccurrence: true);
+        Assert.NotNull(detailed.Occurrences);
+        Assert.Equal(3, detailed.Occurrences!.Count);
+        Assert.Equal("FrontAxle.asm:1 / LeftHub.par:1", detailed.Occurrences[1].OccurrencePath);
+        Assert.Equal(-158.5, detailed.Occurrences[1].MinMm.Y);
+
+        // Empty input must throw
+        Assert.Throws<InvalidOperationException>(() =>
+            SolidEdgeBackend.AggregateAssemblyBoundingBox([], includePerOccurrence: false));
+    }
+
+    // === Feature #44 & #45 Live Solid Edge Integration Tests ===
+
+    [Fact]
+    [Trait("Category", "Live")]
+    public async Task Live_Issue44_TargetDocumentScope_TargetsExactOpenDocumentAndFailsFastWhenNotOpen()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("SOLIDEDGE_LIVE_TESTS"), "1", StringComparison.Ordinal))
+            return;
+
+        await using var backend = LiveTestBackendFactory.Create();
+        string tmpDir = Path.Combine(Path.GetTempPath(), $"se_issue44_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmpDir);
+        try
+        {
+            await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
+
+            string partAPath = Path.Combine(tmpDir, "PartA_44.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(40, 20, 10))).Success);
+            Assert.True((await backend.SaveDocumentAsync(partAPath)).Success);
+
+            string partBPath = Path.Combine(tmpDir, "PartB_44.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(100, 60, 30))).Success);
+            Assert.True((await backend.SaveDocumentAsync(partBPath)).Success);
+
+            // Active document is currently PartB_44.par (100x60x30)
+            var activeBb = await backend.GetBoundingBoxAsync();
+            Assert.InRange(activeBb.SizeXMm, 99.5, 100.5);
+
+            // 1. Explicit documentName targets PartA_44.par (40x20x10) inside STA COM lock
+            using (SolidEdgeSession.BeginTargetDocumentScope("PartA_44.par", null))
+            {
+                var bbA = await backend.GetBoundingBoxAsync();
+                Assert.InRange(bbA.SizeXMm, 39.5, 40.5);
+                Assert.InRange(bbA.SizeYMm, 19.5, 20.5);
+                Assert.InRange(bbA.SizeZMm, 9.5, 10.5);
+
+                string shotPath = Path.Combine(tmpDir, "partA_shot.png");
+                var shot = await backend.CaptureViewportAsync(shotPath, 640, 480);
+                Assert.True(shot.FileSizeBytes > 0);
+            }
+
+            // 2. Immediately after targeting PartA_44.par, default session document must STILL be PartB_44.par (not hijacked!)
+            var afterTargetABb = await backend.GetBoundingBoxAsync();
+            Assert.InRange(afterTargetABb.SizeXMm, 99.5, 100.5);
+
+            // 3. Explicit documentPath (including forward-slash normalization) targets PartA_44.par and PartB_44.par
+            using (SolidEdgeSession.BeginTargetDocumentScope(partAPath.Replace('\\', '/'), null))
+            {
+                var bbAForwardSlash = await backend.GetBoundingBoxAsync();
+                Assert.InRange(bbAForwardSlash.SizeXMm, 39.5, 40.5);
+            }
+
+            using (SolidEdgeSession.BeginTargetDocumentScope(null, partBPath))
+            {
+                var bbB = await backend.GetBoundingBoxAsync();
+                Assert.InRange(bbB.SizeXMm, 99.5, 100.5);
+            }
+
+            // 4. Non-existent open document fails fast (never silently falls back to ActiveDocument)
+            using (SolidEdgeSession.BeginTargetDocumentScope("NotOpen_999.par", null))
+            {
+                var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => backend.GetBoundingBoxAsync());
+                Assert.Contains("NotOpen_999.par", ex.Message);
+            }
+        }
+        finally
+        {
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
+            LiveTestCleanup.DeleteDirectoryBestEffort(tmpDir);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Live")]
+    public async Task Live_Issue45_AssemblyBoundingBox_ExtremesWithSubassemblyPathAndPerOccurrence()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("SOLIDEDGE_LIVE_TESTS"), "1", StringComparison.Ordinal))
+            return;
+
+        await using var backend = LiveTestBackendFactory.Create();
+        string tmpDir = Path.Combine(Path.GetTempPath(), $"se_issue45_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmpDir);
+        try
+        {
+            await backend.ConnectAsync(launchIfNotRunning: true, visible: true);
+
+            // Create two 20x10x10 blocks centered in X/Y on TopXY (X: -10..+10, Y: -5..+5, Z: 0..10)
+            string leftPath = Path.Combine(tmpDir, "LeftBlock_45.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(20, 10, 10))).Success);
+            Assert.True((await backend.SaveDocumentAsync(leftPath)).Success);
+            await backend.CloseDocumentAsync(false);
+
+            string rightPath = Path.Combine(tmpDir, "RightBlock_45.par");
+            await backend.CreateNewPartAsync();
+            Assert.True((await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(20, 10, 10))).Success);
+            Assert.True((await backend.SaveDocumentAsync(rightPath)).Success);
+            await backend.CloseDocumentAsync(false);
+
+            // Build SubAxle_45.asm with LeftBlock at Y=-60 and RightBlock at Y=+50
+            string subAsmPath = Path.Combine(tmpDir, "SubAxle_45.asm");
+            await backend.CreateNewAssemblyAsync();
+            await backend.AddAssemblyOccurrenceAsync(leftPath, 0, -60, 0);
+            await backend.AddAssemblyOccurrenceAsync(rightPath, 0, 50, 0);
+            Assert.True((await backend.SaveDocumentAsync(subAsmPath)).Success);
+            await backend.CloseDocumentAsync(false);
+
+            // Build Master_45.asm placing SubAxle translated by Y=-10 (world LeftBlock Y=-75..-65, RightBlock Y=+35..+45)
+            // plus a top-level RightBlock at (100, 0, 40) (world X=90..110, Y=-5..+5, Z=40..50)
+            await backend.CreateNewAssemblyAsync();
+            await backend.AddAssemblyOccurrenceAsync(subAsmPath, 0, -10, 0);
+            await backend.AddAssemblyOccurrenceAsync(rightPath, 100, 0, 40);
+
+            var summary = await backend.GetBoundingBoxAsync(includeHidden: false, includePerOccurrence: false);
+            Assert.InRange(summary.MinMm.X, -10.5, -9.5);
+            Assert.InRange(summary.MaxMm.X, 109.5, 110.5);
+            Assert.InRange(summary.MinMm.Y, -75.5, -74.5);
+            Assert.InRange(summary.MaxMm.Y, 44.5, 45.5);
+            Assert.InRange(summary.MinMm.Z, -0.5, 0.5);
+            Assert.InRange(summary.MaxMm.Z, 49.5, 50.5);
+            Assert.Null(summary.Occurrences);
+
+            Assert.NotNull(summary.Extremes);
+            Assert.InRange(summary.Extremes!.YMin.ValueMm, -75.5, -74.5);
+            Assert.Contains("SubAxle_45.asm", summary.Extremes.YMin.OccurrencePath, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("LeftBlock_45.par", summary.Extremes.YMin.OccurrencePath, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains(" / ", summary.Extremes.YMin.OccurrencePath);
+
+            Assert.InRange(summary.Extremes.YMax.ValueMm, 44.5, 45.5);
+            Assert.Contains("SubAxle_45.asm", summary.Extremes.YMax.OccurrencePath, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("RightBlock_45.par", summary.Extremes.YMax.OccurrencePath, StringComparison.OrdinalIgnoreCase);
+
+            Assert.InRange(summary.Extremes.XMax.ValueMm, 109.5, 110.5);
+            Assert.Contains("RightBlock_45.par", summary.Extremes.XMax.OccurrencePath, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(" / ", summary.Extremes.XMax.OccurrencePath);
+
+            var detailed = await backend.GetBoundingBoxAsync(includeHidden: false, includePerOccurrence: true);
+            Assert.NotNull(detailed.Occurrences);
+            Assert.Equal(3, detailed.Occurrences!.Count);
+            Assert.Contains(detailed.Occurrences, o =>
+                o.OccurrencePath.Contains("LeftBlock_45.par", StringComparison.OrdinalIgnoreCase) &&
+                o.MinMm.Y is >= -75.5 and <= -74.5);
+        }
+        finally
+        {
+            await LiveTestCleanup.CloseAllDocumentsBestEffortAsync(backend);
+            LiveTestCleanup.DeleteDirectoryBestEffort(tmpDir);
         }
     }
 }

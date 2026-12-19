@@ -51,12 +51,13 @@ public sealed class InteropTools(ICadBackend cad)
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 
-    [McpServerTool(Name = "cad_get_bounding_box"), Description("Get the exact 3D bounding box (min, max, and extents in mm) of the active Part, Sheet Metal, or Assembly (.asm) document.")]
+    [McpServerTool(Name = "cad_get_bounding_box"), Description("Get the exact 3D bounding box (min, max, and extents in mm) of the active Part, Sheet Metal, or Assembly (.asm) document. For Assemblies, also returns Extremes (the occurrence and sub-occurrence path defining each of XMin, XMax, YMin, YMax, ZMin, ZMax) and optionally per-occurrence world-space bounding boxes.")]
     public async Task<string> GetBoundingBoxAsync(
         [Description("For Assembly documents (.asm), include hidden occurrences in the aggregate world-space bounding box (default false).")] bool includeHidden = false,
+        [Description("For Assembly documents (.asm), include each included occurrence's world-space min/max bounding box in the Occurrences list (default false).")] bool includePerOccurrence = false,
         CancellationToken ct = default)
     {
-        var res = await cad.GetBoundingBoxAsync(includeHidden, ct);
+        var res = await cad.GetBoundingBoxAsync(includeHidden, includePerOccurrence, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 

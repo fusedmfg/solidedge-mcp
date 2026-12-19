@@ -109,29 +109,7 @@ public sealed partial class SolidEdgeBackend : ICadBackend
 
             string target = documentNameOrPath.Trim();
             dynamic app = _session.GetApplicationOnSta();
-            int count = (int)app.Documents.Count;
-            dynamic? matched = null;
-
-            for (int i = 1; i <= count; i++)
-            {
-                dynamic d = app.Documents.Item(i);
-                string name = ComInterop.TryGetName(d, "");
-                string full = "";
-                try { full = ComInterop.SanitizeBstr((object?)d.FullName); }
-                catch (Exception ex) { _logger.LogDebug(ex, "Could not read Documents[{Index}].FullName.", i); }
-
-                if (string.Equals(full, target, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(name, target, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(Path.GetFileName(full), target, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(Path.GetFileNameWithoutExtension(name), target, StringComparison.OrdinalIgnoreCase))
-                {
-                    matched = d;
-                    break;
-                }
-            }
-
-            if (matched is null)
-                throw new InvalidOperationException($"No open Solid Edge document matching '{target}' was found ({count} open document(s)).");
+            dynamic matched = FindOpenDocumentOnSta(app, documentName: target, documentPath: null);
 
             try { matched.Activate(); }
             catch (Exception ex) { _logger.LogDebug(ex, "Could not Activate selected document '{Target}'.", target); }
@@ -241,14 +219,25 @@ public sealed partial class SolidEdgeBackend : ICadBackend
     }
 
     /// <summary>
-    /// Resolves this session's owned active document (#43): if this MCP session created, opened,
-    /// or selected a document that is still open, re-activates and returns it even if another
-    /// concurrent session stole focus in a shared Solid Edge instance. Falls back to
-    /// Application.ActiveDocument only when this session has no live owned document.
+    /// Resolves the target open document inside the STA COM lock:
+    /// 1. If an explicit per-call <c>documentName</c> or <c>documentPath</c> scope is active (#44),
+    ///    activates that exact open document and fails fast if it is not open (never falls back to ActiveDocument).
+    /// 2. Otherwise resolves this session's owned active document (#43), re-activating it if another
+    ///    concurrent session stole focus in a shared Solid Edge instance.
+    /// 3. Falls back to Application.ActiveDocument only when this session has no live owned document history.
     /// </summary>
     private dynamic GetActiveDoc()
     {
         dynamic app = _session.GetApplicationOnSta();
+
+        TargetDocumentRequest? explicitTarget = _session.ActiveTargetDocumentOnSta;
+        if (explicitTarget is not null &&
+            (!string.IsNullOrWhiteSpace(explicitTarget.DocumentName) || !string.IsNullOrWhiteSpace(explicitTarget.DocumentPath)))
+        {
+            dynamic targetedDoc = FindOpenDocumentOnSta(app, explicitTarget.DocumentName, explicitTarget.DocumentPath);
+            EnsureDocumentIsActive(app, (object)targetedDoc, strict: true);
+            return targetedDoc;
+        }
 
         if (_currentDocument is not null && IsDocumentAlive(_currentDocument))
         {
@@ -273,23 +262,116 @@ public sealed partial class SolidEdgeBackend : ICadBackend
         return ReferenceResolver.GetActiveDocument(app);
     }
 
-    private void EnsureDocumentIsActive(dynamic app, object targetDoc)
+    private dynamic FindOpenDocumentOnSta(dynamic app, string? documentName, string? documentPath)
     {
+        string? nameFilter = string.IsNullOrWhiteSpace(documentName) ? null : documentName.Trim();
+        string? normalizedNamePathFilter = null;
+        if (nameFilter is not null && (nameFilter.Contains('/') || nameFilter.Contains('\\')))
+        {
+            try { normalizedNamePathFilter = Path.GetFullPath(nameFilter); }
+            catch (Exception) { normalizedNamePathFilter = nameFilter; }
+        }
+        string? pathFilter = string.IsNullOrWhiteSpace(documentPath) ? null : documentPath.Trim();
+        string? normalizedPathFilter = null;
+        if (pathFilter is not null)
+        {
+            try { normalizedPathFilter = Path.GetFullPath(pathFilter); }
+            catch (Exception) { normalizedPathFilter = pathFilter; }
+        }
+
+        int count = (int)app.Documents.Count;
+        var matches = new List<(dynamic Doc, string Label)>();
+
+        for (int i = 1; i <= count; i++)
+        {
+            dynamic d = app.Documents.Item(i);
+            string name = ComInterop.TryGetName(d, "");
+            string full = "";
+            try { full = ComInterop.SanitizeBstr((object?)d.FullName); }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not read Documents[{Index}].FullName.", i); }
+
+            string normalizedFull = full;
+            if (!string.IsNullOrWhiteSpace(full))
+            {
+                try { normalizedFull = Path.GetFullPath(full); }
+                catch (Exception) { normalizedFull = full; }
+            }
+
+            bool pathMatches = pathFilter is null ||
+                string.Equals(full, pathFilter, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(normalizedFull, normalizedPathFilter, StringComparison.OrdinalIgnoreCase);
+
+            bool nameMatches = nameFilter is null ||
+                string.Equals(full, nameFilter, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(normalizedFull, nameFilter, StringComparison.OrdinalIgnoreCase) ||
+                (normalizedNamePathFilter is not null && string.Equals(normalizedFull, normalizedNamePathFilter, StringComparison.OrdinalIgnoreCase)) ||
+                string.Equals(name, nameFilter, StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrEmpty(full) && string.Equals(Path.GetFileName(full), nameFilter, StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrEmpty(name) && string.Equals(Path.GetFileNameWithoutExtension(name), nameFilter, StringComparison.OrdinalIgnoreCase));
+
+            if (pathMatches && nameMatches)
+            {
+                string label = !string.IsNullOrWhiteSpace(full) ? full : name;
+                matches.Add((d, label));
+            }
+        }
+
+        if (matches.Count == 0)
+        {
+            string requested = pathFilter is not null && nameFilter is not null
+                ? $"documentName='{nameFilter}' and documentPath='{pathFilter}'"
+                : pathFilter is not null
+                    ? $"documentPath='{pathFilter}'"
+                    : $"documentName='{nameFilter}'";
+            throw new InvalidOperationException($"No open Solid Edge document matching {requested} was found ({count} open document(s)).");
+        }
+
+        if (matches.Count > 1)
+        {
+            string candidates = string.Join(", ", matches.Select(m => $"'{m.Label}'"));
+            throw new InvalidOperationException(
+                $"Multiple open Solid Edge documents match '{nameFilter ?? pathFilter}': [{candidates}]. Pass documentPath to disambiguate.");
+        }
+
+        return matches[0].Doc;
+    }
+
+    private void EnsureDocumentIsActive(dynamic app, object targetDoc, bool strict = false)
+    {
+        string targetKey = GetDocumentIdentityKey(targetDoc);
         try
         {
             object? active = (int)app.Documents.Count > 0 ? (object?)app.ActiveDocument : null;
-            if (!ReferenceEquals(active, targetDoc))
+            bool alreadyActive = ReferenceEquals(active, targetDoc) ||
+                (active is not null && string.Equals(GetDocumentIdentityKey(active), targetKey, StringComparison.OrdinalIgnoreCase));
+
+            if (!alreadyActive)
             {
-                string activeKey = active is not null ? GetDocumentIdentityKey(active) : "";
-                string targetKey = GetDocumentIdentityKey(targetDoc);
-                if (!string.Equals(activeKey, targetKey, StringComparison.OrdinalIgnoreCase))
+                ((dynamic)targetDoc).Activate();
+
+                if (strict)
                 {
-                    ((dynamic)targetDoc).Activate();
+                    object? after = (int)app.Documents.Count > 0 ? (object?)app.ActiveDocument : null;
+                    bool activated = ReferenceEquals(after, targetDoc) ||
+                        (after is not null && string.Equals(GetDocumentIdentityKey(after), targetKey, StringComparison.OrdinalIgnoreCase));
+                    if (!activated)
+                    {
+                        string actualKey = after is not null ? GetDocumentIdentityKey(after) : "<none>";
+                        throw new InvalidOperationException(
+                            $"Failed to activate target document '{targetKey}'; Solid Edge ActiveDocument remained '{actualKey}' (the document may be opened invisibly in memory without a window).");
+                    }
                 }
             }
         }
         catch (Exception ex)
         {
+            if (strict)
+            {
+                if (ex is InvalidOperationException)
+                    throw;
+                throw new InvalidOperationException(
+                    $"Failed to activate target document '{targetKey}' inside the STA COM lock: {ex.Message}", ex);
+            }
             _logger.LogDebug(ex, "Best-effort re-activation of session-owned document failed.");
         }
     }

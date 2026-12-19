@@ -8,6 +8,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CadMcp.SolidEdge;
 
+public sealed record TargetDocumentRequest(string? DocumentName, string? DocumentPath);
+
 /// <summary>
 /// Manages a dedicated STA thread for all Solid Edge 2026 COM Automation calls.
 /// MCP server requests arrive on MTA ThreadPool threads; marshaling through a single STA thread
@@ -28,10 +30,32 @@ public sealed class SolidEdgeSession : IAsyncDisposable
     private long _serializedCallCount;
     private long _contendedWaitCount;
     private static readonly AsyncLocal<DiagnosticEntry?[]?> CallFailureSlot = new();
+    private static readonly AsyncLocal<TargetDocumentRequest?> TargetDocumentSlot = new();
+    private TargetDocumentRequest? _activeTargetDocumentOnSta;
 
     public DiagnosticRingBuffer Diagnostics { get; }
     public bool LaunchedBySession => _launchedBySession;
     public bool IsolatedInstance => _isolatedInstance;
+    public TargetDocumentRequest? ActiveTargetDocumentOnSta => _activeTargetDocumentOnSta;
+
+    /// <summary>
+    /// Scopes an explicit target document (<paramref name="documentName"/> and/or <paramref name="documentPath"/>)
+    /// for the current async execution flow (#44). Captured on <see cref="RunOnStaAsync{T}"/> entry and applied
+    /// inside the single-flight STA COM lock.
+    /// </summary>
+    public static IDisposable BeginTargetDocumentScope(string? documentName, string? documentPath)
+    {
+        var previous = TargetDocumentSlot.Value;
+        TargetDocumentSlot.Value = string.IsNullOrWhiteSpace(documentName) && string.IsNullOrWhiteSpace(documentPath)
+            ? null
+            : new TargetDocumentRequest(documentName?.Trim(), documentPath?.Trim());
+        return new TargetDocumentScopeReset(previous);
+    }
+
+    private sealed class TargetDocumentScopeReset(TargetDocumentRequest? previous) : IDisposable
+    {
+        public void Dispose() => TargetDocumentSlot.Value = previous;
+    }
 
     /// <summary>
     /// Allocates an async-flow-scoped failure capture slot for the current MCP tool invocation
@@ -128,6 +152,7 @@ public sealed class SolidEdgeSession : IAsyncDisposable
         }
 
         Interlocked.Increment(ref _serializedCallCount);
+        TargetDocumentRequest? targetDocument = TargetDocumentSlot.Value;
         try
         {
             ObjectDisposedException.ThrowIf(IsDisposed, this);
@@ -144,12 +169,14 @@ public sealed class SolidEdgeSession : IAsyncDisposable
                     }
 
                     long startTs = Stopwatch.GetTimestamp();
+                    _activeTargetDocumentOnSta = targetDocument;
                     try
                     {
                         T result = func();
                         double elapsedMs = Stopwatch.GetElapsedTime(startTs).TotalMilliseconds;
                         Diagnostics.Record(operation, elapsedMs, success: true);
                         SolidEdgeLog.StaOperationCompleted(_logger, operation, elapsedMs);
+                        _activeTargetDocumentOnSta = null;
                         tcs.TrySetResult(result);
                     }
                     catch (Exception ex)
@@ -158,7 +185,12 @@ public sealed class SolidEdgeSession : IAsyncDisposable
                         string errText = $"{ex.GetType().Name}: {ex.Message}";
                         Diagnostics.Record(operation, elapsedMs, success: false, errText);
                         SolidEdgeLog.StaOperationFailed(_logger, operation, elapsedMs, ex.Message, ex);
+                        _activeTargetDocumentOnSta = null;
                         tcs.TrySetException(ex);
+                    }
+                    finally
+                    {
+                        _activeTargetDocumentOnSta = null;
                     }
                 }, ct);
             }

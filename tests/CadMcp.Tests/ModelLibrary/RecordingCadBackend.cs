@@ -202,12 +202,21 @@ public sealed class RecordingCadBackend : ICadBackend
     }
 
     public Task<BoundingBoxResult> GetBoundingBoxAsync(CancellationToken ct = default) =>
-        GetBoundingBoxAsync(includeHidden: false, ct);
+        GetBoundingBoxAsync(includeHidden: false, includePerOccurrence: false, ct);
 
-    public Task<BoundingBoxResult> GetBoundingBoxAsync(bool includeHidden, CancellationToken ct = default)
+    public Task<BoundingBoxResult> GetBoundingBoxAsync(bool includeHidden, CancellationToken ct = default) =>
+        GetBoundingBoxAsync(includeHidden, includePerOccurrence: false, ct);
+
+    public Task<BoundingBoxResult> GetBoundingBoxAsync(bool includeHidden, bool includePerOccurrence, CancellationToken ct = default)
     {
         EnsureActiveDoc();
-        _callLog.Add(includeHidden ? "GetBoundingBox(includeHidden=true)" : "GetBoundingBox()");
+        _callLog.Add((includeHidden, includePerOccurrence) switch
+        {
+            (false, false) => "GetBoundingBox()",
+            (true, false) => "GetBoundingBox(includeHidden=true)",
+            (false, true) => "GetBoundingBox(includePerOccurrence=true)",
+            (true, true) => "GetBoundingBox(includeHidden=true,includePerOccurrence=true)"
+        });
         return Task.FromResult(new BoundingBoxResult(new Point3D(-25, -25, 0), new Point3D(25, 25, 20), 50, 50, 20));
     }
 

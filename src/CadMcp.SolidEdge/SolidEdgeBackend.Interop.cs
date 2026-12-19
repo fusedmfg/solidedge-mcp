@@ -44,9 +44,12 @@ public sealed partial class SolidEdgeBackend
         }, ct);
 
     public Task<BoundingBoxResult> GetBoundingBoxAsync(CancellationToken ct = default) =>
-        GetBoundingBoxAsync(includeHidden: false, ct);
+        GetBoundingBoxAsync(includeHidden: false, includePerOccurrence: false, ct);
 
     public Task<BoundingBoxResult> GetBoundingBoxAsync(bool includeHidden, CancellationToken ct = default) =>
+        GetBoundingBoxAsync(includeHidden, includePerOccurrence: false, ct);
+
+    public Task<BoundingBoxResult> GetBoundingBoxAsync(bool includeHidden, bool includePerOccurrence, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
             dynamic doc = GetActiveDoc();
@@ -54,87 +57,15 @@ public sealed partial class SolidEdgeBackend
 
             if (docType is SeConstants.IgAssemblyDocument or SeConstants.IgSyncAssemblyDocument)
             {
-                dynamic occs = doc.Occurrences;
-                int count = (int)occs.Count;
-                double minX = double.PositiveInfinity, minY = double.PositiveInfinity, minZ = double.PositiveInfinity;
-                double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity, maxZ = double.NegativeInfinity;
-                int included = 0;
+                var contributions = new List<RawOccurrenceBox>();
+                CollectAssemblyOccurrenceBoxes((object)doc.Occurrences, includeHidden, parentPath: null, depth: 0, isSubOccurrenceLevel: false, parentVisible: true, contributions);
 
-                for (int i = 1; i <= count; i++)
-                {
-                    dynamic occ = occs.Item(i);
-                    bool suppressed = false;
-                    try { suppressed = (bool)occ.Suppressed; }
-                    catch (Exception ex) { _logger.LogDebug(ex, "Could not read Occurrence[{Index}].Suppressed.", i); }
-                    if (suppressed) continue;
-
-                    if (!includeHidden)
-                    {
-                        bool visible = true;
-                        try { visible = (bool)occ.Visible; }
-                        catch (Exception ex) { _logger.LogDebug(ex, "Could not read Occurrence[{Index}].Visible.", i); }
-                        if (!visible) continue;
-                    }
-
-                    double[]? occMin = new double[3];
-                    double[]? occMax = new double[3];
-                    try
-                    {
-                        object[] rangeArgs = [occMin, occMax];
-                        ComInterop.InvokeByRef((object)occ, "GetRangeBox", [0, 1], _logger, rangeArgs);
-                        occMin = rangeArgs[0] as double[];
-                        occMax = rangeArgs[1] as double[];
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogDebug(ex, "Occurrence[{Index}].GetRangeBox failed; skipping occurrence.", i);
-                        continue;
-                    }
-
-                    if (occMin is not { Length: >= 3 } || occMax is not { Length: >= 3 } ||
-                        !double.IsFinite(occMin[0]) || !double.IsFinite(occMin[1]) || !double.IsFinite(occMin[2]) ||
-                        !double.IsFinite(occMax[0]) || !double.IsFinite(occMax[1]) || !double.IsFinite(occMax[2]))
-                    {
-                        continue;
-                    }
-
-                    if (occMax[0] < occMin[0] || occMax[1] < occMin[1] || occMax[2] < occMin[2])
-                        continue;
-
-                    // Skip degenerate empty origin range boxes returned for non-geometric/empty occurrences
-                    if (occMin[0] == 0 && occMin[1] == 0 && occMin[2] == 0 &&
-                        occMax[0] == 0 && occMax[1] == 0 && occMax[2] == 0)
-                        continue;
-
-                    minX = Math.Min(minX, occMin[0]);
-                    minY = Math.Min(minY, occMin[1]);
-                    minZ = Math.Min(minZ, occMin[2]);
-                    maxX = Math.Max(maxX, occMax[0]);
-                    maxY = Math.Max(maxY, occMax[1]);
-                    maxZ = Math.Max(maxZ, occMax[2]);
-                    included++;
-                }
-
-                if (included == 0 || !double.IsFinite(minX) || !double.IsFinite(maxX))
+                if (contributions.Count == 0)
                     throw new InvalidOperationException(includeHidden
                         ? "Assembly contains no occurrences with computable geometry."
                         : "Assembly contains no visible occurrences with computable geometry.");
 
-                var asmMin = new Point3D(
-                    Math.Round(SeConstants.MToMm(minX), 4),
-                    Math.Round(SeConstants.MToMm(minY), 4),
-                    Math.Round(SeConstants.MToMm(minZ), 4));
-                var asmMax = new Point3D(
-                    Math.Round(SeConstants.MToMm(maxX), 4),
-                    Math.Round(SeConstants.MToMm(maxY), 4),
-                    Math.Round(SeConstants.MToMm(maxZ), 4));
-
-                return new BoundingBoxResult(
-                    MinMm: asmMin,
-                    MaxMm: asmMax,
-                    SizeXMm: Math.Round(asmMax.X - asmMin.X, 4),
-                    SizeYMm: Math.Round(asmMax.Y - asmMin.Y, 4),
-                    SizeZMm: Math.Round(asmMax.Z - asmMin.Z, 4));
+                return AggregateAssemblyBoundingBox(contributions, includePerOccurrence);
             }
 
             dynamic body = ReferenceResolver.GetPrimaryModel(doc, requireBody: true).Body;
@@ -153,6 +84,224 @@ public sealed partial class SolidEdgeBackend
                 SizeZMm: Math.Round(max.Z - min.Z, 4));
         }, ct);
 
+    internal readonly record struct RawOccurrenceBox(
+        string OccurrenceName,
+        string OccurrencePath,
+        double MinXM,
+        double MinYM,
+        double MinZM,
+        double MaxXM,
+        double MaxYM,
+        double MaxZM,
+        bool Visible,
+        bool IsSubassembly);
+
+    private void CollectAssemblyOccurrenceBoxes(
+        object occsObj,
+        bool includeHidden,
+        string? parentPath,
+        int depth,
+        bool isSubOccurrenceLevel,
+        bool parentVisible,
+        List<RawOccurrenceBox> results)
+    {
+        const int maxRecursionDepth = 16;
+        if (depth > maxRecursionDepth)
+            return;
+
+        dynamic occs = occsObj;
+
+        int count;
+        try { count = (int)occs.Count; }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not read Occurrences.Count at depth {Depth}.", depth);
+            return;
+        }
+
+        for (int i = 1; i <= count; i++)
+        {
+            dynamic occ;
+            try { occ = occs.Item(i); }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Could not access Occurrence[{Index}] at depth {Depth}.", i, depth);
+                continue;
+            }
+
+            bool suppressed = false;
+            try
+            {
+                suppressed = isSubOccurrenceLevel
+                    ? (bool)occ.ThisAsOccurrence.Suppressed
+                    : (bool)occ.Suppressed;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Could not read Suppressed on Occurrence[{Index}] at depth {Depth}.", i, depth);
+            }
+            if (suppressed) continue;
+
+            bool localVisible = true;
+            try { localVisible = (bool)occ.Visible; }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not read Occurrence[{Index}].Visible at depth {Depth}.", i, depth); }
+            bool effectiveVisible = parentVisible && localVisible;
+            if (!includeHidden && !effectiveVisible) continue;
+
+            string occName = ComInterop.TryGetName(occ, $"Occurrence_{i}");
+            string occPath = string.IsNullOrEmpty(parentPath) ? occName : $"{parentPath} / {occName}";
+
+            bool isSub = false;
+            try { isSub = (bool)occ.Subassembly; }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not read Subassembly flag on '{Path}'.", occPath); }
+
+            if (isSub && depth < maxRecursionDepth)
+            {
+                bool traversedSubOccurrences = false;
+                try
+                {
+                    dynamic? subOccs = occ.SubOccurrences;
+                    if (subOccs is not null && (int)subOccs.Count > 0)
+                    {
+                        traversedSubOccurrences = true;
+                        CollectAssemblyOccurrenceBoxes((object)subOccs, includeHidden, occPath, depth + 1, isSubOccurrenceLevel: true, effectiveVisible, results);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "SubOccurrences traversal failed for '{Path}'; falling back to subassembly GetRangeBox.", occPath);
+                }
+
+                // Only fall back to the subassembly's own GetRangeBox when SubOccurrences could not be
+                // enumerated or was empty — never when child occurrences existed and were excluded as hidden/suppressed.
+                if (traversedSubOccurrences)
+                    continue;
+            }
+
+            if (TryReadOccurrenceRangeBoxM((object)occ, occPath, out double minX, out double minY, out double minZ, out double maxX, out double maxY, out double maxZ))
+            {
+                results.Add(new RawOccurrenceBox(occName, occPath, minX, minY, minZ, maxX, maxY, maxZ, effectiveVisible, isSub));
+            }
+        }
+    }
+
+    private bool TryReadOccurrenceRangeBoxM(
+        object occObj,
+        string occPath,
+        out double minX, out double minY, out double minZ,
+        out double maxX, out double maxY, out double maxZ)
+    {
+        minX = minY = minZ = maxX = maxY = maxZ = 0;
+        double[]? occMin = new double[3];
+        double[]? occMax = new double[3];
+        try
+        {
+            object[] rangeArgs = [occMin, occMax];
+            ComInterop.InvokeByRef(occObj, "GetRangeBox", [0, 1], _logger, rangeArgs);
+            occMin = rangeArgs[0] as double[];
+            occMax = rangeArgs[1] as double[];
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "GetRangeBox failed for '{Path}'; skipping.", occPath);
+            return false;
+        }
+
+        if (occMin is not { Length: >= 3 } || occMax is not { Length: >= 3 } ||
+            !double.IsFinite(occMin[0]) || !double.IsFinite(occMin[1]) || !double.IsFinite(occMin[2]) ||
+            !double.IsFinite(occMax[0]) || !double.IsFinite(occMax[1]) || !double.IsFinite(occMax[2]))
+        {
+            return false;
+        }
+
+        if (occMax[0] < occMin[0] || occMax[1] < occMin[1] || occMax[2] < occMin[2])
+            return false;
+
+        // Skip degenerate empty origin range boxes returned for non-geometric/empty occurrences
+        if (occMin[0] == 0 && occMin[1] == 0 && occMin[2] == 0 &&
+            occMax[0] == 0 && occMax[1] == 0 && occMax[2] == 0)
+            return false;
+
+        minX = occMin[0];
+        minY = occMin[1];
+        minZ = occMin[2];
+        maxX = occMax[0];
+        maxY = occMax[1];
+        maxZ = occMax[2];
+        return true;
+    }
+
+    internal static BoundingBoxResult AggregateAssemblyBoundingBox(IReadOnlyList<RawOccurrenceBox> boxes, bool includePerOccurrence)
+    {
+        if (boxes.Count == 0)
+            throw new InvalidOperationException("Assembly contains no occurrences with computable geometry.");
+
+        RawOccurrenceBox xMinOwner = boxes[0], xMaxOwner = boxes[0];
+        RawOccurrenceBox yMinOwner = boxes[0], yMaxOwner = boxes[0];
+        RawOccurrenceBox zMinOwner = boxes[0], zMaxOwner = boxes[0];
+
+        List<OccurrenceBoundingBox>? perOcc = includePerOccurrence ? new List<OccurrenceBoundingBox>(boxes.Count) : null;
+
+        for (int i = 0; i < boxes.Count; i++)
+        {
+            var b = boxes[i];
+            if (b.MinXM < xMinOwner.MinXM) xMinOwner = b;
+            if (b.MaxXM > xMaxOwner.MaxXM) xMaxOwner = b;
+            if (b.MinYM < yMinOwner.MinYM) yMinOwner = b;
+            if (b.MaxYM > yMaxOwner.MaxYM) yMaxOwner = b;
+            if (b.MinZM < zMinOwner.MinZM) zMinOwner = b;
+            if (b.MaxZM > zMaxOwner.MaxZM) zMaxOwner = b;
+
+            if (perOcc is not null)
+            {
+                var oMin = new Point3D(
+                    Math.Round(SeConstants.MToMm(b.MinXM), 4),
+                    Math.Round(SeConstants.MToMm(b.MinYM), 4),
+                    Math.Round(SeConstants.MToMm(b.MinZM), 4));
+                var oMax = new Point3D(
+                    Math.Round(SeConstants.MToMm(b.MaxXM), 4),
+                    Math.Round(SeConstants.MToMm(b.MaxYM), 4),
+                    Math.Round(SeConstants.MToMm(b.MaxZM), 4));
+                perOcc.Add(new OccurrenceBoundingBox(
+                    b.OccurrenceName,
+                    b.OccurrencePath,
+                    oMin,
+                    oMax,
+                    Math.Round(oMax.X - oMin.X, 4),
+                    Math.Round(oMax.Y - oMin.Y, 4),
+                    Math.Round(oMax.Z - oMin.Z, 4),
+                    b.Visible,
+                    b.IsSubassembly));
+            }
+        }
+
+        var asmMin = new Point3D(
+            Math.Round(SeConstants.MToMm(xMinOwner.MinXM), 4),
+            Math.Round(SeConstants.MToMm(yMinOwner.MinYM), 4),
+            Math.Round(SeConstants.MToMm(zMinOwner.MinZM), 4));
+        var asmMax = new Point3D(
+            Math.Round(SeConstants.MToMm(xMaxOwner.MaxXM), 4),
+            Math.Round(SeConstants.MToMm(yMaxOwner.MaxYM), 4),
+            Math.Round(SeConstants.MToMm(zMaxOwner.MaxZM), 4));
+
+        var extremes = new BoundingBoxExtremes(
+            XMin: new BoundingBoxExtremeOwner(asmMin.X, xMinOwner.OccurrenceName, xMinOwner.OccurrencePath),
+            XMax: new BoundingBoxExtremeOwner(asmMax.X, xMaxOwner.OccurrenceName, xMaxOwner.OccurrencePath),
+            YMin: new BoundingBoxExtremeOwner(asmMin.Y, yMinOwner.OccurrenceName, yMinOwner.OccurrencePath),
+            YMax: new BoundingBoxExtremeOwner(asmMax.Y, yMaxOwner.OccurrenceName, yMaxOwner.OccurrencePath),
+            ZMin: new BoundingBoxExtremeOwner(asmMin.Z, zMinOwner.OccurrenceName, zMinOwner.OccurrencePath),
+            ZMax: new BoundingBoxExtremeOwner(asmMax.Z, zMaxOwner.OccurrenceName, zMaxOwner.OccurrencePath));
+
+        return new BoundingBoxResult(
+            MinMm: asmMin,
+            MaxMm: asmMax,
+            SizeXMm: Math.Round(asmMax.X - asmMin.X, 4),
+            SizeYMm: Math.Round(asmMax.Y - asmMin.Y, 4),
+            SizeZMm: Math.Round(asmMax.Z - asmMin.Z, 4),
+            Extremes: extremes,
+            Occurrences: perOcc);
+    }
+
     public Task<OperationResult> SetCameraViewAsync(CameraPreset preset, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
@@ -160,7 +309,8 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentOutOfRangeException(nameof(preset), $"Unsupported camera preset: {preset}.");
 
             dynamic app = _session.GetApplicationOnSta();
-            return WithActiveWindow((object)app, win =>
+            dynamic doc = GetActiveDoc();
+            return WithActiveWindow((object)app, (object)doc, win =>
             {
                 dynamic view = win.View;
                 (double ex, double ey, double ez, double ux, double uy, double uz) = preset switch
@@ -191,7 +341,8 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentOutOfRangeException(width <= 0 ? nameof(width) : nameof(height), "Viewport capture width and height must be positive integers.");
 
             dynamic app = _session.GetApplicationOnSta();
-            return WithActiveWindow((object)app, (win, windowStateChanged) =>
+            dynamic doc = GetActiveDoc();
+            return WithActiveWindow((object)app, (object)doc, (win, windowStateChanged) =>
             {
                 dynamic view = win.View;
                 view.Fit();
@@ -218,11 +369,15 @@ public sealed partial class SolidEdgeBackend
         }, ct);
 
     private T WithActiveWindow<T>(object appObj, Func<dynamic, T> action) =>
-        WithActiveWindow(appObj, (win, _) => action(win));
+        WithActiveWindow(appObj, (object)GetActiveDoc(), (win, _) => action(win));
 
-    private T WithActiveWindow<T>(object appObj, Func<dynamic, bool, T> action)
+    private T WithActiveWindow<T>(object appObj, object targetDocObj, Func<dynamic, T> action) =>
+        WithActiveWindow(appObj, targetDocObj, (win, _) => action(win));
+
+    private T WithActiveWindow<T>(object appObj, object targetDocObj, Func<dynamic, bool, T> action)
     {
         dynamic app = appObj;
+        string targetKey = GetDocumentIdentityKey(targetDocObj);
         bool wasVisible = true;
         bool wasIconic = false;
         bool wasScreenUpdating = true;
@@ -248,17 +403,27 @@ public sealed partial class SolidEdgeBackend
             try { app.ScreenUpdating = true; }
             catch (Exception ex) { _logger.LogDebug(ex, "Could not enable app.ScreenUpdating in WithActiveWindow."); }
 
-            dynamic? win;
+            dynamic? win = null;
             try
             {
                 win = app.ActiveWindow;
             }
             catch (Exception ex)
             {
-                throw new InvalidOperationException("Solid Edge has no active document window.", ex);
+                throw new InvalidOperationException($"Solid Edge has no active document window for '{targetKey}'.", ex);
             }
             if (win is null)
-                throw new InvalidOperationException("Solid Edge has no active document window.");
+                throw new InvalidOperationException($"Solid Edge has no active document window for '{targetKey}'.");
+
+            if (!WindowMatchesDocument(win, targetDocObj, targetKey))
+            {
+                dynamic? docWin = TryGetDocumentWindow(targetDocObj);
+                if (docWin is null)
+                    throw new InvalidOperationException(
+                        $"Target document '{targetKey}' has no open Solid Edge viewport window (it may be loaded invisibly in memory).");
+                win = docWin;
+            }
+
             try { win.Activate(); }
             catch (Exception ex) { _logger.LogDebug(ex, "win.Activate() threw in WithActiveWindow."); }
             try { app.DoIdle(); }
@@ -277,6 +442,37 @@ public sealed partial class SolidEdgeBackend
                 try { app.Visible = false; }
                 catch (Exception ex) { _logger.LogDebug(ex, "Could not restore app.Visible=false in WithActiveWindow."); }
         }
+    }
+
+    private bool WindowMatchesDocument(dynamic win, object targetDocObj, string targetKey)
+    {
+        try
+        {
+            object? winDoc = (object?)win.Document;
+            if (winDoc is null) return false;
+            return ReferenceEquals(winDoc, targetDocObj) ||
+                string.Equals(GetDocumentIdentityKey(winDoc), targetKey, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not inspect win.Document in WithActiveWindow.");
+            return false;
+        }
+    }
+
+    private dynamic? TryGetDocumentWindow(object targetDocObj)
+    {
+        try
+        {
+            dynamic windows = ((dynamic)targetDocObj).Windows;
+            if ((int)windows.Count > 0)
+                return windows.Item(1);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not read targetDoc.Windows in WithActiveWindow.");
+        }
+        return null;
     }
 
     private const int SwShowNoActivate = 4;
