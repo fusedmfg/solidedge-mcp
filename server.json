@@ -6,12 +6,12 @@
     "url": "https://github.com/fusedmfg/solidedge-mcp",
     "source": "github"
   },
-  "version": "0.1.0-preview.4",
+  "version": "0.1.0-preview.5",
   "packages": [
     {
       "registryType": "nuget",
       "identifier": "FusedMfg.SolidEdgeMcp",
-      "version": "0.1.0-preview.4",
+      "version": "0.1.0-preview.5",
       "transport": {
         "type": "stdio"
       }
