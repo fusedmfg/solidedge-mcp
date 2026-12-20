@@ -359,6 +359,20 @@ internal static class SeConstants
     public const int GntCylinder = -114972029;
     public const int GntCone = -114972031;
 
+    // Issues #50-#57: Continuity, FaceOffset, ProjectCurve, Mesh FillHole constants (verified via Solid Edge 2026 interop)
+    public const int IgNormal = 20;
+    public const int IgTangent = 50;
+    public const int IgCurvatureContinuous = 171;
+    public const int IgReverseNormal = 192;
+    public const int IgRecreateBlends = 193;
+    public const int IgIgnoreBlends = 194;
+    public const int IgProjectOptionProject = 82;
+    public const int IgProjectOptionWrap = 83;
+    public const int SeFillHoleTypeLinear = 0;
+    public const int SeFillHoleTypeRefined = 1;
+    public const int SeFillHoleTypeTangent = 2;
+    public const int SeFillHoleTypeCurvature = 3;
+
     // Unit conversions (Solid Edge internal API uses meters and radians)
     public static double MmToM(double mm) => mm / 1000.0;
     public static double MToMm(double m) => m * 1000.0;

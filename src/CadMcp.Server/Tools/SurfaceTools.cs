@@ -187,17 +187,139 @@ public sealed class SurfaceTools(ICadBackend cad)
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 
-    [McpServerTool(Name = "cad_create_blue_surf"), Description("Create a smooth multi-section BlueSurf construction surface through 2 or more cross-section profiles (Circle, Rectangle, Polygon, Ellipse, or Spline) on parallel planes.")]
+    [McpServerTool(Name = "cad_create_blue_surf"), Description("Create a smooth multi-section BlueSurf construction surface through 2 or more cross-section profiles on parallel planes, supporting arbitrary non-planar 3D multi-rail guide curves, G1/G2/Normal end continuity, smoothSpline fitting, and file-backed sectionsFilePath/guideCurvesFilePath.")]
     public async Task<string> CreateBlueSurfAsync(
-        [Description("JSON array of LoftSection objects (ShapeType: Circle|Rectangle|Polygon|Ellipse|Spline, PlaneOffsetMm, CenterXMm, CenterYMm, DiameterMm/WidthMm/DepthMm/PolygonPointsMm).")] string sectionsJson,
+        [Description("JSON array of LoftSection objects (optional if sectionsFilePath is supplied).")] string? sectionsJson = null,
         [Description("Base reference plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name>, or Face:<index>.")] string basePlane = "TopXY",
         [Description("Cap open ends (default false).")] bool wantEndCaps = false,
         [Description("Create a closed periodic surface (requires >= 3 sections, default false).")] bool periodic = false,
+        [Description("Optional JSON array of arbitrary 3D guide curves (non-planar {x,y,z} rails).")] string? guideCurvesJson = null,
+        [Description("Optional path to a JSON file containing the LoftSection array.")] string? sectionsFilePath = null,
+        [Description("Optional path to a JSON file containing the 3D guide curves array.")] string? guideCurvesFilePath = null,
+        [Description("Start section continuity: Natural (default), NormalToPlane, Tangent (G1), or Curvature (G2).")] string startContinuity = "Natural",
+        [Description("Start continuity tangent magnitude (default 1.0).")] double startContinuityMagnitude = 1.0,
+        [Description("End section continuity: Natural (default), NormalToPlane, Tangent (G1), or Curvature (G2).")] string endContinuity = "Natural",
+        [Description("End continuity tangent magnitude (default 1.0).")] double endContinuityMagnitude = 1.0,
+        [Description("Guide rail start continuity: Natural (default), NormalToPlane, Tangent (G1), or Curvature (G2).")] string guideStartContinuity = "Natural",
+        [Description("Guide rail end continuity: Natural (default), NormalToPlane, Tangent (G1), or Curvature (G2).")] string guideEndContinuity = "Natural",
+        [Description("Fit smooth closed B-splines through Polygon sections (default false).")] bool smoothSpline = false,
+        [Description("Optional chord simplification tolerance in mm (default null).")] double? fitToleranceMm = null,
+        [Description("Automatically align closed-loop start vertices across sections (default true).")] bool alignStartVertices = true,
         CancellationToken ct = default)
     {
-        var sections = JsonSerializer.Deserialize<List<LoftSection>>(sectionsJson, JsonOpts)
+        string resolvedSections = AdvancedModelingTools.ResolveJsonOrFile(sectionsJson, sectionsFilePath, nameof(sectionsJson), nameof(sectionsFilePath), required: true)!;
+        var sections = JsonSerializer.Deserialize<List<LoftSection>>(resolvedSections, JsonOpts)
             ?? throw new ArgumentException("Invalid sectionsJson.", nameof(sectionsJson));
-        var res = await cad.CreateBlueSurfAsync(new BlueSurfRequest(sections, PlaneReference.Parse(basePlane), wantEndCaps, periodic), ct);
+        string? resolvedGuides = AdvancedModelingTools.ResolveJsonOrFile(guideCurvesJson, guideCurvesFilePath, nameof(guideCurvesJson), nameof(guideCurvesFilePath), required: false);
+        var guides = AdvancedModelingTools.ParseGuideCurvesJson(resolvedGuides);
+        var res = await cad.CreateBlueSurfAsync(new BlueSurfRequest(
+            sections,
+            PlaneReference.Parse(basePlane),
+            wantEndCaps,
+            periodic,
+            guides,
+            startContinuity,
+            startContinuityMagnitude,
+            endContinuity,
+            endContinuityMagnitude,
+            guideStartContinuity,
+            guideEndContinuity,
+            smoothSpline,
+            fitToleranceMm,
+            alignStartVertices), ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    // === Issue #50: Project Curve to Face, Split Face, and Offset/Emboss Face ===
+
+    [McpServerTool(Name = "cad_project_curve_to_face"), Description("Project a 2D sketch (Circle, Rectangle, Polygon, or Spline) from a reference/datum plane along Normal, ReverseNormal, or Both onto one or more target B-Rep faces, creating a 3D projected curve and projection surface for conformal face splitting.")]
+    public async Task<string> ProjectCurveToFaceAsync(
+        [Description("JSON array of 1-based target solid body face indices from cad_query_faces, e.g. [1].")] string targetFaceIndicesJson,
+        [Description("Sketch shape type: Circle, Rectangle, Polygon, or Spline.")] string shapeType,
+        [Description("Sketch reference plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name>, or Face:<index>.")] string sketchPlane = "FrontXZ",
+        [Description("Sketch plane offset in mm (default 0).")] double planeOffsetMm = 0.0,
+        [Description("Circle diameter in mm (when shapeType=Circle).")] double? diameterMm = null,
+        [Description("Rectangle width in mm (when shapeType=Rectangle).")] double? widthMm = null,
+        [Description("Rectangle depth/height in mm (when shapeType=Rectangle).")] double? depthMm = null,
+        [Description("Sketch center X in mm (default 0).")] double centerXMm = 0.0,
+        [Description("Sketch center Y in mm (default 0).")] double centerYMm = 0.0,
+        [Description("Optional JSON array of 2D {x,y} mm points (when shapeType=Polygon or Spline).")] string? polygonPointsJson = null,
+        [Description("Projection direction relative to sketch plane normal: Normal (default), ReverseNormal, or Both.")] string direction = "Normal",
+        [Description("Projection ray depth in mm (default 500).")] double projectionDepthMm = 500.0,
+        CancellationToken ct = default)
+    {
+        var targets = JsonSerializer.Deserialize<List<int>>(targetFaceIndicesJson, JsonOpts)
+            ?? throw new ArgumentException("Invalid targetFaceIndicesJson.", nameof(targetFaceIndicesJson));
+        List<Point2D>? pts = string.IsNullOrWhiteSpace(polygonPointsJson) || string.Equals(polygonPointsJson.Trim(), "null", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : JsonSerializer.Deserialize<List<Point2D>>(polygonPointsJson, JsonOpts);
+        var req = new ProjectCurveToFaceRequest(
+            PlaneReference.Parse(sketchPlane), planeOffsetMm, shapeType, targets,
+            diameterMm, widthMm, depthMm, centerXMm, centerYMm, pts, direction, projectionDepthMm);
+        var res = await cad.ProjectCurveToFaceAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_split_face"), Description("Split one or more target B-Rep faces using a cutting reference plane, an existing construction surface/curve index (constructionIndex), or an inline projected 2D sketch (projectedSketchJson). Returns the new 1-based face indices.")]
+    public async Task<string> SplitFaceAsync(
+        [Description("JSON array of 1-based target solid body face indices, e.g. [1].")] string targetFaceIndicesJson,
+        [Description("Optional cutting reference plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name>, or Face:<index>.")] string? cuttingPlane = null,
+        [Description("Optional cutting plane offset in mm (default 0).")] double planeOffsetMm = 0.0,
+        [Description("Optional 1-based construction surface/curve index in doc.Constructions.")] int? constructionIndex = null,
+        [Description("Optional JSON ProjectCurveToFaceRequest object to project and split in one step.")] string? projectedSketchJson = null,
+        CancellationToken ct = default)
+    {
+        var targets = JsonSerializer.Deserialize<List<int>>(targetFaceIndicesJson, JsonOpts)
+            ?? throw new ArgumentException("Invalid targetFaceIndicesJson.", nameof(targetFaceIndicesJson));
+        PlaneReference? planeRef = string.IsNullOrWhiteSpace(cuttingPlane) || string.Equals(cuttingPlane.Trim(), "null", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : PlaneReference.Parse(cuttingPlane);
+        ProjectCurveToFaceRequest? projReq = null;
+        if (!string.IsNullOrWhiteSpace(projectedSketchJson) && !string.Equals(projectedSketchJson.Trim(), "null", StringComparison.OrdinalIgnoreCase))
+        {
+            var dto = JsonSerializer.Deserialize<ProjectedSketchJsonDto>(projectedSketchJson, JsonOpts)
+                ?? throw new ArgumentException("Invalid projectedSketchJson object.", nameof(projectedSketchJson));
+            projReq = new ProjectCurveToFaceRequest(
+                PlaneReference.Parse(string.IsNullOrWhiteSpace(dto.SketchPlane) ? "FrontXZ" : dto.SketchPlane),
+                dto.PlaneOffsetMm ?? 0.0,
+                string.IsNullOrWhiteSpace(dto.ShapeType) ? "Circle" : dto.ShapeType,
+                targets,
+                dto.DiameterMm,
+                dto.WidthMm,
+                dto.DepthMm,
+                dto.CenterXMm ?? 0.0,
+                dto.CenterYMm ?? 0.0,
+                dto.PolygonPointsMm,
+                string.IsNullOrWhiteSpace(dto.Direction) ? "Normal" : dto.Direction,
+                dto.ProjectionDepthMm ?? 500.0);
+        }
+        var res = await cad.SplitFaceAsync(new SplitFaceRequest(targets, planeRef, planeOffsetMm, constructionIndex, projReq), ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    private sealed record ProjectedSketchJsonDto(
+        string? SketchPlane = null,
+        double? PlaneOffsetMm = null,
+        string? ShapeType = null,
+        double? DiameterMm = null,
+        double? WidthMm = null,
+        double? DepthMm = null,
+        double? CenterXMm = null,
+        double? CenterYMm = null,
+        List<Point2D>? PolygonPointsMm = null,
+        string? Direction = null,
+        double? ProjectionDepthMm = null);
+
+    [McpServerTool(Name = "cad_offset_face"), Description("Offset (recess inward when distanceMm < 0, or emboss outward when distanceMm > 0) one or more B-Rep faces along their surface normal (Model.FaceOffsets.Add) for clean conformal curved-surface recesses and embosses.")]
+    public async Task<string> OffsetFaceAsync(
+        [Description("JSON array of 1-based face indices from cad_query_faces or cad_split_face, e.g. [4].")] string faceIndicesJson,
+        [Description("Signed offset distance in mm: negative recesses inward (e.g. -1.0 mm), positive embosses outward (e.g. +1.5 mm).")] double distanceMm,
+        [Description("Recreate adjacent blends/fillets when offsetting (default true).")] bool recreateBlends = true,
+        CancellationToken ct = default)
+    {
+        var indices = JsonSerializer.Deserialize<List<int>>(faceIndicesJson, JsonOpts)
+            ?? throw new ArgumentException("Invalid faceIndicesJson.", nameof(faceIndicesJson));
+        var res = await cad.OffsetFaceAsync(new OffsetFaceRequest(indices, distanceMm, recreateBlends), ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 

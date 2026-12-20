@@ -256,7 +256,9 @@ public sealed record SketchPolygonRequest(
     PlaneReference Plane,
     double PlaneOffsetMm,
     IReadOnlyList<Point2D> PointsMm,
-    bool Closed = true);
+    bool Closed = true,
+    IReadOnlyList<IReadOnlyList<Point2D>>? LoopsMm = null,
+    IReadOnlyList<IReadOnlyList<Point2D>>? HoleLoopsMm = null);
 
 public sealed record ExtrudeBoxRequest(
     double WidthMm,
@@ -353,7 +355,9 @@ public sealed record LoftSection(
     double? DepthMm = null,
     double CenterXMm = 0,
     double CenterYMm = 0,
-    IReadOnlyList<Point2D>? PolygonPointsMm = null);
+    IReadOnlyList<Point2D>? PolygonPointsMm = null,
+    IReadOnlyList<IReadOnlyList<Point2D>>? LoopsMm = null,
+    IReadOnlyList<IReadOnlyList<Point2D>>? HoleLoopsMm = null);
 
 public sealed record LoftGuideCurve(
     IReadOnlyList<Point3D> PointsMm,
@@ -363,7 +367,14 @@ public sealed record LoftRequest(
     PlaneReference BasePlane,
     IReadOnlyList<LoftSection> Sections,
     bool IsCutout = false,
-    IReadOnlyList<LoftGuideCurve>? GuideCurves = null);
+    IReadOnlyList<LoftGuideCurve>? GuideCurves = null,
+    bool SmoothSpline = false,
+    double? FitToleranceMm = null,
+    bool AlignStartVertices = true,
+    string StartContinuity = "Natural",
+    double StartContinuityMagnitude = 1.0,
+    string EndContinuity = "Natural",
+    double EndContinuityMagnitude = 1.0);
 
 public sealed record SweepProfileRequest(
     PlaneReference PathPlane,
@@ -903,7 +914,17 @@ public sealed record BlueSurfRequest(
     IReadOnlyList<LoftSection> Sections,
     PlaneReference BasePlane = default,
     bool WantEndCaps = false,
-    bool Periodic = false);
+    bool Periodic = false,
+    IReadOnlyList<LoftGuideCurve>? GuideCurves = null,
+    string StartContinuity = "Natural",
+    double StartContinuityMagnitude = 1.0,
+    string EndContinuity = "Natural",
+    double EndContinuityMagnitude = 1.0,
+    string GuideStartContinuity = "Natural",
+    string GuideEndContinuity = "Natural",
+    bool SmoothSpline = false,
+    double? FitToleranceMm = null,
+    bool AlignStartVertices = true);
 
 public sealed record MidSurfaceRequest(
     double OffsetMm = 0.0,
@@ -1474,3 +1495,88 @@ public sealed record PlanarFaceMateRequest(
     double OffsetMm = 0.0,
     bool FixedOffset = true,
     bool UngroundSecond = true);
+
+// === Issues #50-#57: Batch Slices, Variable/Face Fillets, Shell Unique Thicknesses, Conformal Surface Recesses, Mesh/RE ===
+
+public sealed record BatchSliceItem(
+    string Plane = "TopXY",
+    double PlaneOffsetMm = 0,
+    double ThicknessMm = 1.0,
+    ExtrudeDirection Direction = ExtrudeDirection.Positive,
+    bool IsCutout = false,
+    IReadOnlyList<Point2D>? PolygonPointsMm = null,
+    IReadOnlyList<IReadOnlyList<Point2D>>? LoopsMm = null,
+    IReadOnlyList<IReadOnlyList<Point2D>>? HoleLoopsMm = null);
+
+public sealed record BatchExtrudePolygonsRequest(
+    string? SlicesFilePath = null,
+    IReadOnlyList<BatchSliceItem>? Slices = null,
+    bool ContinueOnError = false,
+    bool BooleanUnion = false);
+
+public sealed record UniqueFaceThickness(
+    int FaceIndex,
+    double ThicknessMm);
+
+public sealed record VariableFilletRequest(
+    int EdgeIndex,
+    double StartRadiusMm,
+    double EndRadiusMm,
+    bool RollAcrossTangentEdges = false);
+
+public sealed record FaceBlendRequest(
+    int Face1Index,
+    int Face2Index,
+    double RadiusMm,
+    bool ReverseFace1Side = false,
+    bool ReverseFace2Side = false,
+    bool TrimInput = true,
+    bool TrimOutput = true);
+
+public sealed record ProjectCurveToFaceRequest(
+    PlaneReference SketchPlane,
+    double PlaneOffsetMm,
+    string ShapeType, // "Circle", "Rectangle", "Polygon", "Spline"
+    IReadOnlyList<int> TargetFaceIndices,
+    double? DiameterMm = null,
+    double? WidthMm = null,
+    double? DepthMm = null,
+    double CenterXMm = 0,
+    double CenterYMm = 0,
+    IReadOnlyList<Point2D>? PolygonPointsMm = null,
+    string Direction = "Normal", // "Normal", "ReverseNormal", "Both"
+    double ProjectionDepthMm = 500.0);
+
+public sealed record SplitFaceRequest(
+    IReadOnlyList<int> TargetFaceIndices,
+    PlaneReference? CuttingPlane = null,
+    double PlaneOffsetMm = 0.0,
+    int? ConstructionIndex = null,
+    ProjectCurveToFaceRequest? ProjectedSketch = null);
+
+public sealed record OffsetFaceRequest(
+    IReadOnlyList<int> FaceIndices,
+    double DistanceMm, // negative = inward recess, positive = outward emboss
+    bool RecreateBlends = true);
+
+public sealed record ImportMeshRequest(
+    string FilePath,
+    double ScaleX = 1.0,
+    double ScaleY = 1.0,
+    double ScaleZ = 1.0,
+    string? TemplatePath = null);
+
+public sealed record MeshRepairRequest(
+    bool Heal = true,
+    bool Optimize = true,
+    bool Clean = true,
+    bool FullBodyOptimize = false,
+    bool DeleteFacets = false,
+    bool FillHoles = true,
+    string FillHoleType = "Linear"); // "Linear", "Refined", "Tangent", "Curvature"
+
+public sealed record ExtractMeshSectionsRequest(
+    PlaneReference BasePlane,
+    double StartOffsetMm,
+    double EndOffsetMm,
+    double StepMm);

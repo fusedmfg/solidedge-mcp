@@ -42,6 +42,46 @@ public sealed class InteropTools(ICadBackend cad)
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 
+    [McpServerTool(Name = "cad_import_mesh"), Description("Import an .stl, .3mf, or .obj mesh file into Solid Edge 2026 as a native convergent facet body (supporting optional uniform or non-uniform X/Y/Z scaling, hybrid B-Rep booleans, mesh repair, and section extraction).")]
+    public async Task<string> ImportMeshAsync(
+        [Description("Full path to the .stl, .3mf, or .obj mesh file.")] string filePath,
+        [Description("Optional X scale factor (default 1.0).")] double scaleX = 1.0,
+        [Description("Optional Y scale factor (default 1.0).")] double scaleY = 1.0,
+        [Description("Optional Z scale factor (default 1.0).")] double scaleZ = 1.0,
+        [Description("Optional explicit Solid Edge metric part template (.par) path (auto-detected by default).")] string? templatePath = null,
+        CancellationToken ct = default)
+    {
+        var res = await cad.ImportMeshAsync(new ImportMeshRequest(filePath, scaleX, scaleY, scaleZ, templatePath), ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_repair_mesh"), Description("Clean, heal, optimize, and fill holes on the active convergent mesh or B-Rep body (Model.HealAndOptimizeWithMeshOptions).")]
+    public async Task<string> RepairMeshAsync(
+        [Description("Heal body topology (default true).")] bool heal = true,
+        [Description("Optimize body geometry (default true).")] bool optimize = true,
+        [Description("Clean redundant edges/facets (default true).")] bool clean = true,
+        [Description("Run full body optimization (default false).")] bool fullBodyOptimize = false,
+        [Description("Delete problematic facets during cleanup (default false).")] bool deleteFacets = false,
+        [Description("Fill open mesh holes (default true).")] bool fillHoles = true,
+        [Description("Hole fill surface style: Linear (default), Refined, Tangent, or Curvature.")] string fillHoleType = "Linear",
+        CancellationToken ct = default)
+    {
+        var res = await cad.RepairMeshAsync(new MeshRepairRequest(heal, optimize, clean, fullBodyOptimize, deleteFacets, fillHoles, fillHoleType), ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_extract_mesh_sections"), Description("Extract parallel cross-section intersection curves from an imported convergent mesh or B-Rep body along a series of offset planes (startOffsetMm..endOffsetMm by stepMm).")]
+    public async Task<string> ExtractMeshSectionsAsync(
+        [Description("Base sectioning plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name>, or Face:<index>.")] string basePlane = "TopXY",
+        [Description("Start plane offset in mm.")] double startOffsetMm = 0.0,
+        [Description("End plane offset in mm.")] double endOffsetMm = 100.0,
+        [Description("Offset step between sections in mm (must be > 0).")] double stepMm = 10.0,
+        CancellationToken ct = default)
+    {
+        var res = await cad.ExtractMeshSectionsAsync(new ExtractMeshSectionsRequest(PlaneReference.Parse(basePlane), startOffsetMm, endOffsetMm, stepMm), ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
     [McpServerTool(Name = "cad_get_mass_properties"), Description("Compute volume (mm³), surface area (mm²), mass (g), and center of gravity (mm) of the active solid body.")]
     public async Task<string> GetMassPropertiesAsync(
         [Description("Material density in g/cm³ (default 7.85 for steel; 2.70 for aluminum; 1.24 for PLA).")] double densityGramsPerCm3 = 7.85,

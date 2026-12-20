@@ -113,12 +113,9 @@ internal sealed class SketchProfileBuilder
         ]);
     }
 
-    public SketchProfileBuilder AddClosedPolygon(IReadOnlyList<Point2D> pts)
+    public SketchProfileBuilder AddClosedPolygon(IReadOnlyList<Point2D> pts, double? fitToleranceMm = null, Point2D? alignToStartMm = null)
     {
-        if (pts.Count < 3)
-            throw new ArgumentException("Closed polygon requires at least 3 points.");
-
-        IReadOnlyList<Point2D> ordered = NormalizeToCcw(pts);
+        IReadOnlyList<Point2D> ordered = PrepareClosedPolygonMm(pts, fitToleranceMm, alignToStartMm);
         var lines = new List<object>(ordered.Count);
 
         for (int i = 0; i < ordered.Count; i++)
@@ -142,7 +139,8 @@ internal sealed class SketchProfileBuilder
         }
 
         // Vertex origin (required by Solid Edge Loft/Sweep cross-section alignment)
-        _originM = [SeConstants.MmToM(ordered[0].X), SeConstants.MmToM(ordered[0].Y)];
+        if (_segmentCount == 0)
+            _originM = [SeConstants.MmToM(ordered[0].X), SeConstants.MmToM(ordered[0].Y)];
         _segmentCount += lines.Count;
         return this;
     }
@@ -188,22 +186,68 @@ internal sealed class SketchProfileBuilder
         return this;
     }
 
-    public SketchProfileBuilder AddClosedBSpline(IReadOnlyList<Point2D> fitPointsMm, int order = 3)
+    public SketchProfileBuilder AddClosedBSpline(
+        IReadOnlyList<Point2D> fitPointsMm,
+        int order = 3,
+        double? fitToleranceMm = null,
+        Point2D? alignToStartMm = null,
+        bool allowTriangleSubdivide = false)
     {
-        double[] coords = PrepareClosedBSplineCoordsM(fitPointsMm);
+        double[] coords = PrepareClosedBSplineCoordsM(fitPointsMm, fitToleranceMm, alignToStartMm, allowTriangleSubdivide);
         int pointCount = coords.Length / 2;
         Array coordArr = coords;
         _profile.BSplineCurves2d.AddByPoints(Math.Clamp(order, 3, 6), pointCount, ref coordArr);
-        _originM = [coords[0], coords[1]];
+        if (_segmentCount == 0)
+            _originM = [coords[0], coords[1]];
         _segmentCount++;
         return this;
     }
 
-    internal static double[] PrepareClosedBSplineCoordsM(IReadOnlyList<Point2D> fitPointsMm)
+    internal static IReadOnlyList<Point2D> PrepareClosedPolygonMm(
+        IReadOnlyList<Point2D> pts,
+        double? fitToleranceMm = null,
+        Point2D? alignToStartMm = null)
+    {
+        ArgumentNullException.ThrowIfNull(pts);
+        if (pts.Count < 3)
+            throw new ArgumentException("Closed polygon requires at least 3 points.");
+
+        var ring = new List<Point2D>(pts.Count);
+        for (int i = 0; i < pts.Count; i++)
+        {
+            var pt = pts[i] ?? throw new ArgumentException($"Polygon point at index {i} cannot be null.");
+            if (!double.IsFinite(pt.X) || !double.IsFinite(pt.Y))
+                throw new ArgumentOutOfRangeException(nameof(pts), $"Polygon point at index {i} contains non-finite coordinates.");
+            if (ring.Count == 0 || double.Hypot(pt.X - ring[^1].X, pt.Y - ring[^1].Y) >= 1e-4)
+                ring.Add(pt);
+        }
+        if (ring.Count > 1 && double.Hypot(ring[^1].X - ring[0].X, ring[^1].Y - ring[0].Y) < 1e-4)
+            ring.RemoveAt(ring.Count - 1);
+        if (ring.Count < 3)
+            throw new ArgumentException("Closed polygon requires at least 3 distinct points.");
+
+        if (fitToleranceMm.HasValue)
+        {
+            if (!double.IsFinite(fitToleranceMm.Value) || fitToleranceMm.Value < 0)
+                throw new ArgumentOutOfRangeException(nameof(fitToleranceMm), "FitToleranceMm must be a finite non-negative number.");
+            if (fitToleranceMm.Value > 0 && ring.Count > 4)
+                ring = SimplifyClosedLoop(ring, fitToleranceMm.Value);
+        }
+
+        var ccw = NormalizeToCcw(ring);
+        return alignToStartMm is not null ? AlignClosedLoopStartVertex(ccw, alignToStartMm) : ccw;
+    }
+
+    internal static double[] PrepareClosedBSplineCoordsM(
+        IReadOnlyList<Point2D> fitPointsMm,
+        double? fitToleranceMm = null,
+        Point2D? alignToStartMm = null,
+        bool allowTriangleSubdivide = false)
     {
         ArgumentNullException.ThrowIfNull(fitPointsMm);
-        if (fitPointsMm.Count < 4)
-            throw new ArgumentException("Closed B-spline requires at least 4 fit points.", nameof(fitPointsMm));
+        int minPts = allowTriangleSubdivide ? 3 : 4;
+        if (fitPointsMm.Count < minPts)
+            throw new ArgumentException($"Closed B-spline requires at least {minPts} fit points.", nameof(fitPointsMm));
 
         var ring = new List<Point2D>(fitPointsMm.Count);
         for (int i = 0; i < fitPointsMm.Count; i++)
@@ -227,8 +271,36 @@ internal sealed class SketchProfileBuilder
                 throw new ArgumentException($"Closed B-spline consecutive points at index {i} are coincident.", nameof(fitPointsMm));
         }
 
-        var closed = new List<Point2D>(NormalizeToCcw(ring));
-        closed.Add(closed[0]);
+        if (fitToleranceMm.HasValue)
+        {
+            if (!double.IsFinite(fitToleranceMm.Value) || fitToleranceMm.Value < 0)
+                throw new ArgumentOutOfRangeException(nameof(fitToleranceMm), "FitToleranceMm must be a finite non-negative number.");
+            if (fitToleranceMm.Value > 0 && ring.Count > 6)
+                ring = SimplifyClosedLoop(ring, fitToleranceMm.Value);
+        }
+
+        // Solid Edge BSplineCurves2d.AddByPoints(order=3) needs >= 4 unique fit points when closed;
+        // subdivide 3-point loops at edge midpoints when allowTriangleSubdivide is true.
+        if (ring.Count == 3 && allowTriangleSubdivide)
+        {
+            var subdivided = new List<Point2D>(6);
+            for (int i = 0; i < 3; i++)
+            {
+                var a = ring[i];
+                var b = ring[(i + 1) % 3];
+                subdivided.Add(a);
+                subdivided.Add(new Point2D((a.X + b.X) / 2.0, (a.Y + b.Y) / 2.0));
+            }
+            ring = subdivided;
+        }
+
+        IReadOnlyList<Point2D> ccw = NormalizeToCcw(ring);
+        if (alignToStartMm is not null)
+            ccw = AlignClosedLoopStartVertex(ccw, alignToStartMm);
+
+        var closed = new List<Point2D>(ccw.Count + 1);
+        closed.AddRange(ccw);
+        closed.Add(ccw[0]);
 
         double[] coords = new double[closed.Count * 2];
         for (int i = 0; i < closed.Count; i++)
@@ -237,6 +309,150 @@ internal sealed class SketchProfileBuilder
             coords[i * 2 + 1] = SeConstants.MmToM(closed[i].Y);
         }
         return coords;
+    }
+
+    /// <summary>
+    /// Collects all closed polygon loops from single-loop <paramref name="primaryPointsMm"/>,
+    /// multi-loop <paramref name="loopsMm"/>, and optional <paramref name="holeLoopsMm"/>.
+    /// </summary>
+    internal static IReadOnlyList<IReadOnlyList<Point2D>> ResolveClosedLoops(
+        IReadOnlyList<Point2D>? primaryPointsMm,
+        IReadOnlyList<IReadOnlyList<Point2D>>? loopsMm,
+        IReadOnlyList<IReadOnlyList<Point2D>>? holeLoopsMm)
+    {
+        var result = new List<IReadOnlyList<Point2D>>();
+        if (loopsMm is { Count: > 0 })
+        {
+            foreach (var loop in loopsMm)
+            {
+                if (loop is null || loop.Count < 3)
+                    throw new ArgumentException("Each loop in LoopsMm must contain at least 3 points.");
+                result.Add(loop);
+            }
+        }
+        else if (primaryPointsMm is { Count: > 0 })
+        {
+            result.Add(primaryPointsMm);
+        }
+
+        if (holeLoopsMm is { Count: > 0 })
+        {
+            foreach (var hole in holeLoopsMm)
+            {
+                if (hole is null || hole.Count < 3)
+                    throw new ArgumentException("Each hole loop in HoleLoopsMm must contain at least 3 points.");
+                result.Add(hole);
+            }
+        }
+
+        if (result.Count == 0)
+            throw new ArgumentException("At least one closed polygon loop (PointsMm or LoopsMm) is required.");
+
+        return result;
+    }
+
+    internal static IReadOnlyList<Point2D> AlignClosedLoopStartVertex(IReadOnlyList<Point2D> ccwPts, Point2D referenceStart)
+    {
+        if (ccwPts.Count < 2)
+            return ccwPts;
+
+        int bestIdx = 0;
+        double bestDistSq = double.MaxValue;
+        for (int i = 0; i < ccwPts.Count; i++)
+        {
+            double dx = ccwPts[i].X - referenceStart.X;
+            double dy = ccwPts[i].Y - referenceStart.Y;
+            double dSq = dx * dx + dy * dy;
+            if (dSq < bestDistSq)
+            {
+                bestDistSq = dSq;
+                bestIdx = i;
+            }
+        }
+
+        if (bestIdx == 0)
+            return ccwPts;
+
+        var rotated = new List<Point2D>(ccwPts.Count);
+        for (int i = 0; i < ccwPts.Count; i++)
+            rotated.Add(ccwPts[(bestIdx + i) % ccwPts.Count]);
+        return rotated;
+    }
+
+    internal static List<Point2D> SimplifyClosedLoop(IReadOnlyList<Point2D> ring, double toleranceMm)
+    {
+        if (ring.Count <= 4 || toleranceMm <= 0)
+            return ring.ToList();
+
+        // Find the vertex farthest from vertex 0 to split the closed ring into two open chains for RDP simplification
+        int splitIdx = ring.Count / 2;
+        double maxDistSq = -1;
+        for (int i = 1; i < ring.Count; i++)
+        {
+            double dx = ring[i].X - ring[0].X;
+            double dy = ring[i].Y - ring[0].Y;
+            double dSq = dx * dx + dy * dy;
+            if (dSq > maxDistSq) { maxDistSq = dSq; splitIdx = i; }
+        }
+
+        var chain1 = new List<Point2D>(splitIdx + 1);
+        for (int i = 0; i <= splitIdx; i++) chain1.Add(ring[i]);
+        var chain2 = new List<Point2D>(ring.Count - splitIdx + 1);
+        for (int i = splitIdx; i < ring.Count; i++) chain2.Add(ring[i]);
+        chain2.Add(ring[0]);
+
+        var simp1 = RdpSimplifyOpen(chain1, toleranceMm);
+        var simp2 = RdpSimplifyOpen(chain2, toleranceMm);
+
+        var merged = new List<Point2D>(simp1.Count + simp2.Count);
+        merged.AddRange(simp1);
+        for (int i = 1; i < simp2.Count - 1; i++) merged.Add(simp2[i]);
+
+        return merged.Count >= 4 ? merged : ring.ToList();
+    }
+
+    private static List<Point2D> RdpSimplifyOpen(IReadOnlyList<Point2D> pts, double epsilon)
+    {
+        if (pts.Count <= 2) return pts.ToList();
+        var keep = new bool[pts.Count];
+        keep[0] = true;
+        keep[^1] = true;
+        var stack = new Stack<(int Start, int End)>();
+        stack.Push((0, pts.Count - 1));
+
+        while (stack.Count > 0)
+        {
+            var (start, end) = stack.Pop();
+            if (end <= start + 1) continue;
+
+            var a = pts[start];
+            var b = pts[end];
+            double dx = b.X - a.X;
+            double dy = b.Y - a.Y;
+            double segLen = double.Hypot(dx, dy);
+
+            double maxDist = -1;
+            int idx = -1;
+            for (int i = start + 1; i < end; i++)
+            {
+                double dist = segLen < 1e-9
+                    ? double.Hypot(pts[i].X - a.X, pts[i].Y - a.Y)
+                    : Math.Abs(dy * pts[i].X - dx * pts[i].Y + b.X * a.Y - b.Y * a.X) / segLen;
+                if (dist > maxDist) { maxDist = dist; idx = i; }
+            }
+
+            if (maxDist > epsilon && idx > start && idx < end)
+            {
+                keep[idx] = true;
+                stack.Push((start, idx));
+                stack.Push((idx, end));
+            }
+        }
+
+        var result = new List<Point2D>();
+        for (int i = 0; i < pts.Count; i++)
+            if (keep[i]) result.Add(pts[i]);
+        return result;
     }
 
     private static IReadOnlyList<Point2D> NormalizeToCcw(IReadOnlyList<Point2D> pts)
@@ -339,9 +555,12 @@ internal sealed class SketchProfileBuilder
         return this;
     }
 
-    public BuiltProfile CompleteClosed(string contextLabel)
+    public BuiltProfile CompleteClosed(string contextLabel, bool allowNested = false)
     {
-        int status = (int)_profile.End(SeConstants.IgProfileClosed);
+        int flags = allowNested
+            ? (SeConstants.IgProfileClosed | SeConstants.IgProfileAllowNested)
+            : SeConstants.IgProfileClosed;
+        int status = (int)_profile.End(flags);
         if (_logger is not null)
             SolidEdgeLog.ProfileValidated(_logger, contextLabel, status, _segmentCount);
         if (status != 0)

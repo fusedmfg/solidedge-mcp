@@ -44,6 +44,33 @@ public sealed class AdvancedModelingTools(ICadBackend cad)
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 
+    [McpServerTool(Name = "cad_variable_fillet_edges"), Description("Apply a variable-radius fillet (startRadiusMm to endRadiusMm) along a specific 1-based edge index returned by cad_query_edges (Model.Rounds.AddVariable).")]
+    public async Task<string> VariableFilletEdgesAsync(
+        [Description("1-based edge index from cad_query_edges.")] int edgeIndex,
+        [Description("Fillet radius at edge start vertex (mm).")] double startRadiusMm,
+        [Description("Fillet radius at edge end vertex (mm).")] double endRadiusMm,
+        [Description("Roll fillet across tangent-connected edges (default false).")] bool rollAcrossTangentEdges = false,
+        CancellationToken ct = default)
+    {
+        var res = await cad.VariableFilletEdgesAsync(new VariableFilletRequest(edgeIndex, startRadiusMm, endRadiusMm, rollAcrossTangentEdges), ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_face_blend"), Description("Apply a smooth face-to-face surface blend (Model.Rounds.AddSurfaceBlend) of specified radius (mm) between two 1-based face indices returned by cad_query_faces.")]
+    public async Task<string> FaceBlendAsync(
+        [Description("1-based first face index from cad_query_faces.")] int face1Index,
+        [Description("1-based second face index from cad_query_faces.")] int face2Index,
+        [Description("Blend radius in millimeters.")] double radiusMm,
+        [Description("Reverse side normal of face 1 (default false).")] bool reverseFace1Side = false,
+        [Description("Reverse side normal of face 2 (default false).")] bool reverseFace2Side = false,
+        [Description("Trim input faces to blend (default true).")] bool trimInput = true,
+        [Description("Trim blend output to input faces (default true).")] bool trimOutput = true,
+        CancellationToken ct = default)
+    {
+        var res = await cad.FaceBlendAsync(new FaceBlendRequest(face1Index, face2Index, radiusMm, reverseFace1Side, reverseFace2Side, trimInput, trimOutput), ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
     [McpServerTool(Name = "cad_chamfer_edges"), Description("Apply an equal-setback (45°) or unequal 2-setback chamfer in mm to specific 1-based edge indices returned by cad_query_edges. For unequal chamfers, supply both setback2Mm and referenceFaceIndex (the face along which setbackMm is measured).")]
     public async Task<string> ChamferEdgesAsync(
         [Description("JSON array of 1-based edge indices, e.g. [2, 5].")] string edgeIndicesJson,
@@ -163,19 +190,59 @@ public sealed class AdvancedModelingTools(ICadBackend cad)
 
     // === P1: LOFT, SWEEP, SHELL, DRAFT, RIB, DATUM PLANES ===
 
-    [McpServerTool(Name = "cad_loft_profiles"), Description("Loft smoothly through 2 or more cross-sections (Circle, Rectangle, Polygon, Ellipse, or Spline) on parallel offset planes, optionally guided by 3D spline/polyline guide rails (guideCurvesJson).")]
+    [McpServerTool(Name = "cad_loft_profiles"), Description("Loft smoothly through 2 or more cross-sections (Circle, Rectangle, Polygon, Ellipse, or Spline; inline sectionsJson or disk sectionsFilePath), with optional smoothSpline B-spline fitting, automatic start-vertex alignment, G1/G2 continuity, and planar or non-planar 3D multi-rail guide curves.")]
     public async Task<string> LoftProfilesAsync(
-        [Description("JSON array of LoftSection objects: [{\"planeOffsetMm\":0,\"shapeType\":\"Rectangle\",\"widthMm\":60,\"depthMm\":60},{\"planeOffsetMm\":80,\"shapeType\":\"Circle\",\"diameterMm\":40}].")] string sectionsJson,
+        [Description("JSON array of LoftSection objects (optional if sectionsFilePath is supplied).")] string? sectionsJson = null,
         [Description("Base reference plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name-or-index>, or Face:<1-based-index>.")] string basePlane = "TopXY",
         [Description("Set true for lofted cutout.")] bool isCutout = false,
-        [Description("Optional JSON array of 3D guide curves connecting the loft sections. Accepts either [{\"pointsMm\":[{\"x\":0,\"y\":0,\"z\":0},...],\"curveType\":\"Spline\"|\"Polyline\"}] or shorthand [[{\"x\":0,\"y\":0,\"z\":0},...]].")] string? guideCurvesJson = null,
+        [Description("Optional JSON array of 3D guide curves (planar or non-planar 3D rails).")] string? guideCurvesJson = null,
+        [Description("Optional path to a JSON file containing the LoftSection array (avoids inline JSON context bloat).")] string? sectionsFilePath = null,
+        [Description("Optional path to a JSON file containing the guide curves array.")] string? guideCurvesFilePath = null,
+        [Description("Fit smooth closed B-splines through Polygon sections instead of faceted linear segments (default false).")] bool smoothSpline = false,
+        [Description("Optional chord simplification tolerance in mm before fitting sections (default null = no simplification).")] double? fitToleranceMm = null,
+        [Description("Automatically align closed-loop start vertices across consecutive sections to prevent twisting (default true).")] bool alignStartVertices = true,
+        [Description("Start section continuity: Natural (default), NormalToSection, Tangent (G1), or Curvature (G2).")] string startContinuity = "Natural",
+        [Description("Start continuity tangent magnitude (default 1.0).")] double startContinuityMagnitude = 1.0,
+        [Description("End section continuity: Natural (default), NormalToSection, Tangent (G1), or Curvature (G2).")] string endContinuity = "Natural",
+        [Description("End continuity tangent magnitude (default 1.0).")] double endContinuityMagnitude = 1.0,
         CancellationToken ct = default)
     {
-        var sections = JsonSerializer.Deserialize<List<LoftSection>>(sectionsJson, JsonOpts) ?? throw new ArgumentException("Invalid sectionsJson.");
-        IReadOnlyList<LoftGuideCurve>? guideCurves = ParseGuideCurvesJson(guideCurvesJson);
-        var req = new LoftRequest(PlaneReference.Parse(basePlane), sections, isCutout, guideCurves);
+        string resolvedSectionsJson = ResolveJsonOrFile(sectionsJson, sectionsFilePath, nameof(sectionsJson), nameof(sectionsFilePath), required: true)!;
+        var sections = JsonSerializer.Deserialize<List<LoftSection>>(resolvedSectionsJson, JsonOpts) ?? throw new ArgumentException("Invalid sectionsJson.");
+        string? resolvedGuidesJson = ResolveJsonOrFile(guideCurvesJson, guideCurvesFilePath, nameof(guideCurvesJson), nameof(guideCurvesFilePath), required: false);
+        IReadOnlyList<LoftGuideCurve>? guideCurves = ParseGuideCurvesJson(resolvedGuidesJson);
+        var req = new LoftRequest(
+            PlaneReference.Parse(basePlane),
+            sections,
+            isCutout,
+            guideCurves,
+            smoothSpline,
+            fitToleranceMm,
+            alignStartVertices,
+            startContinuity,
+            startContinuityMagnitude,
+            endContinuity,
+            endContinuityMagnitude);
         var res = await cad.LoftProfilesAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    public static string? ResolveJsonOrFile(string? inlineJson, string? filePath, string inlineParam, string fileParam, bool required)
+    {
+        bool hasFile = !string.IsNullOrWhiteSpace(filePath) && !string.Equals(filePath.Trim(), "null", StringComparison.OrdinalIgnoreCase);
+        bool hasInline = !string.IsNullOrWhiteSpace(inlineJson) && !string.Equals(inlineJson.Trim(), "null", StringComparison.OrdinalIgnoreCase);
+        if (hasFile)
+        {
+            string full = Path.GetFullPath(filePath!.Trim());
+            if (!File.Exists(full))
+                throw new FileNotFoundException($"JSON input file not found for {fileParam}: {full}", full);
+            return File.ReadAllText(full);
+        }
+        if (hasInline)
+            return inlineJson;
+        if (required)
+            throw new ArgumentException($"Either {inlineParam} or {fileParam} must be provided.");
+        return null;
     }
 
     public static IReadOnlyList<LoftGuideCurve>? ParseGuideCurvesJson(string? guideCurvesJson)
@@ -228,18 +295,22 @@ public sealed class AdvancedModelingTools(ICadBackend cad)
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 
-    [McpServerTool(Name = "cad_shell_body"), Description("Hollow out the active solid body into a uniform thin-walled shell, optionally removing open faces by 1-based face indices (openFaceIndicesJson) and/or directional/extremum selector (openFaceSelector: Bottom/MinZ/-Z, Top/MaxZ/+Z, Left/MinX/-X, Right/MaxX/+X, Front/MinY/-Y, Back/MaxY/+Y; comma-separated for multiple).")]
+    [McpServerTool(Name = "cad_shell_body"), Description("Hollow out the active solid body into a thin-walled shell with optional open faces (indices or selector), per-face unique thickness overrides (uniqueFaceThicknessesJson), and diagnostic tight-radius/sliver-face/short-edge reporting on failure.")]
     public async Task<string> ShellBodyAsync(
         [Description("Uniform wall thickness in millimeters.")] double wallThicknessMm,
         [Description("Optional JSON array of 1-based face indices to open/remove, e.g. [6].")] string? openFaceIndicesJson = null,
         [Description("Set true to thicken outward instead of hollowing inward.")] bool outward = false,
         [Description("Optional directional/extremum open-face selector(s), e.g. 'Bottom', 'Top', 'MinZ', 'MaxX', or comma-separated 'MinX,MaxX'.")] string? openFaceSelector = null,
+        [Description("Optional JSON array of per-face thickness overrides: [{\"faceIndex\":2,\"thicknessMm\":5.0}].")] string? uniqueFaceThicknessesJson = null,
         CancellationToken ct = default)
     {
         IReadOnlyList<int>? openFaces = string.IsNullOrWhiteSpace(openFaceIndicesJson) || string.Equals(openFaceIndicesJson.Trim(), "null", StringComparison.OrdinalIgnoreCase)
             ? null
             : JsonSerializer.Deserialize<List<int>>(openFaceIndicesJson);
-        var res = await cad.ShellBodyAsync(wallThicknessMm, openFaces, outward, openFaceSelector, ct);
+        IReadOnlyList<UniqueFaceThickness>? uniqueThicknesses = string.IsNullOrWhiteSpace(uniqueFaceThicknessesJson) || string.Equals(uniqueFaceThicknessesJson.Trim(), "null", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : JsonSerializer.Deserialize<List<UniqueFaceThickness>>(uniqueFaceThicknessesJson, JsonOpts);
+        var res = await cad.ShellBodyAsync(wallThicknessMm, openFaces, outward, openFaceSelector, uniqueThicknesses, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 

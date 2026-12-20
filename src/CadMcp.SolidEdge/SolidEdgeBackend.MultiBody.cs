@@ -318,12 +318,7 @@ public sealed partial class SolidEdgeBackend
                             File.Delete(outPath);
 
                         long bytes;
-                        if (exportExt.Equals(".par", StringComparison.OrdinalIgnoreCase))
-                        {
-                            ComInterop.Invoke((object)bm, "SaveBody", _logger, outPath, SeConstants.SeSaveBodyAsPartDocument);
-                            bytes = ReferenceResolver.EnsureNonEmptyFile(outPath, $"SplitBody.SaveBody({bName})");
-                        }
-                        else if (exportExt.Equals(".x_t", StringComparison.OrdinalIgnoreCase))
+                        if (exportExt.Equals(".x_t", StringComparison.OrdinalIgnoreCase))
                         {
                             ComInterop.Invoke((object)bm, "SaveBody", _logger, outPath, SeConstants.SeSaveBodyAsParasolidText);
                             bytes = ReferenceResolver.EnsureNonEmptyFile(outPath, $"SplitBody.SaveBody({bName})");
@@ -335,7 +330,10 @@ public sealed partial class SolidEdgeBackend
                         }
                         else
                         {
-                            // Export the individual body as lossless Parasolid (.x_t), import into a fresh Part, and SaveAs to target format (.3mf/.stl/.stp).
+                            // Export the individual body as lossless Parasolid (.x_t), import into a fresh Part as a
+                            // self-contained active design body (avoiding SaveBodyAsPartDocument's empty/locked PartCopy
+                            // documents — issue #53), verify body geometry, SaveAs to target format (.par/.3mf/.stl/.stp),
+                            // and close the temporary document cleanly.
                             string tempXt = Path.Combine(outDir, $"{safePrefix}._split_tmp_{partNum}_{Guid.NewGuid():N}.x_t");
                             dynamic? tempDoc = null;
                             try

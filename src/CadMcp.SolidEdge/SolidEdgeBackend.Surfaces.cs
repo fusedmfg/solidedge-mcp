@@ -1009,6 +1009,17 @@ public sealed partial class SolidEdgeBackend
                 throw new ArgumentException("BlueSurf requires at least 2 cross-section profiles.", nameof(request));
             if (request.Periodic && request.Sections.Count < 3)
                 throw new ArgumentException("Periodic BlueSurf requires at least 3 cross-section profiles.", nameof(request));
+            if (request.FitToleranceMm.HasValue && (!double.IsFinite(request.FitToleranceMm.Value) || request.FitToleranceMm.Value < 0))
+                throw new ArgumentOutOfRangeException(nameof(request), "FitToleranceMm must be a finite non-negative number.");
+            if (!double.IsFinite(request.StartContinuityMagnitude) || request.StartContinuityMagnitude < 0 ||
+                !double.IsFinite(request.EndContinuityMagnitude) || request.EndContinuityMagnitude < 0)
+                throw new ArgumentOutOfRangeException(nameof(request), "Continuity magnitudes must be finite non-negative numbers.");
+
+            // Validate continuity options upfront
+            _ = ResolveLoftContinuityConstant(request.StartContinuity, isBlueSurf: true);
+            _ = ResolveLoftContinuityConstant(request.EndContinuity, isBlueSurf: true);
+            _ = ResolveLoftContinuityConstant(request.GuideStartContinuity, isBlueSurf: true);
+            _ = ResolveLoftContinuityConstant(request.GuideEndContinuity, isBlueSurf: true);
 
             for (int i = 0; i < request.Sections.Count; i++)
             {
@@ -1029,43 +1040,25 @@ public sealed partial class SolidEdgeBackend
                     if (!s.DiameterMm.HasValue || !double.IsFinite(s.DiameterMm.Value) || s.DiameterMm.Value <= 0)
                         throw new ArgumentOutOfRangeException(nameof(request), $"Circle BlueSurf section #{i + 1} requires a finite positive DiameterMm.");
                 }
-                else if (s.ShapeType.Equals("Rectangle", StringComparison.OrdinalIgnoreCase))
+                else if (s.ShapeType.Equals("Rectangle", StringComparison.OrdinalIgnoreCase) ||
+                         s.ShapeType.Equals("Ellipse", StringComparison.OrdinalIgnoreCase))
                 {
                     if (!s.WidthMm.HasValue || !double.IsFinite(s.WidthMm.Value) || s.WidthMm.Value <= 0 ||
                         !s.DepthMm.HasValue || !double.IsFinite(s.DepthMm.Value) || s.DepthMm.Value <= 0)
-                        throw new ArgumentOutOfRangeException(nameof(request), $"Rectangle BlueSurf section #{i + 1} requires finite positive WidthMm and DepthMm.");
+                        throw new ArgumentOutOfRangeException(nameof(request), $"{s.ShapeType} BlueSurf section #{i + 1} requires finite positive WidthMm and DepthMm.");
+                }
+                else if (s.ShapeType.Equals("Spline", StringComparison.OrdinalIgnoreCase) ||
+                         (s.ShapeType.Equals("Polygon", StringComparison.OrdinalIgnoreCase) && request.SmoothSpline))
+                {
+                    var loops = SketchProfileBuilder.ResolveClosedLoops(s.PolygonPointsMm, s.LoopsMm, s.HoleLoopsMm);
+                    foreach (var loop in loops)
+                        _ = SketchProfileBuilder.PrepareClosedBSplineCoordsM(loop, request.FitToleranceMm, allowTriangleSubdivide: request.SmoothSpline);
                 }
                 else if (s.ShapeType.Equals("Polygon", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (s.PolygonPointsMm is null || s.PolygonPointsMm.Count < 3)
-                        throw new ArgumentException($"Polygon BlueSurf section #{i + 1} requires at least 3 points.", nameof(request));
-                    for (int pi = 0; pi < s.PolygonPointsMm.Count; pi++)
-                    {
-                        var pt = s.PolygonPointsMm[pi];
-                        if (pt is null)
-                            throw new ArgumentException($"Polygon BlueSurf section #{i + 1} point at index {pi} cannot be null.", nameof(request));
-                        if (!double.IsFinite(pt.X) || !double.IsFinite(pt.Y))
-                            throw new ArgumentOutOfRangeException(nameof(request), $"Polygon BlueSurf section #{i + 1} contains non-finite coordinates.");
-                    }
-                    for (int pi = 0; pi < s.PolygonPointsMm.Count; pi++)
-                    {
-                        var p1 = s.PolygonPointsMm[pi];
-                        var p2 = s.PolygonPointsMm[(pi + 1) % s.PolygonPointsMm.Count];
-                        if (double.Hypot(p2.X - p1.X, p2.Y - p1.Y) < 1e-4)
-                            throw new ArgumentException($"Polygon BlueSurf section #{i + 1} segment {pi} has zero length.", nameof(request));
-                    }
-                }
-                else if (s.ShapeType.Equals("Ellipse", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (!s.WidthMm.HasValue || !double.IsFinite(s.WidthMm.Value) || s.WidthMm.Value <= 0 ||
-                        !s.DepthMm.HasValue || !double.IsFinite(s.DepthMm.Value) || s.DepthMm.Value <= 0)
-                        throw new ArgumentOutOfRangeException(nameof(request), $"Ellipse BlueSurf section #{i + 1} requires finite positive WidthMm and DepthMm.");
-                }
-                else if (s.ShapeType.Equals("Spline", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (s.PolygonPointsMm is null || s.PolygonPointsMm.Count < 4)
-                        throw new ArgumentException($"Spline BlueSurf section #{i + 1} requires at least 4 points.", nameof(request));
-                    _ = SketchProfileBuilder.PrepareClosedBSplineCoordsM(s.PolygonPointsMm);
+                    var loops = SketchProfileBuilder.ResolveClosedLoops(s.PolygonPointsMm, s.LoopsMm, s.HoleLoopsMm);
+                    foreach (var loop in loops)
+                        _ = SketchProfileBuilder.PrepareClosedPolygonMm(loop, request.FitToleranceMm);
                 }
                 else
                 {
@@ -1073,143 +1066,243 @@ public sealed partial class SolidEdgeBackend
                 }
             }
 
+            if (request.GuideCurves is { Count: > 0 })
+            {
+                for (int gi = 0; gi < request.GuideCurves.Count; gi++)
+                {
+                    var gc = request.GuideCurves[gi] ?? throw new ArgumentException($"BlueSurf guide curve #{gi + 1} cannot be null.", nameof(request));
+                    string curveType = string.IsNullOrWhiteSpace(gc.CurveType) ? "Spline" : gc.CurveType.Trim();
+                    if (!curveType.Equals("Spline", StringComparison.OrdinalIgnoreCase) &&
+                        !curveType.Equals("Polyline", StringComparison.OrdinalIgnoreCase))
+                        throw new ArgumentException($"Unsupported BlueSurf guide curve #{gi + 1} CurveType '{gc.CurveType}'. Expected 'Spline' or 'Polyline'.", nameof(request));
+                    if (gc.PointsMm is null || gc.PointsMm.Count < 2)
+                        throw new ArgumentException($"BlueSurf guide curve #{gi + 1} requires at least 2 3D points.", nameof(request));
+                    for (int pi = 0; pi < gc.PointsMm.Count; pi++)
+                    {
+                        var pt = gc.PointsMm[pi] ?? throw new ArgumentException($"BlueSurf guide curve #{gi + 1} point #{pi + 1} cannot be null.", nameof(request));
+                        if (!double.IsFinite(pt.X) || !double.IsFinite(pt.Y) || !double.IsFinite(pt.Z))
+                            throw new ArgumentOutOfRangeException(nameof(request), $"BlueSurf guide curve #{gi + 1} point #{pi + 1} has non-finite coordinates.");
+                        if (pi > 0)
+                        {
+                            var prev = gc.PointsMm[pi - 1];
+                            double dx = pt.X - prev.X, dy = pt.Y - prev.Y, dz = pt.Z - prev.Z;
+                            if (Math.Sqrt(dx * dx + dy * dy + dz * dz) < 1e-6)
+                                throw new ArgumentException($"BlueSurf guide curve #{gi + 1} has coincident consecutive points at indices {pi - 1} and {pi}.", nameof(request));
+                        }
+                    }
+                }
+            }
+
             dynamic doc = GetActiveDoc();
             ReferenceResolver.RequireDocumentType(doc, "CreateBlueSurf", SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument, SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
             ReferenceResolver.EnsureOrderedMode(doc);
+            return CreateBlueSurfOnSta((object)doc, request);
+        }, ct);
 
-            int n = request.Sections.Count;
-            var sectionObjs = new object[n];
-            var createdProfiles = new List<dynamic>(n);
-            var createdSketches = new List<dynamic>(n);
-            dynamic? createdSurf = null;
+    private OperationResult CreateBlueSurfOnSta(object docObj, BlueSurfRequest request)
+    {
+        dynamic doc = docObj;
+        int startTan = ResolveLoftContinuityConstant(request.StartContinuity, isBlueSurf: true);
+        int endTan = ResolveLoftContinuityConstant(request.EndContinuity, isBlueSurf: true);
+        int guideStartTan = ResolveLoftContinuityConstant(request.GuideStartContinuity, isBlueSurf: true);
+        int guideEndTan = ResolveLoftContinuityConstant(request.GuideEndContinuity, isBlueSurf: true);
 
-            try
+        int n = request.Sections.Count;
+        var sectionObjs = new object[n];
+        var createdProfiles = new List<dynamic>(n);
+        var createdSketches = new List<dynamic>(n);
+        var createdGuideFeatures = new List<dynamic>();
+        var guideEdgeObjs = new List<object>();
+        dynamic? createdSurf = null;
+        Point2D? prevStartMm = null;
+
+        try
+        {
+            for (int i = 0; i < n; i++)
             {
-                for (int i = 0; i < n; i++)
-                {
-                    var s = request.Sections[i];
-                    dynamic rp = ReferenceResolver.ResolveRefPlane(doc, request.BasePlane, s.PlaneOffsetMm);
-                    dynamic sketch = doc.Sketches.Add();
-                    createdSketches.Add(sketch);
-                    dynamic profile = sketch.Profiles.Add(rp);
+                var s = request.Sections[i];
+                dynamic rp = ReferenceResolver.ResolveRefPlane(doc, request.BasePlane, s.PlaneOffsetMm);
+                dynamic sketch = doc.Sketches.Add();
+                createdSketches.Add(sketch);
+                dynamic profile = sketch.Profiles.Add(rp);
+                bool allowNested = false;
 
-                    if (s.ShapeType.Equals("Circle", StringComparison.OrdinalIgnoreCase))
+                if (s.ShapeType.Equals("Circle", StringComparison.OrdinalIgnoreCase))
+                {
+                    profile.Circles2d.AddByCenterRadius(
+                        SeConstants.MmToM(s.CenterXMm),
+                        SeConstants.MmToM(s.CenterYMm),
+                        SeConstants.MmToM(s.DiameterMm!.Value / 2.0));
+                    prevStartMm = new Point2D(s.CenterXMm + s.DiameterMm.Value / 2.0, s.CenterYMm);
+                }
+                else if (s.ShapeType.Equals("Rectangle", StringComparison.OrdinalIgnoreCase))
+                {
+                    double hw = s.WidthMm!.Value / 2.0;
+                    double hd = s.DepthMm!.Value / 2.0;
+                    var pts = new[]
                     {
-                        profile.Circles2d.AddByCenterRadius(
-                            SeConstants.MmToM(s.CenterXMm),
-                            SeConstants.MmToM(s.CenterYMm),
-                            SeConstants.MmToM(s.DiameterMm!.Value / 2.0));
-                    }
-                    else if (s.ShapeType.Equals("Rectangle", StringComparison.OrdinalIgnoreCase))
+                        new Point2D(s.CenterXMm - hw, s.CenterYMm - hd),
+                        new Point2D(s.CenterXMm + hw, s.CenterYMm - hd),
+                        new Point2D(s.CenterXMm + hw, s.CenterYMm + hd),
+                        new Point2D(s.CenterXMm - hw, s.CenterYMm + hd)
+                    };
+                    DrawClosedPolygonOnProfile(profile, pts);
+                    prevStartMm = pts[0];
+                }
+                else if (s.ShapeType.Equals("Ellipse", StringComparison.OrdinalIgnoreCase))
+                {
+                    double rxM = SeConstants.MmToM(s.WidthMm!.Value / 2.0);
+                    double ryM = SeConstants.MmToM(s.DepthMm!.Value / 2.0);
+                    double cxM = SeConstants.MmToM(s.CenterXMm);
+                    double cyM = SeConstants.MmToM(s.CenterYMm);
+                    double majorX = rxM >= ryM ? cxM + rxM : cxM;
+                    double majorY = rxM >= ryM ? cyM : cyM + ryM;
+                    double ratio = rxM >= ryM ? ryM / rxM : rxM / ryM;
+                    profile.Ellipses2d.AddByCenter(cxM, cyM, majorX, majorY, ratio, SeConstants.IgGeom2dOrientCounterClockwise);
+                    prevStartMm = new Point2D(SeConstants.MToMm(majorX), SeConstants.MToMm(majorY));
+                }
+                else if (s.ShapeType.Equals("Spline", StringComparison.OrdinalIgnoreCase) ||
+                         (s.ShapeType.Equals("Polygon", StringComparison.OrdinalIgnoreCase) && request.SmoothSpline))
+                {
+                    var loops = SketchProfileBuilder.ResolveClosedLoops(s.PolygonPointsMm, s.LoopsMm, s.HoleLoopsMm);
+                    allowNested = loops.Count > 1;
+                    for (int li = 0; li < loops.Count; li++)
                     {
-                        double hw = s.WidthMm!.Value / 2.0;
-                        double hd = s.DepthMm!.Value / 2.0;
-                        var pts = new[]
-                        {
-                            new Point2D(s.CenterXMm - hw, s.CenterYMm - hd),
-                            new Point2D(s.CenterXMm + hw, s.CenterYMm - hd),
-                            new Point2D(s.CenterXMm + hw, s.CenterYMm + hd),
-                            new Point2D(s.CenterXMm - hw, s.CenterYMm + hd)
-                        };
-                        DrawClosedPolygonOnProfile(profile, pts);
-                    }
-                    else if (s.ShapeType.Equals("Ellipse", StringComparison.OrdinalIgnoreCase))
-                    {
-                        double rxM = SeConstants.MmToM(s.WidthMm!.Value / 2.0);
-                        double ryM = SeConstants.MmToM(s.DepthMm!.Value / 2.0);
-                        double cxM = SeConstants.MmToM(s.CenterXMm);
-                        double cyM = SeConstants.MmToM(s.CenterYMm);
-                        double majorX = rxM >= ryM ? cxM + rxM : cxM;
-                        double majorY = rxM >= ryM ? cyM : cyM + ryM;
-                        double ratio = rxM >= ryM ? ryM / rxM : rxM / ryM;
-                        profile.Ellipses2d.AddByCenter(cxM, cyM, majorX, majorY, ratio, SeConstants.IgGeom2dOrientCounterClockwise);
-                    }
-                    else if (s.ShapeType.Equals("Spline", StringComparison.OrdinalIgnoreCase))
-                    {
-                        double[] coords = SketchProfileBuilder.PrepareClosedBSplineCoordsM(s.PolygonPointsMm!);
+                        double[] coords = SketchProfileBuilder.PrepareClosedBSplineCoordsM(
+                            loops[li],
+                            request.FitToleranceMm,
+                            li == 0 && request.AlignStartVertices ? prevStartMm : null,
+                            allowTriangleSubdivide: request.SmoothSpline);
+                        if (li == 0)
+                            prevStartMm = new Point2D(SeConstants.MToMm(coords[0]), SeConstants.MToMm(coords[1]));
                         int ptCount = coords.Length / 2;
                         Array coordArr = coords;
                         profile.BSplineCurves2d.AddByPoints(3, ptCount, ref coordArr);
                     }
-                    else
+                }
+                else
+                {
+                    var loops = SketchProfileBuilder.ResolveClosedLoops(s.PolygonPointsMm, s.LoopsMm, s.HoleLoopsMm);
+                    allowNested = loops.Count > 1;
+                    for (int li = 0; li < loops.Count; li++)
                     {
-                        DrawClosedPolygonOnProfile(profile, s.PolygonPointsMm!);
+                        var prepared = SketchProfileBuilder.PrepareClosedPolygonMm(
+                            loops[li],
+                            request.FitToleranceMm,
+                            li == 0 && request.AlignStartVertices ? prevStartMm : null);
+                        if (li == 0)
+                            prevStartMm = prepared[0];
+                        DrawClosedPolygonOnProfile(profile, prepared);
                     }
-
-                    int endStatus = (int)profile.End(SeConstants.IgProfileClosed);
-                    if (endStatus != 0)
-                        throw new InvalidOperationException($"BlueSurf section #{i + 1} closed profile validation failed with status {endStatus}.");
-
-                    createdProfiles.Add(profile);
-                    sectionObjs[i] = (object)profile;
                 }
 
-                int beforeCount = (int)doc.Constructions.BlueSurfs.Count;
-                dynamic? surf = ComInterop.InvokeByRef(
-                    (object)doc.Constructions.BlueSurfs,
-                    "Add",
-                    [1, 2, 8],
-                    _logger,
-                    n,
-                    ComInterop.ToDispatchArray(sectionObjs),
-                    ComInterop.NullDispatchArray(n),
-                    SeConstants.IgNatural,
-                    1.0,
-                    SeConstants.IgNatural,
-                    1.0,
-                    0,
-                    ComInterop.EmptyDispatchArray,
-                    SeConstants.IgNatural,
-                    1.0,
-                    SeConstants.IgNatural,
-                    1.0,
-                    request.WantEndCaps,
-                    request.Periodic);
+                int endFlags = allowNested
+                    ? (SeConstants.IgProfileClosed | SeConstants.IgProfileAllowNested)
+                    : SeConstants.IgProfileClosed;
+                int endStatus = (int)profile.End(endFlags);
+                if (endStatus != 0)
+                    throw new InvalidOperationException($"BlueSurf section #{i + 1} closed profile validation failed with status {endStatus}.");
 
-                if (surf is null)
-                    throw new InvalidOperationException("Solid Edge BlueSurfs.Add returned null.");
-                createdSurf = surf;
-
-                ReferenceResolver.ValidateFeatureStatus(surf, "BlueSurf");
-                int afterCount = (int)doc.Constructions.BlueSurfs.Count;
-                if (afterCount <= beforeCount)
-                    throw new InvalidOperationException($"BlueSurfs.Add did not add a surface (count remained {afterCount}).");
-
-                int faceCount = 0;
-                try { faceCount = (int)surf.Faces(SeConstants.IgQueryAll).Count; }
-                catch (Exception ex) { _logger.LogDebug(ex, "Could not read BlueSurf face count."); }
-                if (faceCount == 0)
-                    throw new InvalidOperationException("BlueSurfs.Add succeeded without creating any surface faces.");
-
-                foreach (dynamic prof in createdProfiles)
-                {
-                    try { prof.Visible = false; }
-                    catch (Exception ex) { _logger.LogDebug(ex, "Could not hide BlueSurf section profile."); }
-                }
-
-                ReferenceResolver.FitActiveView(doc);
-                string name = ComInterop.TryGetName(surf, $"BlueSurf_{afterCount}");
-                return new OperationResult(
-                    true,
-                    $"Created BlueSurf '{name}' through {n} cross-section(s) ({faceCount} face(s), endCaps={request.WantEndCaps}, periodic={request.Periodic}).",
-                    name,
-                    new { SurfaceIndex = afterCount, Collection = "BlueSurfs", ConstructionIndex = (int)doc.Constructions.Count, SectionCount = n, FaceCount = faceCount });
+                createdProfiles.Add(profile);
+                sectionObjs[i] = (object)profile;
             }
-            catch
+
+            // Build arbitrary 3D non-planar (or planar) guide rails via KeyPointCurves.AddEx -> construction curve edge (#51)
+            if (request.GuideCurves is { Count: > 0 })
             {
-                if (createdSurf is not null)
+                foreach (var gc in request.GuideCurves)
                 {
-                    try { createdSurf.Delete(); }
-                    catch (Exception delEx) { _logger.LogWarning(delEx, "Could not delete failed BlueSurf feature during rollback."); }
+                    var (kpcFeat, curveEdge) = Build3DKeyPointGuideCurve((object)doc, gc, _logger);
+                    createdGuideFeatures.Add(kpcFeat);
+                    guideEdgeObjs.Add(curveEdge);
                 }
-                for (int k = createdSketches.Count - 1; k >= 0; k--)
-                {
-                    try { createdSketches[k].Delete(); }
-                    catch (Exception delEx) { _logger.LogWarning(delEx, "Could not delete orphaned BlueSurf sketch #{Index} after failure.", k + 1); }
-                }
-                throw;
             }
-        }, ct);
+
+            int beforeCount = (int)doc.Constructions.BlueSurfs.Count;
+            object guideDispArr = guideEdgeObjs.Count > 0
+                ? ComInterop.ToDispatchArray(guideEdgeObjs.ToArray())
+                : ComInterop.EmptyDispatchArray;
+
+            dynamic? surf = ComInterop.InvokeByRef(
+                (object)doc.Constructions.BlueSurfs,
+                "Add",
+                [1, 2, 8],
+                _logger,
+                n,
+                ComInterop.ToDispatchArray(sectionObjs),
+                ComInterop.NullDispatchArray(n),
+                startTan,
+                request.StartContinuityMagnitude,
+                endTan,
+                request.EndContinuityMagnitude,
+                guideEdgeObjs.Count,
+                guideDispArr,
+                guideStartTan,
+                1.0,
+                guideEndTan,
+                1.0,
+                request.WantEndCaps,
+                request.Periodic);
+
+            if (surf is null)
+                throw new InvalidOperationException("Solid Edge BlueSurfs.Add returned null.");
+            createdSurf = surf;
+
+            ReferenceResolver.ValidateFeatureStatus(surf, "BlueSurf");
+            int afterCount = (int)doc.Constructions.BlueSurfs.Count;
+            if (afterCount <= beforeCount)
+                throw new InvalidOperationException($"BlueSurfs.Add did not add a surface (count remained {afterCount}).");
+
+            int faceCount = 0;
+            try { faceCount = (int)surf.Faces(SeConstants.IgQueryAll).Count; }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not read BlueSurf face count."); }
+            if (faceCount == 0)
+                throw new InvalidOperationException("BlueSurfs.Add succeeded without creating any surface faces.");
+
+            foreach (dynamic prof in createdProfiles)
+            {
+                try { prof.Visible = false; }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not hide BlueSurf section profile."); }
+            }
+
+            ReferenceResolver.FitActiveView(doc);
+            string name = ComInterop.TryGetName(surf, $"BlueSurf_{afterCount}");
+            return new OperationResult(
+                true,
+                $"Created BlueSurf '{name}' through {n} cross-section(s) with {guideEdgeObjs.Count} 3D guide rail(s) ({faceCount} face(s), start={request.StartContinuity}, end={request.EndContinuity}, endCaps={request.WantEndCaps}, periodic={request.Periodic}).",
+                name,
+                new
+                {
+                    SurfaceIndex = afterCount,
+                    Collection = "BlueSurfs",
+                    ConstructionIndex = (int)doc.Constructions.Count,
+                    SectionCount = n,
+                    GuideCurveCount = guideEdgeObjs.Count,
+                    FaceCount = faceCount,
+                    request.StartContinuity,
+                    request.EndContinuity
+                });
+        }
+        catch
+        {
+            if (createdSurf is not null)
+            {
+                try { createdSurf.Delete(); }
+                catch (Exception delEx) { _logger.LogWarning(delEx, "Could not delete failed BlueSurf feature during rollback."); }
+            }
+            for (int k = createdGuideFeatures.Count - 1; k >= 0; k--)
+            {
+                try { createdGuideFeatures[k].Delete(); }
+                catch (Exception delEx) { _logger.LogWarning(delEx, "Could not delete orphaned BlueSurf 3D guide curve #{Index} after failure.", k + 1); }
+            }
+            for (int k = createdSketches.Count - 1; k >= 0; k--)
+            {
+                try { createdSketches[k].Delete(); }
+                catch (Exception delEx) { _logger.LogWarning(delEx, "Could not delete orphaned BlueSurf sketch #{Index} after failure.", k + 1); }
+            }
+            throw;
+        }
+    }
 
     public Task<OperationResult> CreateMidSurfaceAsync(MidSurfaceRequest request, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>

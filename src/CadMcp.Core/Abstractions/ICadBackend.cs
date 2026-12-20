@@ -54,7 +54,7 @@ public interface ICadBackend : IAsyncDisposable
     // Advanced Solid Features: Loft, Sweep, Shell, Draft, Ribs, Datum Planes (P1)
     Task<OperationResult> LoftProfilesAsync(LoftRequest request, CancellationToken ct = default);
     Task<OperationResult> SweepProfileAsync(SweepProfileRequest request, CancellationToken ct = default);
-    Task<OperationResult> ShellBodyAsync(double wallThicknessMm, IReadOnlyList<int>? openFaceIndices = null, bool outward = false, string? openFaceSelector = null, CancellationToken ct = default);
+    Task<OperationResult> ShellBodyAsync(double wallThicknessMm, IReadOnlyList<int>? openFaceIndices = null, bool outward = false, string? openFaceSelector = null, IReadOnlyList<UniqueFaceThickness>? uniqueFaceThicknesses = null, CancellationToken ct = default);
     Task<OperationResult> AddDraftAsync(PlaneReference draftPlane, IReadOnlyList<int> faceIndices, double angleDegrees, CancellationToken ct = default);
     Task<OperationResult> AddRibAsync(RibRequest request, CancellationToken ct = default);
     Task<OperationResult> CreateDatumPlaneAsync(PlaneReference basePlane, double offsetMm = 0, double? angleDegrees = null, string? name = null, CancellationToken ct = default);
@@ -271,4 +271,15 @@ public interface ICadBackend : IAsyncDisposable
     // Tutorial Batch 1 (G11): Occurrence Face Query & Planar Face-to-Face Assembly Mate
     Task<IReadOnlyList<FaceTopologyInfo>> QueryOccurrenceFacesAsync(string occurrenceName, string? geometryFilter = null, CancellationToken ct = default);
     Task<OperationResult> AddPlanarFaceMateAsync(PlanarFaceMateRequest request, CancellationToken ct = default);
+
+    // Issues #50-#57: Batch Slices, Variable/Face Fillets, Conformal Surface Recesses, Mesh Import & RE
+    Task<OperationResult> BatchExtrudePolygonsAsync(BatchExtrudePolygonsRequest request, CancellationToken ct = default);
+    Task<OperationResult> VariableFilletEdgesAsync(VariableFilletRequest request, CancellationToken ct = default);
+    Task<OperationResult> FaceBlendAsync(FaceBlendRequest request, CancellationToken ct = default);
+    Task<OperationResult> ProjectCurveToFaceAsync(ProjectCurveToFaceRequest request, CancellationToken ct = default);
+    Task<OperationResult> SplitFaceAsync(SplitFaceRequest request, CancellationToken ct = default);
+    Task<OperationResult> OffsetFaceAsync(OffsetFaceRequest request, CancellationToken ct = default);
+    Task<OperationResult> ImportMeshAsync(ImportMeshRequest request, CancellationToken ct = default);
+    Task<OperationResult> RepairMeshAsync(MeshRepairRequest request, CancellationToken ct = default);
+    Task<OperationResult> ExtractMeshSectionsAsync(ExtractMeshSectionsRequest request, CancellationToken ct = default);
 }

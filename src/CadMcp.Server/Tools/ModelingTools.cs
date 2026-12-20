@@ -57,20 +57,59 @@ public sealed class ModelingTools(ICadBackend cad)
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 
-    [McpServerTool(Name = "cad_extrude_polygon"), Description("Sketch an arbitrary closed 2D polygon (JSON array of {x,y} mm points) and extrude or cut it.")]
+    [McpServerTool(Name = "cad_extrude_polygon"), Description("Sketch an arbitrary closed 2D polygon (or multi-loop/multi-island/outer+hole sketch via loopsJson/holeLoopsJson) and extrude or cut it.")]
     public async Task<string> ExtrudePolygonAsync(
-        [Description("JSON array of 2D points in mm, e.g. [{\"x\":0,\"y\":0},{\"x\":20,\"y\":0},{\"x\":10,\"y\":15}].")] string pointsJson,
-        [Description("Extrusion depth (mm).")] double depthMm,
+        [Description("JSON array of 2D points in mm, e.g. [{\"x\":0,\"y\":0},{\"x\":20,\"y\":0},{\"x\":10,\"y\":15}]. Optional when loopsJson is supplied.")] string? pointsJson = null,
+        [Description("Extrusion depth (mm).")] double depthMm = 10.0,
         [Description(ToolDescriptions.PlaneWithDatumAndFace)] string plane = "TopXY",
         [Description("Offset of sketch plane from origin (mm).")] double planeOffsetMm = 0,
         [Description("Direction: Positive, Negative, or Symmetric.")] string direction = "Positive",
         [Description("Set true to cut material instead of adding.")] bool isCutout = false,
+        [Description("Optional JSON array of closed 2D loops for multi-island or nested outer+inner sketches, e.g. [[{\"x\":0,\"y\":0},...],[{\"x\":50,\"y\":0},...]].")] string? loopsJson = null,
+        [Description("Optional JSON array of inner hole loops (voids) subtracted inside the outer loop, e.g. [[{\"x\":5,\"y\":5},...]].")] string? holeLoopsJson = null,
         CancellationToken ct = default)
     {
-        var pts = JsonSerializer.Deserialize<List<Point2D>>(pointsJson, CaseInsensitiveJsonOpts)
-            ?? throw new ArgumentException("Invalid pointsJson array.");
-        var sketch = new SketchPolygonRequest(PlaneReference.Parse(plane), planeOffsetMm, pts, Closed: true);
+        var pts = string.IsNullOrWhiteSpace(pointsJson) || string.Equals(pointsJson.Trim(), "null", StringComparison.OrdinalIgnoreCase)
+            ? new List<Point2D>()
+            : JsonSerializer.Deserialize<List<Point2D>>(pointsJson, CaseInsensitiveJsonOpts)
+                ?? throw new ArgumentException("Invalid pointsJson array.");
+        List<List<Point2D>>? loops = string.IsNullOrWhiteSpace(loopsJson) || string.Equals(loopsJson.Trim(), "null", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : JsonSerializer.Deserialize<List<List<Point2D>>>(loopsJson, CaseInsensitiveJsonOpts)
+                ?? throw new ArgumentException("Invalid loopsJson array.");
+        List<List<Point2D>>? holeLoops = string.IsNullOrWhiteSpace(holeLoopsJson) || string.Equals(holeLoopsJson.Trim(), "null", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : JsonSerializer.Deserialize<List<List<Point2D>>>(holeLoopsJson, CaseInsensitiveJsonOpts)
+                ?? throw new ArgumentException("Invalid holeLoopsJson array.");
+
+        var sketch = new SketchPolygonRequest(
+            PlaneReference.Parse(plane),
+            planeOffsetMm,
+            pts,
+            Closed: true,
+            LoopsMm: loops?.Select(l => (IReadOnlyList<Point2D>)l).ToList(),
+            HoleLoopsMm: holeLoops?.Select(l => (IReadOnlyList<Point2D>)l).ToList());
         var res = await cad.ExtrudePolygonAsync(sketch, depthMm, EnumParser.ParseStrict<ExtrudeDirection>(direction, nameof(direction)), isCutout, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_batch_extrude_polygons"), Description("Batch-extrude dozens or hundreds of 2D polygon/multi-loop slices from a JSON file (slicesFilePath) or inline JSON inside a single Solid Edge STA COM lock for high-throughput slice reconstruction.")]
+    public async Task<string> BatchExtrudePolygonsAsync(
+        [Description("Path to a JSON file containing an array of slice objects ({plane, planeOffsetMm, thicknessMm, direction, isCutout, polygonPointsMm, loopsMm, holeLoopsMm}).")] string? slicesFilePath = null,
+        [Description("Optional inline JSON array of slice objects (used when slicesFilePath is omitted).")] string? slicesJson = null,
+        [Description("Continue processing remaining slices if an individual slice fails (default false).")] bool continueOnError = false,
+        [Description("Attempt boolean union if multiple separate design bodies result (default false).")] bool booleanUnion = false,
+        CancellationToken ct = default)
+    {
+        List<BatchSliceItem>? slices = null;
+        if (!string.IsNullOrWhiteSpace(slicesJson) && !string.Equals(slicesJson.Trim(), "null", StringComparison.OrdinalIgnoreCase))
+        {
+            var opts = new JsonSerializerOptions(CaseInsensitiveJsonOpts) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
+            slices = JsonSerializer.Deserialize<List<BatchSliceItem>>(slicesJson, opts)
+                ?? throw new ArgumentException("Invalid slicesJson array.");
+        }
+        var req = new BatchExtrudePolygonsRequest(slicesFilePath, slices, continueOnError, booleanUnion);
+        var res = await cad.BatchExtrudePolygonsAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 

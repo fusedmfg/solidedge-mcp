@@ -373,11 +373,11 @@ public sealed class RecordingCadBackend : ICadBackend
         return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
     }
 
-    public Task<OperationResult> ShellBodyAsync(double wallThicknessMm, IReadOnlyList<int>? openFaceIndices = null, bool outward = false, string? openFaceSelector = null, CancellationToken ct = default)
+    public Task<OperationResult> ShellBodyAsync(double wallThicknessMm, IReadOnlyList<int>? openFaceIndices = null, bool outward = false, string? openFaceSelector = null, IReadOnlyList<UniqueFaceThickness>? uniqueFaceThicknesses = null, CancellationToken ct = default)
     {
         EnsureActiveDoc();
         var feat = AddFeature("ThinWall");
-        _callLog.Add($"Shell(t={wallThicknessMm},open={openFaceIndices?.Count ?? 0},selector={openFaceSelector ?? "none"})");
+        _callLog.Add($"Shell(t={wallThicknessMm},open={openFaceIndices?.Count ?? 0},selector={openFaceSelector ?? "none"},unique={uniqueFaceThicknesses?.Count ?? 0})");
         return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
     }
 
@@ -1260,6 +1260,77 @@ public sealed class RecordingCadBackend : ICadBackend
         EnsureActiveDoc();
         _callLog.Add($"SyncRadiateFaces({request.FaceIndices.Count}faces,dr={request.DeltaRadiusMm})");
         return Task.FromResult(new OperationResult(true, $"Radiated {request.FaceIndices.Count} face(s) by {request.DeltaRadiusMm} mm.", "SyncRadiate"));
+    }
+
+    public Task<OperationResult> BatchExtrudePolygonsAsync(BatchExtrudePolygonsRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("BatchExtrude");
+        _callLog.Add($"BatchExtrude(file={request.SlicesFilePath ?? "inline"},count={request.Slices?.Count ?? 0})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> VariableFilletEdgesAsync(VariableFilletRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("VariableRound");
+        _callLog.Add($"VariableFillet(edge={request.EdgeIndex},r={request.StartRadiusMm}->{request.EndRadiusMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> FaceBlendAsync(FaceBlendRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("FaceBlend");
+        _callLog.Add($"FaceBlend({request.Face1Index},{request.Face2Index},r={request.RadiusMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> ProjectCurveToFaceAsync(ProjectCurveToFaceRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("ProjectedCurve");
+        _callLog.Add($"ProjectCurveToFace({request.ShapeType},faces={request.TargetFaceIndices.Count})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> SplitFaceAsync(SplitFaceRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("SplitFace");
+        _callLog.Add($"SplitFace(faces={request.TargetFaceIndices.Count})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> OffsetFaceAsync(OffsetFaceRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("FaceOffset");
+        _callLog.Add($"OffsetFace(faces={request.FaceIndices.Count},d={request.DistanceMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> ImportMeshAsync(ImportMeshRequest request, CancellationToken ct = default)
+    {
+        _docCounter++;
+        _activeDoc = Path.GetFileNameWithoutExtension(request.FilePath) + ".par";
+        _features.Clear();
+        _callLog.Add($"ImportMesh({Path.GetFileName(request.FilePath)})");
+        return Task.FromResult(new OperationResult(true, _activeDoc, _activeDoc));
+    }
+
+    public Task<OperationResult> RepairMeshAsync(MeshRepairRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"RepairMesh(fill={request.FillHoles},{request.FillHoleType})");
+        return Task.FromResult(new OperationResult(true, "RepairedMesh", "MeshBody"));
+    }
+
+    public Task<OperationResult> ExtractMeshSectionsAsync(ExtractMeshSectionsRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ExtractMeshSections({request.StartOffsetMm}..{request.EndOffsetMm}@{request.StepMm})");
+        return Task.FromResult(new OperationResult(true, "MeshSections", "MeshSections"));
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
