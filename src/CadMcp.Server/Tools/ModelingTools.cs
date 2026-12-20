@@ -99,6 +99,7 @@ public sealed class ModelingTools(ICadBackend cad)
         [Description("Optional inline JSON array of slice objects (used when slicesFilePath is omitted).")] string? slicesJson = null,
         [Description("Continue processing remaining slices if an individual slice fails (default false).")] bool continueOnError = false,
         [Description("Attempt boolean union if multiple separate design bodies result (default false).")] bool booleanUnion = false,
+        [Description("Automatically delete failed (red-X) features and their sketches if a slice fails (default false).")] bool deleteFailedFeatures = false,
         CancellationToken ct = default)
     {
         List<BatchSliceItem>? slices = null;
@@ -108,7 +109,7 @@ public sealed class ModelingTools(ICadBackend cad)
             slices = JsonSerializer.Deserialize<List<BatchSliceItem>>(slicesJson, opts)
                 ?? throw new ArgumentException("Invalid slicesJson array.");
         }
-        var req = new BatchExtrudePolygonsRequest(slicesFilePath, slices, continueOnError, booleanUnion);
+        var req = new BatchExtrudePolygonsRequest(slicesFilePath, slices, continueOnError, booleanUnion, deleteFailedFeatures);
         var res = await cad.BatchExtrudePolygonsAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }

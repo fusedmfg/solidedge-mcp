@@ -92,10 +92,91 @@ internal static class SeConstants
     public const int IgCurveStart = 14;
     public const int IgCurveEnd = 15;
 
-    // FeatureStatusConstants
+    // FeatureStatusConstants (verified from interop.SolidEdgeConstantLib.dll)
     public const int IgFeatureOK = 1216476310;
     public const int IgFeatureFailed = 1216476311;
     public const int IgFeatureWarned = 1216476312;
+    public const int IgFeatureSuppressed = 1216476313;
+    public const int IgFeatureRolledBack = 1216476314;
+
+    public static string FormatFeatureStatus(int statusCode) => statusCode switch
+    {
+        IgFeatureOK => "OK",
+        IgFeatureFailed => "Failed",
+        IgFeatureWarned => "Warned",
+        IgFeatureSuppressed => "Suppressed",
+        IgFeatureRolledBack => "RolledBack",
+        _ => $"Unknown({statusCode})"
+    };
+
+    private static readonly Dictionary<int, string> FeatureTypeNames = new()
+    {
+        [462094706] = "ExtrudedProtrusion",
+        [462094714] = "ExtrudedCutout",
+        [462094710] = "RevolvedProtrusion",
+        [462094718] = "RevolvedCutout",
+        [462094722] = "Hole",
+        [462094730] = "Rib",
+        [462094734] = "Thinwall",
+        [462094738] = "Round",
+        [462094742] = "Chamfer",
+        [462094746] = "Draft",
+        [2057842144] = "LoftedProtrusion",
+        [2057842149] = "LoftedCutout",
+        [-2101194894] = "SweptProtrusion",
+        [-398746894] = "SweptCutout",
+        [-1204891230] = "HelixProtrusion",
+        [1197717883] = "HelixCutout",
+        [1336556513] = "Slot",
+        [1718424353] = "WebNetwork",
+        [-1042199833] = "FeatureGroup",
+        [-848873917] = "Boolean",
+        [-416228998] = "Pattern",
+        [176240055] = "PatternPart",
+        [66247736] = "MirrorCopy",
+        [1908287958] = "MirrorPart",
+        [1180468550] = "FaceOffset",
+        [1100034230] = "FaceMove",
+        [-1621393684] = "FaceRotate",
+        [2113150981] = "DeleteFace",
+        [-1385224025] = "SplitFace",
+        [990795800] = "Thicken",
+        [-109105343] = "BlueSurf",
+        [421475437] = "LoftedSurface",
+        [421475439] = "SweptSurface",
+        [499918320] = "ExtrudedSurface",
+        [-1934200528] = "RevolvedSurface",
+        [1587872528] = "OffsetSurface",
+        [1752082343] = "CopySurface",
+        [-396962225] = "StitchSurface",
+        [1917772600] = "TrimSurface",
+        [-1575914081] = "ExtendSurface",
+        [841561903] = "IntersectSurface",
+        [-1483539936] = "SurfaceByBoundary",
+        [-591258000] = "MidSurface",
+        [-1470838992] = "Tab",
+        [-1752010637] = "Flange",
+        [281089316] = "ContourFlange",
+        [438063868] = "LoftedFlange",
+        [-292547215] = "NormalCutout",
+        [721904086] = "Dimple",
+        [316506019] = "Louver",
+        [758717329] = "Gusset",
+        [138029688] = "CloseCorner",
+        [395285420] = "Jog",
+        [1786053696] = "Etch",
+        [-1906466896] = "Bend",
+        [1323346977] = "Unbend",
+        [-504033272] = "Rebend",
+        [-1489778563] = "Body",
+        [-1223346452] = "PartingSplit",
+        [-1974090952] = "UnitedBody"
+    };
+
+    public static string FormatFeatureType(int featureTypeCode) =>
+        FeatureTypeNames.TryGetValue(featureTypeCode, out string? name)
+            ? name
+            : featureTypeCode.ToString();
 
     // Relation3dStatusConstants (Assembly Relations3d)
     public const int IgRelation3dStatusUnsolved = 0;

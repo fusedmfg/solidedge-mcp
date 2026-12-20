@@ -282,4 +282,15 @@ public interface ICadBackend : IAsyncDisposable
     Task<OperationResult> ImportMeshAsync(ImportMeshRequest request, CancellationToken ct = default);
     Task<OperationResult> RepairMeshAsync(MeshRepairRequest request, CancellationToken ct = default);
     Task<OperationResult> ExtractMeshSectionsAsync(ExtractMeshSectionsRequest request, CancellationToken ct = default);
+
+    // Issue #59: PathFinder Feature Groups & Failed-Feature Cleanup
+    Task<OperationResult> GroupFeaturesAsync(GroupFeaturesRequest request, CancellationToken ct = default);
+    Task<OperationResult> CleanupFailedFeaturesAsync(bool dryRun = false, CancellationToken ct = default);
+
+    // Issue #58: Standalone Reusable Sketches & Extrude/Loft-from-Sketch
+    Task<OperationResult> CreateSketchAsync(CreateSketchRequest request, CancellationToken ct = default);
+    Task<OperationResult> BatchCreateSketchesAsync(BatchCreateSketchesRequest request, CancellationToken ct = default);
+    Task<IReadOnlyList<SketchInfo>> ListSketchesAsync(CancellationToken ct = default);
+    Task<OperationResult> ExtrudeFromSketchAsync(ExtrudeFromSketchRequest request, CancellationToken ct = default);
+    Task<OperationResult> LoftFromSketchesAsync(LoftFromSketchesRequest request, CancellationToken ct = default);
 }

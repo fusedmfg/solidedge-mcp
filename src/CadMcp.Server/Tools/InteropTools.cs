@@ -42,16 +42,17 @@ public sealed class InteropTools(ICadBackend cad)
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 
-    [McpServerTool(Name = "cad_import_mesh"), Description("Import an .stl, .3mf, or .obj mesh file into Solid Edge 2026 as a native convergent facet body (supporting optional uniform or non-uniform X/Y/Z scaling, hybrid B-Rep booleans, mesh repair, and section extraction).")]
+    [McpServerTool(Name = "cad_import_mesh"), Description("Import an .stl, .3mf, or .obj mesh file into Solid Edge 2026 as a native convergent facet body (defaults STL units to millimeters, scales all multi-shell bodies uniformly or non-uniformly, and converts .3mf natively with unit/transform preservation).")]
     public async Task<string> ImportMeshAsync(
         [Description("Full path to the .stl, .3mf, or .obj mesh file.")] string filePath,
-        [Description("Optional X scale factor (default 1.0).")] double scaleX = 1.0,
-        [Description("Optional Y scale factor (default 1.0).")] double scaleY = 1.0,
-        [Description("Optional Z scale factor (default 1.0).")] double scaleZ = 1.0,
+        [Description("Optional X scale factor (default 1.0). Applied across all imported bodies.")] double scaleX = 1.0,
+        [Description("Optional Y scale factor (default 1.0). Applied across all imported bodies.")] double scaleY = 1.0,
+        [Description("Optional Z scale factor (default 1.0). Applied across all imported bodies.")] double scaleZ = 1.0,
         [Description("Optional explicit Solid Edge metric part template (.par) path (auto-detected by default).")] string? templatePath = null,
+        [Description("Source unit for unitless .stl files: 'mm' (default), 'inch', 'cm', 'm', 'ft', or 'native' (use Solid Edge SESTL.ini default as-is). Ignored for self-describing .3mf files.")] string importUnits = "mm",
         CancellationToken ct = default)
     {
-        var res = await cad.ImportMeshAsync(new ImportMeshRequest(filePath, scaleX, scaleY, scaleZ, templatePath), ct);
+        var res = await cad.ImportMeshAsync(new ImportMeshRequest(filePath, scaleX, scaleY, scaleZ, templatePath, importUnits), ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 

@@ -156,6 +156,8 @@ public sealed partial class SolidEdgeBackend
                             builder.AddClosedPolygon(loop);
 
                         var built = builder.CompleteClosed($"BatchSlice_{i}", allowNested: preparedLoops.Count > 1);
+                        int beforeModelCount = (int)doc.Models.Count;
+                        int beforeFeatCount = beforeModelCount > 0 ? (int)ReferenceResolver.GetPrimaryModel(doc, requireBody: false).Features.Count : 0;
                         try
                         {
                             string featName = ExtrudeProfileInternal(doc, built.Profile, slice.ThicknessMm, slice.Direction, slice.IsCutout);
@@ -165,6 +167,38 @@ public sealed partial class SolidEdgeBackend
                         }
                         catch
                         {
+                            if (request.DeleteFailedFeatures)
+                            {
+                                try
+                                {
+                                    if ((int)doc.Models.Count > 0)
+                                    {
+                                        dynamic mod = ReferenceResolver.GetPrimaryModel(doc, requireBody: false);
+                                        dynamic feats = mod.Features;
+                                        for (int fi = (int)feats.Count; fi > beforeFeatCount; fi--)
+                                        {
+                                            if ((int)doc.Models.Count == 0)
+                                            {
+                                                ClearPendingNewBody(doc);
+                                                break;
+                                            }
+                                            int liveCount = (int)feats.Count;
+                                            if (fi > liveCount) fi = liveCount;
+                                            if (fi <= beforeFeatCount) break;
+                                            dynamic cand = feats.Item(fi);
+                                            if (ReferenceResolver.TryReadFeatureStatus((object)cand, out int st, out _, _logger) &&
+                                                st == SeConstants.IgFeatureFailed)
+                                            {
+                                                try { cand.Delete(); } catch { /* best effort */ }
+                                            }
+                                        }
+                                        if ((int)doc.Models.Count < beforeModelCount)
+                                            ClearPendingNewBody(doc);
+                                    }
+                                }
+                                catch { /* best effort */ }
+                            }
+                            try { built.Hide(); } catch { /* rollback */ }
                             try { ((dynamic)built.Profile).Parent.Delete(); } catch { /* rollback */ }
                             throw;
                         }
@@ -441,11 +475,35 @@ public sealed partial class SolidEdgeBackend
                 string name = ComInterop.TryGetName(f, $"Feature_{i}");
                 string ftype = "";
                 bool suppressed = false;
-                try { ftype = f.Type.ToString(); }
+                try
+                {
+                    object? rawType = f.Type;
+                    if (rawType is not null)
+                    {
+                        ftype = int.TryParse(rawType.ToString(), out int typeCode)
+                            ? SeConstants.FormatFeatureType(typeCode)
+                            : rawType.ToString() ?? "";
+                    }
+                }
                 catch (Exception ex) { _logger.LogDebug(ex, "Could not read Feature[{Index}].Type.", i); }
                 try { suppressed = Convert.ToBoolean(f.Suppress); }
                 catch (Exception ex) { _logger.LogDebug(ex, "Could not read Feature[{Index}].Suppress.", i); }
-                list.Add(new FeatureInfo(i, name, ftype, suppressed));
+
+                string? statusLabel = null;
+                bool isFailed = false;
+                string? statusDesc = null;
+                if (ReferenceResolver.TryReadFeatureStatus((object)f, out int statusCode, out string desc, _logger))
+                {
+                    statusLabel = SeConstants.FormatFeatureStatus(statusCode);
+                    isFailed = statusCode == SeConstants.IgFeatureFailed;
+                    statusDesc = string.IsNullOrWhiteSpace(desc) ? null : desc;
+                }
+                else if (suppressed)
+                {
+                    statusLabel = "Suppressed";
+                }
+
+                list.Add(new FeatureInfo(i, name, ftype, suppressed, statusLabel, isFailed, statusDesc));
             }
             return list;
         }, ct);

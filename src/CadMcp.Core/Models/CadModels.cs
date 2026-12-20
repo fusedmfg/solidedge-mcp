@@ -180,7 +180,10 @@ public sealed record FeatureInfo(
     int Index,
     string Name,
     string FeatureType,
-    bool Suppressed);
+    bool Suppressed,
+    string? Status = null,
+    bool IsFailed = false,
+    string? StatusDescription = null);
 
 public sealed record FaceTopologyInfo(
     int Index,
@@ -1512,7 +1515,14 @@ public sealed record BatchExtrudePolygonsRequest(
     string? SlicesFilePath = null,
     IReadOnlyList<BatchSliceItem>? Slices = null,
     bool ContinueOnError = false,
-    bool BooleanUnion = false);
+    bool BooleanUnion = false,
+    bool DeleteFailedFeatures = false);
+
+public sealed record GroupFeaturesRequest(
+    string GroupName,
+    IReadOnlyList<string>? FeatureNames = null,
+    int? StartIndex = null,
+    int? EndIndex = null);
 
 public sealed record UniqueFaceThickness(
     int FaceIndex,
@@ -1564,7 +1574,8 @@ public sealed record ImportMeshRequest(
     double ScaleX = 1.0,
     double ScaleY = 1.0,
     double ScaleZ = 1.0,
-    string? TemplatePath = null);
+    string? TemplatePath = null,
+    string ImportUnits = "mm");
 
 public sealed record MeshRepairRequest(
     bool Heal = true,
@@ -1580,3 +1591,60 @@ public sealed record ExtractMeshSectionsRequest(
     double StartOffsetMm,
     double EndOffsetMm,
     double StepMm);
+
+// Issue #58: Standalone Reusable Sketches & Extrude/Loft-from-Sketch
+public sealed record CreateSketchRequest(
+    PlaneReference Plane = default,
+    double PlaneOffsetMm = 0,
+    IReadOnlyList<Point2D>? PointsMm = null,
+    IReadOnlyList<IReadOnlyList<Point2D>>? LoopsMm = null,
+    IReadOnlyList<IReadOnlyList<Point2D>>? HoleLoopsMm = null,
+    bool SmoothSpline = false,
+    double? FitToleranceMm = null,
+    string? Name = null,
+    bool Visible = true);
+
+public sealed record BatchSketchItem(
+    string Plane = "TopXY",
+    double PlaneOffsetMm = 0,
+    IReadOnlyList<Point2D>? PointsMm = null,
+    IReadOnlyList<Point2D>? PolygonPointsMm = null,
+    IReadOnlyList<IReadOnlyList<Point2D>>? LoopsMm = null,
+    IReadOnlyList<IReadOnlyList<Point2D>>? HoleLoopsMm = null,
+    bool SmoothSpline = false,
+    double? FitToleranceMm = null,
+    string? Name = null,
+    bool Visible = true);
+
+public sealed record BatchCreateSketchesRequest(
+    string? SketchesFilePath = null,
+    IReadOnlyList<BatchSketchItem>? Sketches = null,
+    bool ContinueOnError = false);
+
+public sealed record SketchInfo(
+    int Index,
+    string Name,
+    int ProfileCount,
+    int CurveCount,
+    bool Visible,
+    string? Status = null,
+    Point3D? OriginMm = null,
+    Point3D? Normal = null);
+
+public sealed record ExtrudeFromSketchRequest(
+    string? SketchNameOrIndex = null,
+    IReadOnlyList<string>? SketchNamesOrIndices = null,
+    double DepthMm = 10.0,
+    ExtrudeDirection Direction = ExtrudeDirection.Positive,
+    bool IsCutout = false,
+    bool HideSketchesAfter = false,
+    bool ContinueOnError = false);
+
+public sealed record LoftFromSketchesRequest(
+    IReadOnlyList<string> SketchNamesOrIndices,
+    bool IsCutout = false,
+    string StartContinuity = "None",
+    double StartContinuityMagnitude = 1.0,
+    string EndContinuity = "None",
+    double EndContinuityMagnitude = 1.0,
+    bool HideSketchesAfter = false);

@@ -395,33 +395,55 @@ internal static class ReferenceResolver
         return bytes;
     }
 
-    public static void ValidateFeatureStatus(dynamic feature, string contextLabel, ILogger? logger = null)
+    public static bool TryReadFeatureStatus(object featureObj, out int statusCode, out string statusDescription, ILogger? logger = null)
     {
+        dynamic feature = featureObj;
         ILogger? effectiveLogger = logger ?? DiagnosticsLogger;
-        int status;
-        string statusDesc = string.Empty;
+        statusCode = 0;
+        statusDescription = string.Empty;
         try
         {
             object?[] descArgs = [""];
             object? raw = ComInterop.InvokeByRef((object)feature, "GetStatusEx", [0], descArgs);
-            status = Convert.ToInt32(raw);
-            statusDesc = ComInterop.SanitizeBstr(descArgs[0]);
+            statusCode = Convert.ToInt32(raw);
+            statusDescription = ComInterop.SanitizeBstr(descArgs[0]);
+            return true;
         }
         catch (Exception ex1)
         {
-            effectiveLogger?.LogDebug(ex1, "ValidateFeatureStatus({Context}): GetStatusEx failed; trying Status property fallback.", contextLabel);
+            effectiveLogger?.LogDebug(ex1, "TryReadFeatureStatus: GetStatusEx failed; trying Status property fallback.");
             try
             {
                 object?[] statusArgs = [""];
                 object? raw = ComInterop.GetPropertyByRef((object)feature, "Status", [0], statusArgs);
-                status = Convert.ToInt32(raw);
-                statusDesc = ComInterop.SanitizeBstr(statusArgs[0]);
+                statusCode = Convert.ToInt32(raw);
+                statusDescription = ComInterop.SanitizeBstr(statusArgs[0]);
+                return true;
             }
             catch (Exception ex2)
             {
-                effectiveLogger?.LogWarning(ex2, "ValidateFeatureStatus({Context}): neither GetStatusEx nor Status is exposed on feature object.", contextLabel);
-                return;
+                effectiveLogger?.LogDebug(ex2, "TryReadFeatureStatus: GetPropertyByRef(Status) failed; trying plain Status property.");
+                try
+                {
+                    statusCode = Convert.ToInt32(feature.Status);
+                    return true;
+                }
+                catch (Exception ex3)
+                {
+                    effectiveLogger?.LogDebug(ex3, "TryReadFeatureStatus: neither GetStatusEx nor Status is exposed on feature object.");
+                    return false;
+                }
             }
+        }
+    }
+
+    public static void ValidateFeatureStatus(dynamic feature, string contextLabel, ILogger? logger = null)
+    {
+        ILogger? effectiveLogger = logger ?? DiagnosticsLogger;
+        if (!TryReadFeatureStatus(feature, out int status, out string statusDesc, effectiveLogger))
+        {
+            effectiveLogger?.LogWarning("ValidateFeatureStatus({Context}): neither GetStatusEx nor Status is exposed on feature object.", contextLabel);
+            return;
         }
 
         if (status == SeConstants.IgFeatureFailed)

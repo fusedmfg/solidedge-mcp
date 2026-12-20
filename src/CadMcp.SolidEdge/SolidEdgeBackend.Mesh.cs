@@ -20,10 +20,83 @@ public sealed partial class SolidEdgeBackend
         @"C:\Program Files\Siemens\Solid Edge 2024\Template\ISO Metric\iso metric part.par"
     ];
 
+    private static readonly string[] StlIniCandidates =
+    [
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Siemens\Solid Edge\Version 226\SESTL.ini"),
+        @"C:\Program Files\Siemens\Solid Edge 2026\Preferences\Translators\SESTL.ini",
+        @"C:\Program Files\Siemens\Solid Edge 2025\Preferences\Translators\SESTL.ini",
+        @"C:\Program Files\Siemens\Solid Edge 2024\Preferences\Translators\SESTL.ini"
+    ];
+
     internal static bool IsSupportedMeshExtension(string filePath)
     {
         string ext = Path.GetExtension(filePath);
         return SupportedMeshExtensions.Any(e => e.Equals(ext, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Resolves caller-requested <c>ImportUnits</c> to mm-per-unit, or <c>null</c> for <c>"native"</c>/<c>"auto"</c>
+    /// (meaning keep Solid Edge's SESTL.ini unit without unit-conversion scaling).
+    /// </summary>
+    internal static double? ResolveImportUnitsMmPerUnit(string? importUnits)
+    {
+        if (string.IsNullOrWhiteSpace(importUnits))
+            return 1.0; // Default to millimeters
+
+        return importUnits.Trim().ToLowerInvariant() switch
+        {
+            "mm" or "millimeter" or "millimeters" => 1.0,
+            "cm" or "centimeter" or "centimeters" => 10.0,
+            "m" or "meter" or "meters" => 1000.0,
+            "in" or "inch" or "inches" => 25.4,
+            "ft" or "foot" or "feet" => 304.8,
+            "native" or "auto" => null,
+            _ => throw new ArgumentException(
+                $"Unsupported ImportUnits '{importUnits}'. Expected mm, inch, cm, m, ft, or native.",
+                nameof(importUnits))
+        };
+    }
+
+    internal static double ParseStlIniImportUnitMmPerUnit(string iniContent)
+    {
+        foreach (string rawLine in iniContent.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            string line = rawLine.Trim();
+            if (line.Length == 0 || line.StartsWith(';') || line.StartsWith('#') || line.StartsWith('['))
+                continue;
+            int eq = line.IndexOf('=');
+            if (eq <= 0) continue;
+            string key = line[..eq].Trim();
+            if (!key.Equals("Import Units", StringComparison.OrdinalIgnoreCase))
+                continue;
+            string val = line[(eq + 1)..].Trim();
+            return val.ToLowerInvariant() switch
+            {
+                "millimeter" or "millimeters" or "mm" => 1.0,
+                "centimeter" or "centimeters" or "cm" => 10.0,
+                "meter" or "meters" or "m" => 1000.0,
+                "inch" or "inches" or "in" => 25.4,
+                _ => 25.4
+            };
+        }
+        return 25.4; // Solid Edge default SESTL.ini ships with Import Units=Inch
+    }
+
+    internal static double ReadSolidEdgeStlImportUnitMmPerUnit()
+    {
+        foreach (string candidate in StlIniCandidates)
+        {
+            try
+            {
+                if (File.Exists(candidate))
+                    return ParseStlIniImportUnitMmPerUnit(File.ReadAllText(candidate));
+            }
+            catch
+            {
+                // Try next candidate
+            }
+        }
+        return 25.4; // Default Solid Edge SESTL.ini setting
     }
 
     internal static int ResolveFillHoleType(string? fillHoleType)
@@ -79,14 +152,63 @@ public sealed partial class SolidEdgeBackend
                 !double.IsFinite(request.ScaleZ) || request.ScaleZ <= 0)
                 throw new ArgumentOutOfRangeException(nameof(request), "ScaleX, ScaleY, and ScaleZ must be finite positive numbers.");
 
-            string templatePath = ResolvePartTemplatePath(request.TemplatePath);
-            dynamic app = _session.GetApplicationOnSta();
+            string ext = Path.GetExtension(fullPath);
+            bool isStl = ext.Equals(".stl", StringComparison.OrdinalIgnoreCase);
+            bool is3mf = ext.Equals(".3mf", StringComparison.OrdinalIgnoreCase);
+            bool isObj = ext.Equals(".obj", StringComparison.OrdinalIgnoreCase);
+            double? requestedUnitMm = isStl ? ResolveImportUnitsMmPerUnit(request.ImportUnits) : null;
+            if (isObj && !string.IsNullOrWhiteSpace(request.ImportUnits) &&
+                !request.ImportUnits.Trim().Equals("mm", StringComparison.OrdinalIgnoreCase) &&
+                !request.ImportUnits.Trim().Equals("native", StringComparison.OrdinalIgnoreCase) &&
+                !request.ImportUnits.Trim().Equals("auto", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ArgumentException(
+                    $"ImportUnits '{request.ImportUnits}' is only supported for unitless .stl files; for .obj files use 'native' (or default) and ScaleX/Y/Z.",
+                    nameof(request));
+            }
 
-            // Verified SE 2026 COM invariant: Documents.OpenWithTemplate(meshPath, metricPartTemplate)
-            // imports .stl / .3mf / .obj directly as a native convergent facet body (Model.IsFacetBody = true).
-            dynamic doc = app.Documents.OpenWithTemplate(fullPath, templatePath);
+            string templatePath = ResolvePartTemplatePath(request.TemplatePath);
+            double seStlUnitMm = ReadSolidEdgeStlImportUnitMmPerUnit();
+
+            string pathToOpen = fullPath;
+            string? tempStlPath = null;
+            string? source3mfUnit = null;
+            int? converted3mfTriangles = null;
+
+            // Solid Edge 2026 ships a 3MF exporter (SE3MF.INI) but no registered 3MF importer COM class.
+            // Convert .3mf -> binary .stl in Solid Edge's native SESTL.ini unit so it imports at exact 1:1 mm.
+            if (is3mf)
+            {
+                string safeStem = Path.GetFileNameWithoutExtension(fullPath);
+                tempStlPath = Path.Combine(Path.GetTempPath(), $"se_3mf_{safeStem}_{Guid.NewGuid():N}.stl");
+                var conv = ThreeMfToStlConverter.ConvertToBinaryStl(fullPath, tempStlPath, seStlUnitMm);
+                ReferenceResolver.EnsureNonEmptyFile(conv.StlPath, "Convert3MfToStl");
+                pathToOpen = conv.StlPath;
+                source3mfUnit = conv.SourceUnit;
+                converted3mfTriangles = conv.TriangleCount;
+            }
+
+            // For unitless .stl files, compensate for Solid Edge's SESTL.ini default (typically Inch = 25.4x)
+            // when the caller requests millimeter (default) or another explicit source unit.
+            double unitCorrection = (isStl && requestedUnitMm.HasValue)
+                ? requestedUnitMm.Value / seStlUnitMm
+                : 1.0;
+
+            double effScaleX = unitCorrection * request.ScaleX;
+            double effScaleY = unitCorrection * request.ScaleY;
+            double effScaleZ = unitCorrection * request.ScaleZ;
+            bool needsScale = Math.Abs(effScaleX - 1.0) > 1e-6 ||
+                              Math.Abs(effScaleY - 1.0) > 1e-6 ||
+                              Math.Abs(effScaleZ - 1.0) > 1e-6;
+
+            dynamic app = _session.GetApplicationOnSta();
+            dynamic? doc = null;
             try
             {
+                // Verified SE 2026 COM invariant: Documents.OpenWithTemplate(meshPath, metricPartTemplate)
+                // imports .stl / .obj directly as native convergent facet bodies (Model.IsFacetBody = true).
+                doc = app.Documents.OpenWithTemplate(pathToOpen, templatePath);
+
                 ReferenceResolver.EnsureOrderedMode(doc);
 
                 int modelCount = (int)doc.Models.Count;
@@ -97,86 +219,124 @@ public sealed partial class SolidEdgeBackend
                 ClearPendingNewBody(doc);
                 TrackOwnedDocument(doc);
 
-            bool isDesignBody = modelCount > 0;
-            dynamic targetModel = isDesignBody ? doc.Models.Item(1) : doc.Constructions.Item(1);
-            bool isFacetBody = false;
-            bool isMixedFacetBody = false;
-            try { isFacetBody = (bool)targetModel.IsFacetBody; } catch { /* best effort */ }
-            try { isMixedFacetBody = (bool)targetModel.IsMixedFacetBody; } catch { /* best effort */ }
+                bool isDesignBody = modelCount > 0;
+                int bodyCount = isDesignBody ? modelCount : constCount;
+                int scaledBodyCount = 0;
 
-            bool scaled = Math.Abs(request.ScaleX - 1.0) > 1e-6 ||
-                          Math.Abs(request.ScaleY - 1.0) > 1e-6 ||
-                          Math.Abs(request.ScaleZ - 1.0) > 1e-6;
-            if (scaled)
-            {
-                if (!isDesignBody)
-                    throw new InvalidOperationException("Imported mesh landed as an open construction surface; scaling requires a closed design mesh body.");
-                dynamic? scaleFeat = ComInterop.InvokeByRef(
-                    (object)targetModel.ScaleBodyFeatures,
-                    "Add",
-                    [1],
-                    _logger,
-                    1,
-                    ComInterop.ToDispatchArray((object)targetModel.Body),
-                    request.ScaleX,
-                    request.ScaleY,
-                    request.ScaleZ,
-                    ComInterop.NullDispatch);
-                if (scaleFeat is null)
-                    throw new InvalidOperationException("Solid Edge ScaleBodyFeatures.Add returned null when scaling imported mesh.");
-                ReferenceResolver.ValidateFeatureStatus(scaleFeat, "ScaleImportedMesh");
-                targetModel = doc.Models.Item(1);
-            }
-
-            dynamic body = targetModel.Body;
-            double volMm3 = 0;
-            if (isDesignBody)
-            {
-                try { volMm3 = Math.Round(Convert.ToDouble(body.Volume) * 1e9, 4); }
-                catch (Exception ex) { _logger.LogDebug(ex, "Could not read imported mesh volume."); }
-            }
-
-            int faceCount = 0;
-            try { faceCount = (int)body.Faces(SeConstants.IgQueryAll).Count; }
-            catch (Exception ex) { _logger.LogDebug(ex, "Could not read imported mesh face count."); }
-
-            Array minPt = Array.CreateInstance(typeof(double), 3);
-            Array maxPt = Array.CreateInstance(typeof(double), 3);
-            body.GetExactRange(ref minPt, ref maxPt);
-            var minMm = TopologyQueryService.ToPoint3DMm(minPt);
-            var maxMm = TopologyQueryService.ToPoint3DMm(maxPt);
-            var bbox = new BoundingBoxResult(
-                MinMm: minMm,
-                MaxMm: maxMm,
-                SizeXMm: Math.Round(maxMm.X - minMm.X, 4),
-                SizeYMm: Math.Round(maxMm.Y - minMm.Y, 4),
-                SizeZMm: Math.Round(maxMm.Z - minMm.Z, 4));
-
-            ReferenceResolver.FitActiveView(doc);
-            string docName = ComInterop.TryGetName(doc, Path.GetFileNameWithoutExtension(fullPath));
-            string scaleNote = scaled ? $", scaled ({request.ScaleX:F3}, {request.ScaleY:F3}, {request.ScaleZ:F3})" : "";
-
-            return new OperationResult(
-                true,
-                $"Imported convergent mesh '{Path.GetFileName(fullPath)}' as {(isDesignBody ? "design" : "construction")} body (IsFacetBody={isFacetBody}{scaleNote}, size={bbox.SizeXMm:F1}x{bbox.SizeYMm:F1}x{bbox.SizeZMm:F1} mm, volume={volMm3:F2} mm³).",
-                docName,
-                new
+                if (needsScale)
                 {
-                    DocumentName = docName,
-                    IsDesignBody = isDesignBody,
-                    IsFacetBody = isFacetBody,
-                    IsMixedFacetBody = isMixedFacetBody,
-                    FaceCount = faceCount,
-                    VolumeCubicMm = volMm3,
-                    BoundingBoxMm = bbox,
-                    Scale = new { request.ScaleX, request.ScaleY, request.ScaleZ }
-                });
+                    if (!isDesignBody)
+                        throw new InvalidOperationException("Imported mesh landed as an open construction surface; scaling requires closed design mesh bodies.");
+
+                    // Apply scaling across ALL imported design bodies (multi-shell STLs create Models.Item(1..N)).
+                    for (int m = 1; m <= modelCount; m++)
+                    {
+                        dynamic mod = doc.Models.Item(m);
+                        dynamic? scaleFeat = ComInterop.InvokeByRef(
+                            (object)mod.ScaleBodyFeatures,
+                            "Add",
+                            [1],
+                            _logger,
+                            1,
+                            ComInterop.ToDispatchArray((object)mod.Body),
+                            effScaleX,
+                            effScaleY,
+                            effScaleZ,
+                            ComInterop.NullDispatch);
+                        if (scaleFeat is null)
+                            throw new InvalidOperationException($"Solid Edge ScaleBodyFeatures.Add returned null when scaling imported mesh body #{m}.");
+                        ReferenceResolver.ValidateFeatureStatus(scaleFeat, $"ScaleImportedMesh_{m}");
+                        scaledBodyCount++;
+                    }
+                }
+
+                bool isFacetBody = true;
+                bool isMixedFacetBody = false;
+                double totalVolMm3 = 0;
+                int totalFaceCount = 0;
+                double aggMinX = double.PositiveInfinity, aggMinY = double.PositiveInfinity, aggMinZ = double.PositiveInfinity;
+                double aggMaxX = double.NegativeInfinity, aggMaxY = double.NegativeInfinity, aggMaxZ = double.NegativeInfinity;
+
+                for (int i = 1; i <= bodyCount; i++)
+                {
+                    dynamic item = isDesignBody ? doc.Models.Item(i) : doc.Constructions.Item(i);
+                    try { isFacetBody &= (bool)item.IsFacetBody; } catch { isFacetBody = false; }
+                    try { isMixedFacetBody |= (bool)item.IsMixedFacetBody; } catch { /* best effort */ }
+
+                    dynamic body = item.Body;
+                    if (isDesignBody)
+                    {
+                        try { totalVolMm3 += Convert.ToDouble(body.Volume) * 1e9; }
+                        catch (Exception ex) { _logger.LogDebug(ex, "Could not read imported mesh body #{Index} volume.", i); }
+                    }
+
+                    try { totalFaceCount += (int)body.Faces(SeConstants.IgQueryAll).Count; }
+                    catch (Exception ex) { _logger.LogDebug(ex, "Could not read imported mesh body #{Index} face count.", i); }
+
+                    Array minPt = Array.CreateInstance(typeof(double), 3);
+                    Array maxPt = Array.CreateInstance(typeof(double), 3);
+                    body.GetExactRange(ref minPt, ref maxPt);
+                    var bMin = TopologyQueryService.ToPoint3DMm(minPt);
+                    var bMax = TopologyQueryService.ToPoint3DMm(maxPt);
+                    aggMinX = Math.Min(aggMinX, bMin.X);
+                    aggMinY = Math.Min(aggMinY, bMin.Y);
+                    aggMinZ = Math.Min(aggMinZ, bMin.Z);
+                    aggMaxX = Math.Max(aggMaxX, bMax.X);
+                    aggMaxY = Math.Max(aggMaxY, bMax.Y);
+                    aggMaxZ = Math.Max(aggMaxZ, bMax.Z);
+                }
+
+                totalVolMm3 = Math.Round(totalVolMm3, 4);
+                var minMm = new Point3D(Math.Round(aggMinX, 4), Math.Round(aggMinY, 4), Math.Round(aggMinZ, 4));
+                var maxMm = new Point3D(Math.Round(aggMaxX, 4), Math.Round(aggMaxY, 4), Math.Round(aggMaxZ, 4));
+                var bbox = new BoundingBoxResult(
+                    MinMm: minMm,
+                    MaxMm: maxMm,
+                    SizeXMm: Math.Round(maxMm.X - minMm.X, 4),
+                    SizeYMm: Math.Round(maxMm.Y - minMm.Y, 4),
+                    SizeZMm: Math.Round(maxMm.Z - minMm.Z, 4));
+
+                ReferenceResolver.FitActiveView(doc);
+                string docName = ComInterop.TryGetName(doc, Path.GetFileNameWithoutExtension(fullPath));
+                string scaleNote = needsScale ? $", scaled {scaledBodyCount}/{bodyCount} bodies ({effScaleX:F4}, {effScaleY:F4}, {effScaleZ:F4})" : "";
+                string unitNote = is3mf ? $", 3MF unit={source3mfUnit}" : (isStl ? $", units={request.ImportUnits}" : "");
+
+                return new OperationResult(
+                    true,
+                    $"Imported convergent mesh '{Path.GetFileName(fullPath)}' as {bodyCount} {(isDesignBody ? "design" : "construction")} body/bodies (IsFacetBody={isFacetBody}{unitNote}{scaleNote}, size={bbox.SizeXMm:F1}x{bbox.SizeYMm:F1}x{bbox.SizeZMm:F1} mm, volume={totalVolMm3:F2} mm³).",
+                    docName,
+                    new
+                    {
+                        DocumentName = docName,
+                        BodyCount = bodyCount,
+                        ScaledBodyCount = scaledBodyCount,
+                        IsDesignBody = isDesignBody,
+                        IsFacetBody = isFacetBody,
+                        IsMixedFacetBody = isMixedFacetBody,
+                        FaceCount = totalFaceCount,
+                        VolumeCubicMm = totalVolMm3,
+                        BoundingBoxMm = bbox,
+                        ImportUnits = is3mf ? (source3mfUnit ?? "millimeter") : (isStl ? request.ImportUnits : "native"),
+                        Converted3MfTriangles = converted3mfTriangles,
+                        RequestedScale = new { request.ScaleX, request.ScaleY, request.ScaleZ },
+                        EffectiveScale = new { ScaleX = effScaleX, ScaleY = effScaleY, ScaleZ = effScaleZ }
+                    });
             }
             catch
             {
-                try { UntrackOwnedDocument((object)doc); } catch { /* rollback */ }
-                try { doc.Close(false); } catch { /* rollback */ }
+                if (doc is not null)
+                {
+                    try { UntrackOwnedDocument((object)doc); } catch { /* rollback */ }
+                    try { doc.Close(false); } catch { /* rollback */ }
+                }
                 throw;
+            }
+            finally
+            {
+                if (tempStlPath is not null)
+                {
+                    try { if (File.Exists(tempStlPath)) File.Delete(tempStlPath); } catch { /* best effort */ }
+                }
             }
         }, ct);
 

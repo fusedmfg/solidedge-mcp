@@ -55,6 +55,9 @@ internal sealed class SketchProfileBuilder
         return new SketchProfileBuilder(profile, logger);
     }
 
+    public static SketchProfileBuilder FromProfile(object profileObj, ILogger? logger = null) =>
+        new((dynamic)profileObj, logger);
+
     public SketchProfileBuilder AddCircle(double centerXMm, double centerYMm, double diameterMm)
     {
         double rMm = diameterMm / 2.0;

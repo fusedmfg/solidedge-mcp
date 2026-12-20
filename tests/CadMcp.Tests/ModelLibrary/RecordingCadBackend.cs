@@ -1333,6 +1333,58 @@ public sealed class RecordingCadBackend : ICadBackend
         return Task.FromResult(new OperationResult(true, "MeshSections", "MeshSections"));
     }
 
+    public Task<OperationResult> GroupFeaturesAsync(GroupFeaturesRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"GroupFeatures({request.GroupName})");
+        return Task.FromResult(new OperationResult(true, request.GroupName, request.GroupName));
+    }
+
+    public Task<OperationResult> CleanupFailedFeaturesAsync(bool dryRun = false, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"CleanupFailedFeatures(dryRun={dryRun})");
+        return Task.FromResult(new OperationResult(true, "CleanupFailedFeatures", null));
+    }
+
+    public Task<OperationResult> CreateSketchAsync(CreateSketchRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        string name = string.IsNullOrWhiteSpace(request.Name) ? $"Sketch_{_features.Count + 1}" : request.Name.Trim();
+        _callLog.Add($"CreateSketch({name})");
+        return Task.FromResult(new OperationResult(true, name, name));
+    }
+
+    public Task<OperationResult> BatchCreateSketchesAsync(BatchCreateSketchesRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"BatchCreateSketches(count={request.Sketches?.Count ?? 0})");
+        return Task.FromResult(new OperationResult(true, "BatchSketches", "BatchSketches"));
+    }
+
+    public Task<IReadOnlyList<SketchInfo>> ListSketchesAsync(CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add("ListSketches()");
+        return Task.FromResult<IReadOnlyList<SketchInfo>>([]);
+    }
+
+    public Task<OperationResult> ExtrudeFromSketchAsync(ExtrudeFromSketchRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature(request.IsCutout ? "ExtrudedCutout" : "ExtrudedProtrusion");
+        _callLog.Add($"ExtrudeFromSketch({request.SketchNameOrIndex ?? string.Join(",", request.SketchNamesOrIndices ?? [])})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> LoftFromSketchesAsync(LoftFromSketchesRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature(request.IsCutout ? "LoftedCutout" : "LoftedProtrusion");
+        _callLog.Add($"LoftFromSketches(count={request.SketchNamesOrIndices.Count})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     private void EnsureActiveDoc()
