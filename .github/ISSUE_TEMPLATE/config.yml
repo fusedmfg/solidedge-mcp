@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security Vulnerability (Private Report)
+    url: https://github.com/fusedmfg/solidedge-mcp/security/advisories/new
+    about: Please report security vulnerabilities privately rather than in a public issue.
+  - name: 100% SDK Coverage Roadmap
+    url: https://github.com/fusedmfg/solidedge-mcp/blob/main/docs/SDK-COVERAGE-ROADMAP.md
+    about: Check planned Tiers 7-12 before opening a duplicate feature request.

@@ -1,0 +1,33 @@
+name: Bug Report
+description: Report a bug, COM exception, or unexpected CAD behavior in SolidEdge-MCP
+title: "fix(...): "
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: SolidEdge-MCP & Solid Edge Version
+      placeholder: "e.g. SolidEdge-MCP v0.1.0-preview.4, Siemens Solid Edge 2026"
+    validations:
+      required: true
+  - type: input
+    id: tool
+    attributes:
+      label: MCP Tool(s) Involved
+      placeholder: "e.g. cad_import_mesh, cad_loft_from_sketches"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What Happened?
+      description: Include the exact tool arguments, error message / HRESULT, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal Reproduction Steps
+      placeholder: "1. Call cad_new_part\n2. Call ..."
+    validations:
+      required: false

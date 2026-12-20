@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hygiene-guard:
+    name: Hygiene & Binary Guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check for forbidden binaries and private paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Reject proprietary/compiled binaries or private docs anywhere in tracked git files
+          BAD_FILES=$(git ls-files | grep -Ei '(^docs/private/|\.(dll|tlb|ocx|exe|msi|pdb|nupkg)$)' || true)
+          if [ -n "$BAD_FILES" ]; then
+            echo "::error::Forbidden tracked files detected (no binaries, Siemens DLLs/TLBs, or docs/private/ allowed):"
+            echo "$BAD_FILES"
+            exit 1
+          fi
+          echo "Hygiene guard passed: 0 forbidden tracked files."
+
+  build-and-test:
+    name: Build & Unit Tests (.NET 10)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build solution (Release, cross-platform verification)
+        run: dotnet build SolidEdgeMcp.slnx -c Release --nologo -v q
+
+      - name: Run headless unit tests
+        run: dotnet test SolidEdgeMcp.slnx -c Release --no-build --nologo -v q

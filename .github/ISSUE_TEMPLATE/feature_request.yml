@@ -1,0 +1,26 @@
+name: Feature Request
+description: Propose a new Solid Edge MCP tool or capability
+title: "feat(...): "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Problem / Motivation
+      description: What Solid Edge workflow is currently blocked or requires a workaround?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Requested Capabilities & Tool Surface
+      description: Describe the proposed tool name(s), key parameters, and expected COM / geometric post-conditions.
+    validations:
+      required: true
+  - type: input
+    id: roadmap
+    attributes:
+      label: Related Roadmap Issue (Optional)
+      placeholder: "e.g. #6, #14, #15 (see docs/SDK-COVERAGE-ROADMAP.md)"
+    validations:
+      required: false
