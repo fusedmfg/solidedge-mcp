@@ -105,4 +105,8 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_nuget == true
         shell: pwsh
         run: |
-          dotnet nuget push "artifacts/nupkg/*.nupkg" --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+          $pkgs = Get-ChildItem -Path "artifacts/nupkg" -Filter "*.nupkg" -ErrorAction Stop
+          if ($pkgs.Count -eq 0) { throw "No .nupkg files found in artifacts/nupkg." }
+          foreach ($pkg in $pkgs) {
+            dotnet nuget push $pkg.FullName --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+          }
