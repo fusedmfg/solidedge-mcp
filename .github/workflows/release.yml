@@ -15,6 +15,11 @@ on:
         required: false
         type: boolean
         default: true
+      publish_mcp_registry:
+        description: "Publish server.json to the Official MCP Registry via GitHub OIDC"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -110,3 +115,40 @@ jobs:
           foreach ($pkg in $pkgs) {
             dotnet nuget push $pkg.FullName --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
           }
+
+      - name: Publish to Official MCP Registry (OIDC)
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_mcp_registry == true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ver = "${{ steps.ver.outputs.version }}"
+
+          # Wait up to 4 minutes for NuGet.org flat-container indexing so MCP Registry verification succeeds
+          $indexed = $false
+          for ($attempt = 1; $attempt -le 16; $attempt++) {
+            try {
+              $idx = Invoke-RestMethod "https://api.nuget.org/v3-flatcontainer/fusedmfg.solidedgemcp/index.json" -ErrorAction Stop
+              if ($idx.versions -contains $ver) {
+                Write-Host "NuGet.org indexed FusedMfg.SolidEdgeMcp $ver."
+                $indexed = $true
+                break
+              }
+            } catch {
+              Write-Host "Waiting for NuGet.org index (attempt $attempt/16)..."
+            }
+            Start-Sleep -Seconds 15
+          }
+          if (-not $indexed) {
+            throw "Timed out waiting for FusedMfg.SolidEdgeMcp $ver to appear in NuGet.org index."
+          }
+
+          $tarPath = Join-Path $env:RUNNER_TEMP "mcp-publisher.tar.gz"
+          $pubDir = Join-Path $env:RUNNER_TEMP "mcp-publisher"
+          New-Item -ItemType Directory -Force -Path $pubDir | Out-Null
+          Invoke-WebRequest -Uri "https://github.com/modelcontextprotocol/registry/releases/download/v1.8.41/mcp-publisher_windows_amd64.tar.gz" -OutFile $tarPath
+          tar -xzf $tarPath -C $pubDir
+          $pubExe = Join-Path $pubDir "mcp-publisher.exe"
+
+          & $pubExe validate
+          & $pubExe login github-oidc
+          & $pubExe publish
