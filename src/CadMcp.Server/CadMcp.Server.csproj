@@ -6,9 +6,14 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>solidedge-mcp</ToolCommandName>
     <PackageId>FusedMfg.SolidEdgeMcp</PackageId>
-    <Description>Model Context Protocol (MCP) server for Siemens Solid Edge 2026 COM automation.</Description>
-    <PackageTags>mcp;solidedge;cad;parasolid;siemens;ai</PackageTags>
+    <Description>Model Context Protocol (MCP) server for Siemens Solid Edge 2026 COM automation (206 parametric CAD, assembly, sheet metal, surfacing, mesh/RE, PMI &amp; Draft tools).</Description>
+    <PackageTags>mcp;mcp-server;solidedge;cad;parasolid;siemens;ai</PackageTags>
+    <PackageProjectUrl>https://github.com/fusedmfg/solidedge-mcp</PackageProjectUrl>
+    <PackageReadmeFile>NUGET-README.md</PackageReadmeFile>
   </PropertyGroup>
+  <ItemGroup>
+    <None Include="NUGET-README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
     <PackageReference Include="ModelContextProtocol" Version="2.5.0" />
