@@ -51,13 +51,13 @@ builder.Services
             Name = "solidedge-mcp",
             Version = serverVersion
         };
-        options.Filters.ListToolsFilters.Add(next => async (context, ct) =>
+        options.Filters.Request.ListToolsFilters.Add(next => async (context, ct) =>
         {
             var result = await next(context, ct);
             CadMcp.Server.DocumentTargetingFilter.AugmentTools(result?.Tools);
             return result!;
         });
-        options.Filters.CallToolFilters.Add(next => async (context, ct) =>
+        options.Filters.Request.CallToolFilters.Add(next => async (context, ct) =>
         {
             using var _ = SolidEdgeSession.BeginCallFailureScope(out var readFailure);
             try
@@ -65,7 +65,7 @@ builder.Services
                 context.Params = CadMcp.Server.DocumentTargetingFilter.ExtractTargetArguments(
                     context.Params,
                     out string? targetDocumentName,
-                    out string? targetDocumentPath);
+                    out string? targetDocumentPath) ?? context.Params;
                 using var targetScope = SolidEdgeSession.BeginTargetDocumentScope(targetDocumentName, targetDocumentPath);
                 var result = await next(context, ct);
                 if (result?.IsError == true)
