@@ -2,6 +2,9 @@
 
 **Turn any AI assistant into a live Siemens Solid Edge 2026 engineering co-pilot.**
 
+[![CI](https://github.com/fusedmfg/solidedge-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/fusedmfg/solidedge-mcp/actions/workflows/ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/fusedmfg/solidedge-mcp?include_prereleases&label=Release)](https://github.com/fusedmfg/solidedge-mcp/releases)
+[![Downloads](https://img.shields.io/github/downloads/fusedmfg/solidedge-mcp/total?label=Downloads)](https://github.com/fusedmfg/solidedge-mcp/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4.svg)](https://dotnet.microsoft.com/)
 [![MCP Tools: 206](https://img.shields.io/badge/MCP%20Tools-206-0ea5e9.svg)](docs/SDK-COVERAGE-ROADMAP.md)
@@ -9,6 +12,8 @@
 [![Changelog](https://img.shields.io/badge/What's%20New-CHANGELOG.md-f59e0b.svg)](CHANGELOG.md)
 
 **SolidEdge-MCP** is an open-source [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that gives AI agents—**Claude, Gemini, Cursor, VS Code Copilot, Windsurf, and OpenAI Codex**—direct, reliable control over **Siemens Solid Edge 2026**.
+
+> **Quick Install (Windows x64 + Solid Edge 2026):** Download the latest **[Windows Installer (.exe)](https://github.com/fusedmfg/solidedge-mcp/releases/latest)** (with SHA-256 checksum & SLSA provenance) or install via .NET (`dotnet tool install -g FusedMfg.SolidEdgeMcp`), then paste the 5-line config from [docs/AI-CLIENT-SETUP.md](docs/AI-CLIENT-SETUP.md) into Claude, Gemini, Cursor, VS Code, or Codex.
 
 Instead of generating fragile STL meshes or hallucinated macros, your AI assistant builds **real parametric Siemens Parasolid B-rep parts, sheet metal chassis, multi-part kinematic assemblies, 3D PMI/MBD annotations, and 2D engineering drawings**—verifying geometry, mass properties, collisions, and viewport renders at every step.
 

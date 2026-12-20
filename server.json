@@ -1,0 +1,20 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
+  "name": "io.github.fusedmfg/solidedge-mcp",
+  "description": "Open-source MCP server for Siemens Solid Edge 2026 — 206 parametric CAD, assembly, sheet metal, surfacing, convergent mesh/RE, PMI & 2D Draft tools for AI agents.",
+  "repository": {
+    "url": "https://github.com/fusedmfg/solidedge-mcp",
+    "source": "github"
+  },
+  "version": "0.1.0-preview.4",
+  "packages": [
+    {
+      "registryType": "nuget",
+      "identifier": "FusedMfg.SolidEdgeMcp",
+      "version": "0.1.0-preview.4",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}
