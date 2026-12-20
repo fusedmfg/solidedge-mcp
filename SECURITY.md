@@ -13,6 +13,10 @@ Because MCP tools read/write local CAD files and invoke COM APIs on behalf of th
 - Command injection, unsafe deserialization, or arbitrary code execution via malformed CAD/3MF/JSON inputs
 - Supply-chain, installer, or dependency vulnerabilities
 
+## Privacy Policy
+
+**SolidEdge-MCP** is a 100% local stdio Model Context Protocol (MCP) server. This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. It collects no telemetry, analytics, crash reports, or CAD geometry, and makes no outbound network connections.
+
 ## Reporting a Vulnerability
 
 **Please do not open a public GitHub issue for security vulnerabilities.**
