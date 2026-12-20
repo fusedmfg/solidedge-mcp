@@ -186,10 +186,12 @@ public sealed class ModelingTools(ICadBackend cad)
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 
-    [McpServerTool(Name = "cad_list_features"), Description("List all parametric features in the active Solid Edge Part feature tree.")]
-    public async Task<string> ListFeaturesAsync(CancellationToken ct = default)
+    [McpServerTool(Name = "cad_list_features"), Description("List all parametric features (with health status, IsFailed flag, and human-readable FeatureType) in the active or specified body's feature tree.")]
+    public async Task<string> ListFeaturesAsync(
+        [Description("Optional target body name or 1-based index for multi-body parts (defaults to active primary body).")] string? bodyNameOrIndex = null,
+        CancellationToken ct = default)
     {
-        var feats = await cad.ListFeaturesAsync(ct);
+        var feats = await cad.ListFeaturesAsync(bodyNameOrIndex, ct);
         return JsonSerializer.Serialize(feats, JsonOpts);
     }
 

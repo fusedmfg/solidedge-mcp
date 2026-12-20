@@ -461,13 +461,22 @@ public sealed partial class SolidEdgeBackend
         }, ct);
 
     public Task<IReadOnlyList<FeatureInfo>> ListFeaturesAsync(CancellationToken ct = default) =>
+        ListFeaturesAsync(bodyNameOrIndex: null, ct);
+
+    public Task<IReadOnlyList<FeatureInfo>> ListFeaturesAsync(string? bodyNameOrIndex, CancellationToken ct = default) =>
         _session.RunOnStaAsync<IReadOnlyList<FeatureInfo>>(() =>
         {
             dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "ListFeatures",
+                SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument,
+                SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
             var list = new List<FeatureInfo>();
-            if ((int)doc.Models.Count == 0) return list;
+            if ((int)doc.Models.Count == 0 && string.IsNullOrWhiteSpace(bodyNameOrIndex)) return list;
 
-            dynamic features = ReferenceResolver.GetPrimaryModel(doc, requireBody: false).Features;
+            dynamic targetModel = string.IsNullOrWhiteSpace(bodyNameOrIndex)
+                ? ReferenceResolver.GetPrimaryModel(doc, requireBody: false)
+                : ReferenceResolver.ResolveModelByNameOrIndex((object)doc, bodyNameOrIndex, requireBody: false).Model;
+            dynamic features = targetModel.Features;
             int count = (int)features.Count;
             for (int i = 1; i <= count; i++)
             {

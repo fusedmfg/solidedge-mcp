@@ -1340,6 +1340,20 @@ public sealed class RecordingCadBackend : ICadBackend
         return Task.FromResult(new OperationResult(true, request.GroupName, request.GroupName));
     }
 
+    public Task<IReadOnlyList<FeatureGroupInfo>> ListFeatureGroupsAsync(string? bodyNameOrIndex = null, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ListFeatureGroups(body={bodyNameOrIndex})");
+        return Task.FromResult<IReadOnlyList<FeatureGroupInfo>>([]);
+    }
+
+    public Task<OperationResult> UngroupFeaturesAsync(string groupNameOrIndex, string? bodyNameOrIndex = null, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"UngroupFeatures({groupNameOrIndex})");
+        return Task.FromResult(new OperationResult(true, groupNameOrIndex, groupNameOrIndex));
+    }
+
     public Task<OperationResult> CleanupFailedFeaturesAsync(bool dryRun = false, CancellationToken ct = default)
     {
         EnsureActiveDoc();
@@ -1369,6 +1383,27 @@ public sealed class RecordingCadBackend : ICadBackend
         return Task.FromResult<IReadOnlyList<SketchInfo>>([]);
     }
 
+    public Task<OperationResult> SetSketchVisibleAsync(SetSketchVisibleRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"SetSketchVisible(visible={request.Visible},all={request.All})");
+        return Task.FromResult(new OperationResult(true, "SetSketchVisible", null));
+    }
+
+    public Task<OperationResult> RenameSketchAsync(string sketchNameOrIndex, string newName, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"RenameSketch({sketchNameOrIndex}->{newName})");
+        return Task.FromResult(new OperationResult(true, newName, newName));
+    }
+
+    public Task<OperationResult> DeleteSketchAsync(string sketchNameOrIndex, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"DeleteSketch({sketchNameOrIndex})");
+        return Task.FromResult(new OperationResult(true, sketchNameOrIndex, sketchNameOrIndex));
+    }
+
     public Task<OperationResult> ExtrudeFromSketchAsync(ExtrudeFromSketchRequest request, CancellationToken ct = default)
     {
         EnsureActiveDoc();
@@ -1383,6 +1418,13 @@ public sealed class RecordingCadBackend : ICadBackend
         var feat = AddFeature(request.IsCutout ? "LoftedCutout" : "LoftedProtrusion");
         _callLog.Add($"LoftFromSketches(count={request.SketchNamesOrIndices.Count})");
         return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> BlueSurfFromSketchesAsync(BlueSurfFromSketchesRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"BlueSurfFromSketches(count={request.SketchNamesOrIndices.Count})");
+        return Task.FromResult(new OperationResult(true, "BlueSurf_1", "BlueSurf_1"));
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;

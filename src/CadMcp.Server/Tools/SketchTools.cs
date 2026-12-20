@@ -16,17 +16,23 @@ public sealed class SketchTools(ICadBackend cad)
         Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
     };
 
-    [McpServerTool(Name = "cad_create_sketch"), Description("Create a standalone named reusable 2D Sketch node under doc.Sketches on any reference/offset plane (polygon, smooth B-spline, multi-loop, or outer+hole loops). Can be inspected/edited in PathFinder and later consumed by cad_extrude_from_sketch or cad_loft_from_sketches.")]
+    [McpServerTool(Name = "cad_create_sketch"), Description("Create a standalone named reusable 2D Sketch node under doc.Sketches on any reference/offset plane (polygon, smooth B-spline, Circle, Ellipse, Rectangle, multi-loop, or outer+hole loops). Can be inspected/edited in PathFinder and later consumed by cad_extrude_from_sketch, cad_loft_from_sketches, or cad_bluesurf_from_sketches.")]
     public async Task<string> CreateSketchAsync(
         [Description(ToolDescriptions.PlaneWithDatumAndFace)] string plane = "TopXY",
         [Description("Offset of sketch plane from origin (mm, default 0).")] double planeOffsetMm = 0,
-        [Description("JSON array of 2D points in mm, e.g. [{\"x\":0,\"y\":0},{\"x\":20,\"y\":0},{\"x\":10,\"y\":15}]. Optional when loopsJson is supplied.")] string? pointsJson = null,
+        [Description("JSON array of 2D points in mm, e.g. [{\"x\":0,\"y\":0},{\"x\":20,\"y\":0},{\"x\":10,\"y\":15}]. Optional when loopsJson or shapeType='Circle'/'Ellipse'/'Rectangle' is supplied.")] string? pointsJson = null,
         [Description("Optional JSON array of closed 2D loops for multi-island or nested outer+inner sketches.")] string? loopsJson = null,
         [Description("Optional JSON array of inner hole loops (voids) inside the outer loop.")] string? holeLoopsJson = null,
         [Description("Fit each closed loop as a smooth cubic B-spline instead of polygon line segments (default false).")] bool smoothSpline = false,
         [Description("Optional simplification tolerance in mm before fitting.")] double? fitToleranceMm = null,
         [Description("Optional PathFinder name for the standalone sketch (e.g. 'Section_X10').")] string? name = null,
         [Description("Whether the standalone sketch is visible in the viewport (default true).")] bool visible = true,
+        [Description("Optional analytic shape type: Polygon (default), Spline, Circle (requires diameterMm), Ellipse (requires widthMm & depthMm), or Rectangle (requires widthMm & depthMm).")] string? shapeType = null,
+        [Description("Circle diameter in mm when shapeType='Circle'.")] double? diameterMm = null,
+        [Description("Width in mm when shapeType='Ellipse' or 'Rectangle'.")] double? widthMm = null,
+        [Description("Depth in mm when shapeType='Ellipse' or 'Rectangle'.")] double? depthMm = null,
+        [Description("Center X in mm when shapeType='Circle', 'Ellipse', or 'Rectangle' (default 0).")] double centerXMm = 0,
+        [Description("Center Y in mm when shapeType='Circle', 'Ellipse', or 'Rectangle' (default 0).")] double centerYMm = 0,
         CancellationToken ct = default)
     {
         var pts = ParseNullableJson<List<Point2D>>(pointsJson, nameof(pointsJson));
@@ -42,7 +48,13 @@ public sealed class SketchTools(ICadBackend cad)
             smoothSpline,
             fitToleranceMm,
             name,
-            visible);
+            visible,
+            shapeType,
+            diameterMm,
+            widthMm,
+            depthMm,
+            centerXMm,
+            centerYMm);
         var res = await cad.CreateSketchAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
@@ -113,6 +125,68 @@ public sealed class SketchTools(ICadBackend cad)
             endContinuityMagnitude,
             hideSketchesAfter);
         var res = await cad.LoftFromSketchesAsync(req, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_set_sketch_visible"), Description("Show or hide one, several, or all standalone Sketch nodes under doc.Sketches.")]
+    public async Task<string> SetSketchVisibleAsync(
+        [Description("True to show the sketch(es), false to hide them.")] bool visible,
+        [Description("Optional single sketch name or 1-based index (mutually exclusive with sketchNamesOrIndicesJson and all).")] string? sketchNameOrIndex = null,
+        [Description("Optional JSON array of sketch names or 1-based indices to update in a single call.")] string? sketchNamesOrIndicesJson = null,
+        [Description("Set true to show or hide all standalone sketches in the document (default false).")] bool all = false,
+        CancellationToken ct = default)
+    {
+        var names = ParseNullableJson<List<string>>(sketchNamesOrIndicesJson, nameof(sketchNamesOrIndicesJson));
+        var res = await cad.SetSketchVisibleAsync(new SetSketchVisibleRequest(visible, sketchNameOrIndex, names, all), ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_rename_sketch"), Description("Rename an existing standalone Sketch node under doc.Sketches by name or 1-based index.")]
+    public async Task<string> RenameSketchAsync(
+        [Description("Current standalone sketch name or 1-based index (from cad_list_sketches).")] string sketchNameOrIndex,
+        [Description("New PathFinder name for the sketch.")] string newName,
+        CancellationToken ct = default)
+    {
+        var res = await cad.RenameSketchAsync(sketchNameOrIndex, newName, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_delete_sketch"), Description("Delete an existing standalone Sketch node under doc.Sketches by name or 1-based index.")]
+    public async Task<string> DeleteSketchAsync(
+        [Description("Standalone sketch name or 1-based index (from cad_list_sketches) to delete.")] string sketchNameOrIndex,
+        CancellationToken ct = default)
+    {
+        var res = await cad.DeleteSketchAsync(sketchNameOrIndex, ct);
+        return JsonSerializer.Serialize(res, JsonOpts);
+    }
+
+    [McpServerTool(Name = "cad_bluesurf_from_sketches"), Description("Create a BlueSurf freeform surface (or capped solid via wantEndCaps=true) referencing 2+ existing standalone Sketch nodes, with optional non-planar 3D guide rails and G1/G2 continuity.")]
+    public async Task<string> BlueSurfFromSketchesAsync(
+        [Description("Ordered JSON array of 2+ standalone sketch names or 1-based indices (from cad_list_sketches).")] string sketchNamesOrIndicesJson,
+        [Description("Cap the start and end sections to form a closed surface/solid (default false).")] bool wantEndCaps = false,
+        [Description("Create a closed periodic surface looping back to the first section (default false).")] bool periodic = false,
+        [Description("Optional JSON array of 3D guide curves ([{\"curveType\":\"Spline\",\"pointsMm\":[{\"x\":...,\"y\":...,\"z\":...},...]}]).")] string? guideCurvesJson = null,
+        [Description("Start continuity: Natural (default), NormalToPlane, Tangent/G1, or Curvature/G2.")] string startContinuity = "Natural",
+        [Description("Start tangent magnitude (default 1.0).")] double startContinuityMagnitude = 1.0,
+        [Description("End continuity: Natural (default), NormalToPlane, Tangent/G1, or Curvature/G2.")] string endContinuity = "Natural",
+        [Description("End tangent magnitude (default 1.0).")] double endContinuityMagnitude = 1.0,
+        [Description("Hide the consumed sketches after creating the BlueSurf (default false).")] bool hideSketchesAfter = false,
+        CancellationToken ct = default)
+    {
+        var names = ParseNullableJson<List<string>>(sketchNamesOrIndicesJson, nameof(sketchNamesOrIndicesJson))
+            ?? throw new ArgumentException("sketchNamesOrIndicesJson must be a non-empty JSON array of sketch names or indices.", nameof(sketchNamesOrIndicesJson));
+        var guides = ParseNullableJson<List<LoftGuideCurve>>(guideCurvesJson, nameof(guideCurvesJson));
+        var req = new BlueSurfFromSketchesRequest(
+            names,
+            wantEndCaps,
+            periodic,
+            guides,
+            startContinuity,
+            startContinuityMagnitude,
+            endContinuity,
+            endContinuityMagnitude,
+            hideSketchesAfter);
+        var res = await cad.BlueSurfFromSketchesAsync(req, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 

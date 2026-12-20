@@ -1522,7 +1522,15 @@ public sealed record GroupFeaturesRequest(
     string GroupName,
     IReadOnlyList<string>? FeatureNames = null,
     int? StartIndex = null,
-    int? EndIndex = null);
+    int? EndIndex = null,
+    string? BodyNameOrIndex = null);
+
+public sealed record FeatureGroupInfo(
+    int Index,
+    string Name,
+    int MemberCount,
+    bool Suppressed,
+    string? Status = null);
 
 public sealed record UniqueFaceThickness(
     int FaceIndex,
@@ -1590,7 +1598,13 @@ public sealed record ExtractMeshSectionsRequest(
     PlaneReference BasePlane,
     double StartOffsetMm,
     double EndOffsetMm,
-    double StepMm);
+    double StepMm,
+    bool SamplePolylines = false,
+    bool CreateSketches = false,
+    bool SmoothSpline = false,
+    double SampleToleranceMm = 0.25,
+    string? SketchNamePrefix = null,
+    bool DeleteIntersectionCurvesAfter = false);
 
 // Issue #58: Standalone Reusable Sketches & Extrude/Loft-from-Sketch
 public sealed record CreateSketchRequest(
@@ -1602,7 +1616,13 @@ public sealed record CreateSketchRequest(
     bool SmoothSpline = false,
     double? FitToleranceMm = null,
     string? Name = null,
-    bool Visible = true);
+    bool Visible = true,
+    string? ShapeType = null,
+    double? DiameterMm = null,
+    double? WidthMm = null,
+    double? DepthMm = null,
+    double CenterXMm = 0,
+    double CenterYMm = 0);
 
 public sealed record BatchSketchItem(
     string Plane = "TopXY",
@@ -1646,5 +1666,23 @@ public sealed record LoftFromSketchesRequest(
     string StartContinuity = "None",
     double StartContinuityMagnitude = 1.0,
     string EndContinuity = "None",
+    double EndContinuityMagnitude = 1.0,
+    bool HideSketchesAfter = false);
+
+// Issue #61: Standalone Sketch Lifecycle & BlueSurf-from-Sketches
+public sealed record SetSketchVisibleRequest(
+    bool Visible,
+    string? SketchNameOrIndex = null,
+    IReadOnlyList<string>? SketchNamesOrIndices = null,
+    bool All = false);
+
+public sealed record BlueSurfFromSketchesRequest(
+    IReadOnlyList<string> SketchNamesOrIndices,
+    bool WantEndCaps = false,
+    bool Periodic = false,
+    IReadOnlyList<LoftGuideCurve>? GuideCurves = null,
+    string StartContinuity = "Natural",
+    double StartContinuityMagnitude = 1.0,
+    string EndContinuity = "Natural",
     double EndContinuityMagnitude = 1.0,
     bool HideSketchesAfter = false);

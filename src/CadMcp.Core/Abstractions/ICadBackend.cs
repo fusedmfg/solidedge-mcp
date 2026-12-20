@@ -82,6 +82,7 @@ public interface ICadBackend : IAsyncDisposable
 
     // Inspection & Visual Feedback
     Task<IReadOnlyList<FeatureInfo>> ListFeaturesAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<FeatureInfo>> ListFeaturesAsync(string? bodyNameOrIndex, CancellationToken ct = default) => ListFeaturesAsync(ct);
     Task<MassPropertiesResult> GetMassPropertiesAsync(double densityGramsPerCm3 = 7.85, CancellationToken ct = default);
     Task<BoundingBoxResult> GetBoundingBoxAsync(CancellationToken ct = default);
     Task<BoundingBoxResult> GetBoundingBoxAsync(bool includeHidden, CancellationToken ct = default) => GetBoundingBoxAsync(ct);
@@ -283,14 +284,21 @@ public interface ICadBackend : IAsyncDisposable
     Task<OperationResult> RepairMeshAsync(MeshRepairRequest request, CancellationToken ct = default);
     Task<OperationResult> ExtractMeshSectionsAsync(ExtractMeshSectionsRequest request, CancellationToken ct = default);
 
-    // Issue #59: PathFinder Feature Groups & Failed-Feature Cleanup
+    // Issue #59 & #63: PathFinder Feature Groups & Failed-Feature Cleanup
     Task<OperationResult> GroupFeaturesAsync(GroupFeaturesRequest request, CancellationToken ct = default);
+    Task<IReadOnlyList<FeatureGroupInfo>> ListFeatureGroupsAsync(string? bodyNameOrIndex = null, CancellationToken ct = default);
+    Task<OperationResult> UngroupFeaturesAsync(string groupNameOrIndex, string? bodyNameOrIndex = null, CancellationToken ct = default);
     Task<OperationResult> CleanupFailedFeaturesAsync(bool dryRun = false, CancellationToken ct = default);
+    Task<OperationResult> CleanupFailedFeaturesAsync(bool dryRun, string? bodyNameOrIndex, CancellationToken ct = default) => CleanupFailedFeaturesAsync(dryRun, ct);
 
-    // Issue #58: Standalone Reusable Sketches & Extrude/Loft-from-Sketch
+    // Issue #58 & #61: Standalone Reusable Sketches, Lifecycle & Extrude/Loft/BlueSurf-from-Sketch
     Task<OperationResult> CreateSketchAsync(CreateSketchRequest request, CancellationToken ct = default);
     Task<OperationResult> BatchCreateSketchesAsync(BatchCreateSketchesRequest request, CancellationToken ct = default);
     Task<IReadOnlyList<SketchInfo>> ListSketchesAsync(CancellationToken ct = default);
+    Task<OperationResult> SetSketchVisibleAsync(SetSketchVisibleRequest request, CancellationToken ct = default);
+    Task<OperationResult> RenameSketchAsync(string sketchNameOrIndex, string newName, CancellationToken ct = default);
+    Task<OperationResult> DeleteSketchAsync(string sketchNameOrIndex, CancellationToken ct = default);
     Task<OperationResult> ExtrudeFromSketchAsync(ExtrudeFromSketchRequest request, CancellationToken ct = default);
     Task<OperationResult> LoftFromSketchesAsync(LoftFromSketchesRequest request, CancellationToken ct = default);
+    Task<OperationResult> BlueSurfFromSketchesAsync(BlueSurfFromSketchesRequest request, CancellationToken ct = default);
 }

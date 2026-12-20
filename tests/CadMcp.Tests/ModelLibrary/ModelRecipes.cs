@@ -236,7 +236,7 @@ public static class ModelRecipes
                 // Top grease-fitting boss + M5 grease tap (8 mm deep into the 9 mm top wall above the Ø22 bore)
                 await rig.Modeling.ExtrudeCylinderAsync(diameterMm: 10.0, heightMm: 6.0, plane: "TopXY", centerXMm: 0, centerYMm: 0, planeOffsetMm: 38.0, ct: ct);
                 await rig.Modeling.CreateHoleAsync(0, 0, depthMm: 8.0, planeOffsetMm: 44.0, threadDesignation: "M5", direction: "Negative", ct: ct);
-                await rig.Modeling.ListFeaturesAsync(ct);
+                await rig.Modeling.ListFeaturesAsync(ct: ct);
                 await rig.Interop.ExportParasolidAsync(Path.Combine(outDir, "12_bearing_pillow_block.x_t"), false, ct);
             }),
 

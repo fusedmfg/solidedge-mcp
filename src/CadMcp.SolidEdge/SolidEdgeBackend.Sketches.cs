@@ -20,35 +20,66 @@ public sealed partial class SolidEdgeBackend
         double? fitToleranceMm,
         string? name,
         bool visible,
-        string label)
+        string label,
+        string? shapeType = null,
+        double? diameterMm = null,
+        double? widthMm = null,
+        double? depthMm = null,
+        double centerXMm = 0,
+        double centerYMm = 0)
     {
         dynamic doc = docObj;
         if (!double.IsFinite(planeOffsetMm))
             throw new ArgumentOutOfRangeException(nameof(planeOffsetMm), "PlaneOffsetMm must be finite.");
+        if (!double.IsFinite(centerXMm) || !double.IsFinite(centerYMm))
+            throw new ArgumentOutOfRangeException(nameof(centerXMm), "Center coordinates must be finite.");
         if (fitToleranceMm.HasValue && (!double.IsFinite(fitToleranceMm.Value) || fitToleranceMm.Value < 0))
             throw new ArgumentOutOfRangeException(nameof(fitToleranceMm), "FitToleranceMm must be a finite non-negative number.");
 
-        var rawLoops = SketchProfileBuilder.ResolveClosedLoops(pointsMm, loopsMm, holeLoopsMm);
-        var preparedPolys = new List<IReadOnlyList<Point2D>>(rawLoops.Count);
+        bool isCircle = string.Equals(shapeType?.Trim(), "Circle", StringComparison.OrdinalIgnoreCase);
+        bool isEllipse = string.Equals(shapeType?.Trim(), "Ellipse", StringComparison.OrdinalIgnoreCase);
+        bool isRect = string.Equals(shapeType?.Trim(), "Rectangle", StringComparison.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(shapeType) &&
+            !isCircle && !isEllipse && !isRect &&
+            !string.Equals(shapeType.Trim(), "Polygon", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(shapeType.Trim(), "Spline", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException($"Unsupported ShapeType '{shapeType}'. Expected Polygon, Spline, Circle, Ellipse, or Rectangle.", nameof(shapeType));
+        }
+
+        if (isCircle && (!diameterMm.HasValue || !double.IsFinite(diameterMm.Value) || diameterMm.Value <= 0))
+            throw new ArgumentOutOfRangeException(nameof(diameterMm), "Circle sketch requires a finite positive DiameterMm.");
+        if ((isEllipse || isRect) &&
+            (!widthMm.HasValue || !double.IsFinite(widthMm.Value) || widthMm.Value <= 0 ||
+             !depthMm.HasValue || !double.IsFinite(depthMm.Value) || depthMm.Value <= 0))
+            throw new ArgumentOutOfRangeException(nameof(widthMm), $"{shapeType} sketch requires finite positive WidthMm and DepthMm.");
+
+        bool useAnalytic = isCircle || isEllipse || isRect;
+        var preparedPolys = new List<IReadOnlyList<Point2D>>();
         int totalPts = 0;
+        bool useSpline = smoothSpline || string.Equals(shapeType?.Trim(), "Spline", StringComparison.OrdinalIgnoreCase);
 
         // Pre-validate every loop before mutating Solid Edge document state
-        if (smoothSpline)
+        if (!useAnalytic)
         {
-            foreach (var loop in rawLoops)
+            var rawLoops = SketchProfileBuilder.ResolveClosedLoops(pointsMm, loopsMm, holeLoopsMm);
+            if (useSpline)
             {
-                double[] coords = SketchProfileBuilder.PrepareClosedBSplineCoordsM(loop, fitToleranceMm, allowTriangleSubdivide: true);
-                totalPts += coords.Length / 2;
-                preparedPolys.Add(loop);
+                foreach (var loop in rawLoops)
+                {
+                    double[] coords = SketchProfileBuilder.PrepareClosedBSplineCoordsM(loop, fitToleranceMm, allowTriangleSubdivide: true);
+                    totalPts += coords.Length / 2;
+                    preparedPolys.Add(loop);
+                }
             }
-        }
-        else
-        {
-            foreach (var loop in rawLoops)
+            else
             {
-                var poly = SketchProfileBuilder.PrepareClosedPolygonMm(loop, fitToleranceMm);
-                totalPts += poly.Count;
-                preparedPolys.Add(poly);
+                foreach (var loop in rawLoops)
+                {
+                    var poly = SketchProfileBuilder.PrepareClosedPolygonMm(loop, fitToleranceMm);
+                    totalPts += poly.Count;
+                    preparedPolys.Add(poly);
+                }
             }
         }
 
@@ -58,7 +89,22 @@ public sealed partial class SolidEdgeBackend
         {
             dynamic profile = sketch.Profiles.Add(refPlane);
             var builder = SketchProfileBuilder.FromProfile((object)profile, _logger);
-            if (smoothSpline)
+            if (isCircle)
+            {
+                builder.AddCircle(centerXMm, centerYMm, diameterMm!.Value);
+                totalPts = 1;
+            }
+            else if (isEllipse)
+            {
+                builder.AddEllipse(centerXMm, centerYMm, widthMm!.Value, depthMm!.Value);
+                totalPts = 1;
+            }
+            else if (isRect)
+            {
+                builder.AddRectangle(centerXMm, centerYMm, widthMm!.Value, depthMm!.Value);
+                totalPts = 4;
+            }
+            else if (useSpline)
             {
                 foreach (var loop in preparedPolys)
                     builder.AddClosedBSpline(loop, order: 3, fitToleranceMm: fitToleranceMm, allowTriangleSubdivide: true);
@@ -69,7 +115,8 @@ public sealed partial class SolidEdgeBackend
                     builder.AddClosedPolygon(poly);
             }
 
-            builder.CompleteClosed(label, allowNested: preparedPolys.Count > 1);
+            int loopCount = useAnalytic ? 1 : preparedPolys.Count;
+            builder.CompleteClosed(label, allowNested: loopCount > 1);
 
             if (!string.IsNullOrWhiteSpace(name))
             {
@@ -84,7 +131,7 @@ public sealed partial class SolidEdgeBackend
             catch (Exception ex) { _logger.LogDebug(ex, "Could not set Profile.Visible on sketch '{Label}'.", label); }
 
             string actualName = ComInterop.TryGetName(sketch, string.IsNullOrWhiteSpace(name) ? label : name.Trim());
-            return (actualName, preparedPolys.Count, totalPts);
+            return (actualName, loopCount, totalPts);
         }
         catch
         {
@@ -114,21 +161,31 @@ public sealed partial class SolidEdgeBackend
                 request.FitToleranceMm,
                 request.Name,
                 request.Visible,
-                string.IsNullOrWhiteSpace(request.Name) ? "Sketch" : request.Name.Trim());
+                string.IsNullOrWhiteSpace(request.Name) ? "Sketch" : request.Name.Trim(),
+                request.ShapeType,
+                request.DiameterMm,
+                request.WidthMm,
+                request.DepthMm,
+                request.CenterXMm,
+                request.CenterYMm);
 
             ReferenceResolver.FitActiveView(doc);
             int totalSketches = (int)doc.Sketches.Count;
+            string effectiveShape = !string.IsNullOrWhiteSpace(request.ShapeType)
+                ? request.ShapeType.Trim()
+                : (request.SmoothSpline ? "Spline" : "Polygon");
 
             return new OperationResult(
                 true,
-                $"Created standalone {(request.SmoothSpline ? "spline" : "polygon")} sketch '{sketchName}' ({loopCount} loop(s), {totalPts} pts, visible={request.Visible}).",
+                $"Created standalone {effectiveShape.ToLowerInvariant()} sketch '{sketchName}' ({loopCount} loop(s), {totalPts} pts, visible={request.Visible}).",
                 sketchName,
                 new
                 {
                     SketchName = sketchName,
+                    ShapeType = effectiveShape,
                     LoopCount = loopCount,
                     TotalPoints = totalPts,
-                    SmoothSpline = request.SmoothSpline,
+                    SmoothSpline = request.SmoothSpline || effectiveShape.Equals("Spline", StringComparison.OrdinalIgnoreCase),
                     Visible = request.Visible,
                     TotalSketches = totalSketches
                 });
@@ -645,5 +702,308 @@ public sealed partial class SolidEdgeBackend
                     Sketches = resolvedNames,
                     IsCutout = request.IsCutout
                 });
+        }, ct);
+
+    public Task<OperationResult> SetSketchVisibleAsync(SetSketchVisibleRequest request, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            bool hasSingle = !string.IsNullOrWhiteSpace(request.SketchNameOrIndex);
+            bool hasList = request.SketchNamesOrIndices is { Count: > 0 };
+            int modeCount = (request.All ? 1 : 0) + (hasSingle ? 1 : 0) + (hasList ? 1 : 0);
+            if (modeCount != 1)
+                throw new ArgumentException("SetSketchVisible requires exactly one of All=true, SketchNameOrIndex, or SketchNamesOrIndices.", nameof(request));
+
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "SetSketchVisible",
+                SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument,
+                SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+
+            var updatedNames = new List<string>();
+            if (request.All)
+            {
+                dynamic sketches = doc.Sketches;
+                int count = (int)sketches.Count;
+                for (int i = 1; i <= count; i++)
+                {
+                    dynamic sk = sketches.Item(i);
+                    string skName = ComInterop.TryGetName(sk, $"Sketch_{i}");
+                    if (SetAllProfilesVisibleOnSketch((object)sk, skName, request.Visible) > 0)
+                        updatedNames.Add(skName);
+                }
+            }
+            else
+            {
+                var targets = hasList ? request.SketchNamesOrIndices! : [request.SketchNameOrIndex!];
+                var seenIndices = new HashSet<int>();
+                foreach (string target in targets)
+                {
+                    if (string.IsNullOrWhiteSpace(target))
+                        throw new ArgumentException("SketchNamesOrIndices cannot contain empty or whitespace entries.", nameof(request));
+                    var (skIdx, skObj, _, skName) = ResolveStandaloneSketch((object)doc, target.Trim());
+                    if (!seenIndices.Add(skIdx)) continue;
+                    SetAllProfilesVisibleOnSketch(skObj, skName, request.Visible);
+                    updatedNames.Add(skName);
+                }
+            }
+
+            return new OperationResult(
+                true,
+                $"{(request.Visible ? "Shown" : "Hidden")} {updatedNames.Count} standalone sketch(es).",
+                updatedNames.LastOrDefault(),
+                new { request.Visible, UpdatedCount = updatedNames.Count, Sketches = updatedNames });
+        }, ct);
+
+    private static int SetAllProfilesVisibleOnSketch(object skObj, string skName, bool visible)
+    {
+        dynamic sk = skObj;
+        int profCount = (int)sk.Profiles.Count;
+        for (int p = 1; p <= profCount; p++)
+        {
+            dynamic prof = sk.Profiles.Item(p);
+            prof.Visible = visible;
+            bool actual = Convert.ToBoolean(prof.Visible);
+            if (actual != visible)
+                throw new InvalidOperationException($"Solid Edge did not update Visible state on sketch '{skName}' profile #{p} (expected {visible}, got {actual}).");
+        }
+        return profCount;
+    }
+
+    public Task<OperationResult> RenameSketchAsync(string sketchNameOrIndex, string newName, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (string.IsNullOrWhiteSpace(sketchNameOrIndex))
+                throw new ArgumentException("Sketch name or 1-based index cannot be empty.", nameof(sketchNameOrIndex));
+            if (string.IsNullOrWhiteSpace(newName))
+                throw new ArgumentException("New sketch name cannot be empty.", nameof(newName));
+
+            string trimmedNew = newName.Trim();
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "RenameSketch",
+                SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument,
+                SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+
+            var (_, skObj, _, oldName) = ResolveStandaloneSketch((object)doc, sketchNameOrIndex);
+            dynamic sk = skObj;
+            sk.Name = trimmedNew;
+            string actual = ComInterop.TryGetName(sk, "");
+            if (!string.Equals(actual, trimmedNew, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Solid Edge rejected renaming sketch '{oldName}' to '{trimmedNew}' (actual name: '{actual}').");
+
+            return new OperationResult(true, $"Renamed standalone sketch '{oldName}' to '{actual}'.", actual);
+        }, ct);
+
+    public Task<OperationResult> DeleteSketchAsync(string sketchNameOrIndex, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (string.IsNullOrWhiteSpace(sketchNameOrIndex))
+                throw new ArgumentException("Sketch name or 1-based index cannot be empty.", nameof(sketchNameOrIndex));
+
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "DeleteSketch",
+                SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument,
+                SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+
+            int beforeCount = (int)doc.Sketches.Count;
+            var (_, skObj, _, resolvedName) = ResolveStandaloneSketch((object)doc, sketchNameOrIndex);
+            dynamic sk = skObj;
+            sk.Delete();
+
+            int afterCount = (int)doc.Sketches.Count;
+            if (afterCount >= beforeCount)
+                throw new InvalidOperationException($"Solid Edge did not delete standalone sketch '{resolvedName}' (count remained {afterCount}).");
+
+            ReferenceResolver.FitActiveView(doc);
+            return new OperationResult(
+                true,
+                $"Deleted standalone sketch '{resolvedName}' ({beforeCount} -> {afterCount} sketches).",
+                resolvedName);
+        }, ct);
+
+    public Task<OperationResult> BlueSurfFromSketchesAsync(BlueSurfFromSketchesRequest request, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            if (request.SketchNamesOrIndices is null || request.SketchNamesOrIndices.Count < 2)
+                throw new ArgumentException("BlueSurfFromSketches requires at least 2 sketch names or indices.", nameof(request));
+            var seenRefs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string skRef in request.SketchNamesOrIndices)
+            {
+                if (string.IsNullOrWhiteSpace(skRef))
+                    throw new ArgumentException("SketchNamesOrIndices cannot contain empty or whitespace entries.", nameof(request));
+                if (!seenRefs.Add(skRef.Trim()))
+                    throw new ArgumentException($"SketchNamesOrIndices contains duplicate sketch reference '{skRef.Trim()}'.", nameof(request));
+            }
+            if (!double.IsFinite(request.StartContinuityMagnitude) || request.StartContinuityMagnitude < 0 ||
+                !double.IsFinite(request.EndContinuityMagnitude) || request.EndContinuityMagnitude < 0)
+                throw new ArgumentOutOfRangeException(nameof(request), "Continuity magnitudes must be finite non-negative numbers.");
+
+            // Upfront validation of optional 3D guide curves before mutating document state
+            if (request.GuideCurves is { Count: > 0 })
+            {
+                for (int gi = 0; gi < request.GuideCurves.Count; gi++)
+                {
+                    var gc = request.GuideCurves[gi] ?? throw new ArgumentException($"BlueSurf guide curve #{gi + 1} cannot be null.", nameof(request));
+                    string curveType = string.IsNullOrWhiteSpace(gc.CurveType) ? "Spline" : gc.CurveType.Trim();
+                    if (!curveType.Equals("Spline", StringComparison.OrdinalIgnoreCase) &&
+                        !curveType.Equals("Polyline", StringComparison.OrdinalIgnoreCase))
+                        throw new ArgumentException($"Unsupported BlueSurf guide curve #{gi + 1} CurveType '{gc.CurveType}'. Expected 'Spline' or 'Polyline'.", nameof(request));
+                    if (gc.PointsMm is null || gc.PointsMm.Count < 2)
+                        throw new ArgumentException($"BlueSurf guide curve #{gi + 1} requires at least 2 3D points.", nameof(request));
+                    for (int pi = 0; pi < gc.PointsMm.Count; pi++)
+                    {
+                        var pt = gc.PointsMm[pi] ?? throw new ArgumentException($"BlueSurf guide curve #{gi + 1} point #{pi + 1} cannot be null.", nameof(request));
+                        if (!double.IsFinite(pt.X) || !double.IsFinite(pt.Y) || !double.IsFinite(pt.Z))
+                            throw new ArgumentOutOfRangeException(nameof(request), $"BlueSurf guide curve #{gi + 1} point #{pi + 1} has non-finite coordinates.");
+                        if (pi > 0)
+                        {
+                            var prev = gc.PointsMm[pi - 1];
+                            double dx = pt.X - prev.X, dy = pt.Y - prev.Y, dz = pt.Z - prev.Z;
+                            if (Math.Sqrt(dx * dx + dy * dy + dz * dz) < 1e-6)
+                                throw new ArgumentException($"BlueSurf guide curve #{gi + 1} has coincident consecutive points at indices {pi - 1} and {pi}.", nameof(request));
+                        }
+                    }
+                }
+            }
+
+            int startTan = ResolveLoftContinuityConstant(request.StartContinuity, isBlueSurf: true);
+            int endTan = ResolveLoftContinuityConstant(request.EndContinuity, isBlueSurf: true);
+            int guideStartTan = SeConstants.IgNatural;
+            int guideEndTan = SeConstants.IgNatural;
+
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "BlueSurfFromSketches",
+                SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument,
+                SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            ReferenceResolver.EnsureOrderedMode(doc);
+
+            int n = request.SketchNamesOrIndices.Count;
+            var sectionObjs = new object[n];
+            var prevVisible = new bool?[n];
+            var resolvedNames = new List<string>(n);
+            var seenResolvedIndices = new HashSet<int>();
+            for (int i = 0; i < n; i++)
+            {
+                var (skIdx, _, profileObj, skName) = ResolveStandaloneSketch((object)doc, request.SketchNamesOrIndices[i]);
+                if (!seenResolvedIndices.Add(skIdx))
+                    throw new ArgumentException($"SketchNamesOrIndices resolves to duplicate sketch '{skName}' (#{skIdx}).", nameof(request));
+                sectionObjs[i] = profileObj;
+                resolvedNames.Add(skName);
+                try
+                {
+                    dynamic prof = profileObj;
+                    bool wasVis = Convert.ToBoolean(prof.Visible);
+                    prevVisible[i] = wasVis;
+                    if (!wasVis) prof.Visible = true;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "Could not read/toggle visibility on sketch '{SketchName}' prior to BlueSurfs.Add.", skName);
+                }
+            }
+
+            var createdGuideFeatures = new List<object>();
+            var guideEdgeObjs = new List<object>();
+            dynamic? createdSurf = null;
+            bool succeeded = false;
+            try
+            {
+                if (request.GuideCurves is { Count: > 0 })
+                {
+                    foreach (var gc in request.GuideCurves)
+                    {
+                        var (kpcFeat, curveEdge) = Build3DKeyPointGuideCurve((object)doc, gc, _logger);
+                        createdGuideFeatures.Add(kpcFeat);
+                        guideEdgeObjs.Add(curveEdge);
+                    }
+                }
+
+                int beforeCount = (int)doc.Constructions.BlueSurfs.Count;
+                object guideDispArr = guideEdgeObjs.Count > 0
+                    ? ComInterop.ToDispatchArray(guideEdgeObjs.ToArray())
+                    : ComInterop.EmptyDispatchArray;
+
+                dynamic? surf = ComInterop.InvokeByRef(
+                    (object)doc.Constructions.BlueSurfs,
+                    "Add",
+                    [1, 2, 8],
+                    _logger,
+                    n,
+                    ComInterop.ToDispatchArray(sectionObjs),
+                    ComInterop.NullDispatchArray(n),
+                    startTan,
+                    request.StartContinuityMagnitude,
+                    endTan,
+                    request.EndContinuityMagnitude,
+                    guideEdgeObjs.Count,
+                    guideDispArr,
+                    guideStartTan,
+                    1.0,
+                    guideEndTan,
+                    1.0,
+                    request.WantEndCaps,
+                    request.Periodic);
+
+                if (surf is null)
+                    throw new InvalidOperationException("Solid Edge BlueSurfs.Add returned null.");
+                createdSurf = surf;
+
+                ReferenceResolver.ValidateFeatureStatus(surf, "BlueSurfFromSketches");
+                int afterCount = (int)doc.Constructions.BlueSurfs.Count;
+                if (afterCount <= beforeCount)
+                    throw new InvalidOperationException($"BlueSurfs.Add did not add a surface (count remained {afterCount}).");
+
+                int faceCount = 0;
+                try { faceCount = (int)surf.Faces(SeConstants.IgQueryAll).Count; }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not read BlueSurf face count."); }
+                if (faceCount == 0)
+                    throw new InvalidOperationException("BlueSurfs.Add succeeded without creating any surface faces.");
+
+                succeeded = true;
+                ReferenceResolver.FitActiveView(doc);
+                string surfName = ComInterop.TryGetName(surf, $"BlueSurf_{afterCount}");
+                return new OperationResult(
+                    true,
+                    $"Created BlueSurf '{surfName}' from {n} standalone sketch(es) [{string.Join(" -> ", resolvedNames)}] with {guideEdgeObjs.Count} 3D guide rail(s) ({faceCount} face(s)).",
+                    surfName,
+                    new
+                    {
+                        SurfaceIndex = afterCount,
+                        Collection = "BlueSurfs",
+                        ConstructionIndex = (int)doc.Constructions.Count,
+                        SectionCount = n,
+                        Sketches = resolvedNames,
+                        GuideCurveCount = guideEdgeObjs.Count,
+                        FaceCount = faceCount,
+                        request.StartContinuity,
+                        request.EndContinuity,
+                        request.WantEndCaps,
+                        request.Periodic
+                    });
+            }
+            catch
+            {
+                if (createdSurf is not null)
+                {
+                    try { createdSurf.Delete(); } catch { /* rollback */ }
+                }
+                for (int g = createdGuideFeatures.Count - 1; g >= 0; g--)
+                {
+                    try { ((dynamic)createdGuideFeatures[g]).Delete(); } catch { /* rollback */ }
+                }
+                throw;
+            }
+            finally
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    bool? targetVis = (succeeded && request.HideSketchesAfter) ? false : prevVisible[i];
+                    if (targetVis.HasValue)
+                    {
+                        try { ((dynamic)sectionObjs[i]).Visible = targetVis.Value; }
+                        catch (Exception ex) { _logger.LogDebug(ex, "Could not restore visibility on sketch '{SketchName}'.", resolvedNames[i]); }
+                    }
+                }
+            }
         }, ct);
 }

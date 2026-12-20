@@ -71,15 +71,31 @@ public sealed class InteropTools(ICadBackend cad)
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 
-    [McpServerTool(Name = "cad_extract_mesh_sections"), Description("Extract parallel cross-section intersection curves from an imported convergent mesh or B-Rep body along a series of offset planes (startOffsetMm..endOffsetMm by stepMm).")]
+    [McpServerTool(Name = "cad_extract_mesh_sections"), Description("Extract parallel cross-section intersection curves from an imported convergent mesh or B-Rep body along a series of offset planes (startOffsetMm..endOffsetMm by stepMm), with optional 2D polyline sampling and direct standalone Sketch creation.")]
     public async Task<string> ExtractMeshSectionsAsync(
         [Description("Base sectioning plane: " + ToolDescriptions.BuiltInPlanes + ", Datum:<name>, or Face:<index>.")] string basePlane = "TopXY",
         [Description("Start plane offset in mm.")] double startOffsetMm = 0.0,
         [Description("End plane offset in mm.")] double endOffsetMm = 100.0,
         [Description("Offset step between sections in mm (must be > 0).")] double stepMm = 10.0,
+        [Description("Sample extracted section edges into ordered 2D closed polylines (mm) in the JSON response (default false).")] bool samplePolylines = false,
+        [Description("Materialize each extracted section directly as a named standalone doc.Sketches node (default false).")] bool createSketches = false,
+        [Description("When createSketches=true, fit each loop as a smooth cubic B-spline instead of polygon lines (default false).")] bool smoothSpline = false,
+        [Description("Chord sampling tolerance in mm when samplePolylines or createSketches is true (default 0.25).")] double sampleToleranceMm = 0.25,
+        [Description("Name prefix for created standalone sketches when createSketches=true (default 'Section').")] string? sketchNamePrefix = null,
+        [Description("Delete temporary construction IntersectionCurve features after sampling/sketch creation (default false).")] bool deleteIntersectionCurvesAfter = false,
         CancellationToken ct = default)
     {
-        var res = await cad.ExtractMeshSectionsAsync(new ExtractMeshSectionsRequest(PlaneReference.Parse(basePlane), startOffsetMm, endOffsetMm, stepMm), ct);
+        var res = await cad.ExtractMeshSectionsAsync(new ExtractMeshSectionsRequest(
+            PlaneReference.Parse(basePlane),
+            startOffsetMm,
+            endOffsetMm,
+            stepMm,
+            samplePolylines,
+            createSketches,
+            smoothSpline,
+            sampleToleranceMm,
+            sketchNamePrefix,
+            deleteIntersectionCurvesAfter), ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 

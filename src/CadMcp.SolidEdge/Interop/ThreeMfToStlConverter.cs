@@ -6,7 +6,8 @@ using System.Xml.Linq;
 namespace CadMcp.SolidEdge.Interop;
 
 /// <summary>
-/// Pure-.NET converter from 3MF (.3mf ZIP/XML) meshes into binary STL for Solid Edge 2026 import.
+/// Pure-.NET converter from 3MF (.3mf ZIP/XML, including Production Extension p:path external sub-models)
+/// into binary STL for Solid Edge 2026 import.
 /// Solid Edge 2026 ships a 3MF export translator (SE3MF.INI) but no registered 3MF import COM class;
 /// converting .3mf -> binary .stl in Solid Edge's configured SESTL.ini unit preserves exact millimeter
 /// dimensions, multi-object builds, and 3MF affine component/item transforms without COMException.
@@ -62,7 +63,7 @@ internal static class ThreeMfToStlConverter
             a.M30 * b.M01 + a.M31 * b.M11 + a.M32 * b.M21 + b.M31,
             a.M30 * b.M02 + a.M31 * b.M12 + a.M32 * b.M22 + b.M32);
 
-        public static Mat4x3 Parse(string? text)
+        public static Mat4x3 Parse(string? text, double translationScale = 1.0)
         {
             if (string.IsNullOrWhiteSpace(text))
                 return Identity;
@@ -78,7 +79,12 @@ internal static class ThreeMfToStlConverter
                     throw new InvalidDataException($"Invalid numeric entry in 3MF transform attribute: '{parts[i]}'.");
             }
 
-            return new Mat4x3(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11]);
+            // Linear 3x3 submatrix is dimensionless; scale translation vector into millimeters using declaring part's unit.
+            return new Mat4x3(
+                v[0], v[1], v[2],
+                v[3], v[4], v[5],
+                v[6], v[7], v[8],
+                v[9] * translationScale, v[10] * translationScale, v[11] * translationScale);
         }
     }
 
@@ -87,7 +93,16 @@ internal static class ThreeMfToStlConverter
         public required string Id { get; init; }
         public List<Vec3>? Vertices { get; init; }
         public List<(int V1, int V2, int V3)>? Triangles { get; init; }
-        public List<(string ObjectId, Mat4x3 Transform)>? Components { get; init; }
+        public List<(string TargetModelPath, string ObjectId, Mat4x3 Transform)>? Components { get; init; }
+    }
+
+    private sealed class ParsedModelPart
+    {
+        public required string NormalizedPath { get; init; }
+        public required string Unit { get; init; }
+        public required double MmPerUnit { get; init; }
+        public required Dictionary<string, ThreeMfObject> Objects { get; init; }
+        public required List<(string TargetModelPath, string ObjectId, Mat4x3 Transform)> BuildItems { get; init; }
     }
 
     internal static double Resolve3MfUnitMmPerUnit(string? unitAttr)
@@ -107,10 +122,12 @@ internal static class ThreeMfToStlConverter
         };
     }
 
+    private static string NormalizeZipPath(string path) =>
+        path.Trim().TrimStart('/').Replace('\\', '/');
+
     /// <summary>
-    /// Converts a .3mf archive into a binary STL file whose vertex coordinates are scaled into
-    /// <paramref name="targetStlMmPerUnit"/> (e.g. 25.4 when Solid Edge's SESTL.ini is set to Inch,
-    /// or 1.0 when SESTL.ini is set to Millimeter) so Solid Edge imports the geometry at exact 1:1 mm.
+    /// Converts a .3mf archive (including Production Extension p:path external sub-models) into a binary STL
+    /// whose vertex coordinates are scaled into <paramref name="targetStlMmPerUnit"/> so Solid Edge imports at exact 1:1 mm.
     /// </summary>
     public static ConversionResult ConvertToBinaryStl(string threeMfPath, string outputStlPath, double targetStlMmPerUnit)
     {
@@ -118,19 +135,59 @@ internal static class ThreeMfToStlConverter
             throw new ArgumentOutOfRangeException(nameof(targetStlMmPerUnit), "Target STL mm-per-unit must be finite and positive.");
 
         using var archive = ZipFile.OpenRead(threeMfPath);
-        ZipArchiveEntry modelEntry = FindModelEntry(archive)
+        ZipArchiveEntry rootEntry = FindModelEntry(archive)
             ?? throw new InvalidDataException($"3MF archive '{threeMfPath}' does not contain a 3D model entry (expected 3D/3dmodel.model).");
 
+        var partCache = new Dictionary<string, ParsedModelPart>(StringComparer.OrdinalIgnoreCase);
+        string rootPath = NormalizeZipPath(rootEntry.FullName);
+        ParsedModelPart rootPart = LoadModelPart(archive, rootPath, partCache, fallbackUnit: "millimeter");
+
+        var buildItems = new List<(string TargetModelPath, string ObjectId, Mat4x3 Transform)>(rootPart.BuildItems);
+        if (buildItems.Count == 0)
+        {
+            foreach (var kvp in rootPart.Objects)
+            {
+                if (kvp.Value.Triangles is { Count: > 0 })
+                    buildItems.Add((rootPath, kvp.Key, Mat4x3.Identity));
+            }
+        }
+
+        var flatTriangles = new List<(Vec3 A, Vec3 B, Vec3 C)>();
+        foreach (var (targetPath, objId, xform) in buildItems)
+        {
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            CollectTriangles(archive, partCache, targetPath, objId, xform, rootPart.Unit, targetStlMmPerUnit, flatTriangles, visited);
+        }
+
+        if (flatTriangles.Count == 0)
+            throw new InvalidDataException($"3MF archive '{threeMfPath}' contained 0 triangles.");
+
+        WriteBinaryStl(outputStlPath, flatTriangles, $"Converted from 3MF ({rootPart.Unit}) by solidedge-mcp");
+        return new ConversionResult(outputStlPath, rootPart.Unit, rootPart.MmPerUnit, flatTriangles.Count, buildItems.Count);
+    }
+
+    private static ParsedModelPart LoadModelPart(
+        ZipArchive archive,
+        string normalizedPath,
+        Dictionary<string, ParsedModelPart> cache,
+        string fallbackUnit)
+    {
+        if (cache.TryGetValue(normalizedPath, out var existing))
+            return existing;
+
+        ZipArchiveEntry entry = archive.Entries.FirstOrDefault(e =>
+            NormalizeZipPath(e.FullName).Equals(normalizedPath, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidDataException($"3MF Production Extension references missing model part '{normalizedPath}'.");
+
         XDocument xdoc;
-        using (var stream = modelEntry.Open())
+        using (var stream = entry.Open())
             xdoc = XDocument.Load(stream);
 
         XElement root = xdoc.Root
-            ?? throw new InvalidDataException($"3MF model XML in '{threeMfPath}' has no root element.");
+            ?? throw new InvalidDataException($"3MF model XML '{normalizedPath}' has no root element.");
 
-        string sourceUnit = (string?)root.Attribute("unit") ?? "millimeter";
-        double sourceMmPerUnit = Resolve3MfUnitMmPerUnit(sourceUnit);
-        double coordScale = sourceMmPerUnit / targetStlMmPerUnit;
+        string unit = (string?)root.Attribute("unit") ?? fallbackUnit;
+        double mmPerUnit = Resolve3MfUnitMmPerUnit(unit);
 
         var objects = new Dictionary<string, ThreeMfObject>(StringComparer.Ordinal);
         foreach (XElement objEl in root.Descendants().Where(e => e.Name.LocalName == "object"))
@@ -149,9 +206,10 @@ internal static class ThreeMfToStlConverter
                 {
                     foreach (XElement vEl in vertsEl.Elements().Where(e => e.Name.LocalName == "vertex"))
                     {
-                        double x = ParseRequiredDouble(vEl, "x");
-                        double y = ParseRequiredDouble(vEl, "y");
-                        double z = ParseRequiredDouble(vEl, "z");
+                        // Normalize all vertex coordinates into millimeters using the declaring part's unit.
+                        double x = ParseRequiredDouble(vEl, "x") * mmPerUnit;
+                        double y = ParseRequiredDouble(vEl, "y") * mmPerUnit;
+                        double z = ParseRequiredDouble(vEl, "z") * mmPerUnit;
                         verts.Add(new Vec3(x, y, z));
                     }
                 }
@@ -166,24 +224,24 @@ internal static class ThreeMfToStlConverter
                         int v2 = ParseRequiredInt(tEl, "v2");
                         int v3 = ParseRequiredInt(tEl, "v3");
                         if (v1 < 0 || v1 >= verts.Count || v2 < 0 || v2 >= verts.Count || v3 < 0 || v3 >= verts.Count)
-                            throw new InvalidDataException($"3MF object '{id}' triangle references out-of-range vertex index ({v1}, {v2}, {v3}) with {verts.Count} vertices.");
+                            throw new InvalidDataException($"3MF object '{id}' in '{normalizedPath}' triangle references out-of-range vertex index ({v1}, {v2}, {v3}) with {verts.Count} vertices.");
                         tris.Add((v1, v2, v3));
                     }
                 }
             }
 
-            List<(string, Mat4x3)>? comps = null;
+            List<(string, string, Mat4x3)>? comps = null;
             XElement? compsEl = objEl.Elements().FirstOrDefault(e => e.Name.LocalName == "components");
             if (compsEl is not null)
             {
-                comps = new List<(string, Mat4x3)>();
+                comps = new List<(string, string, Mat4x3)>();
                 foreach (XElement cEl in compsEl.Elements().Where(e => e.Name.LocalName == "component"))
                 {
-                    if (cEl.Attributes().Any(a => a.Name.LocalName.Equals("path", StringComparison.OrdinalIgnoreCase)))
-                        throw new InvalidDataException($"3MF object '{id}' uses an external Production Extension component path ('{cEl.Attributes().First(a => a.Name.LocalName.Equals("path", StringComparison.OrdinalIgnoreCase)).Value}'), which is not supported in single-model 3MF conversion.");
                     string? cid = (string?)cEl.Attribute("objectid");
-                    if (!string.IsNullOrWhiteSpace(cid))
-                        comps.Add((cid, Mat4x3.Parse((string?)cEl.Attribute("transform"))));
+                    if (string.IsNullOrWhiteSpace(cid)) continue;
+                    string? extPath = GetProductionPathAttribute(cEl);
+                    string targetPath = string.IsNullOrWhiteSpace(extPath) ? normalizedPath : NormalizeZipPath(extPath);
+                    comps.Add((targetPath, cid, Mat4x3.Parse((string?)cEl.Attribute("transform"), mmPerUnit)));
                 }
             }
 
@@ -196,60 +254,61 @@ internal static class ThreeMfToStlConverter
             };
         }
 
-        var buildItems = new List<(string ObjectId, Mat4x3 Transform)>();
+        var buildItems = new List<(string, string, Mat4x3)>();
         XElement? buildEl = root.Elements().FirstOrDefault(e => e.Name.LocalName == "build");
         if (buildEl is not null)
         {
             foreach (XElement itemEl in buildEl.Elements().Where(e => e.Name.LocalName == "item"))
             {
-                if (itemEl.Attributes().Any(a => a.Name.LocalName.Equals("path", StringComparison.OrdinalIgnoreCase)))
-                    throw new InvalidDataException($"3MF <build><item> uses an external Production Extension path ('{itemEl.Attributes().First(a => a.Name.LocalName.Equals("path", StringComparison.OrdinalIgnoreCase)).Value}'), which is not supported in single-model 3MF conversion.");
                 string? oid = (string?)itemEl.Attribute("objectid");
-                if (!string.IsNullOrWhiteSpace(oid))
-                    buildItems.Add((oid, Mat4x3.Parse((string?)itemEl.Attribute("transform"))));
+                if (string.IsNullOrWhiteSpace(oid)) continue;
+                string? extPath = GetProductionPathAttribute(itemEl);
+                string targetPath = string.IsNullOrWhiteSpace(extPath) ? normalizedPath : NormalizeZipPath(extPath);
+                buildItems.Add((targetPath, oid, Mat4x3.Parse((string?)itemEl.Attribute("transform"), mmPerUnit)));
             }
         }
 
-        if (buildItems.Count == 0)
+        var parsed = new ParsedModelPart
         {
-            foreach (var kvp in objects)
-            {
-                if (kvp.Value.Triangles is { Count: > 0 })
-                    buildItems.Add((kvp.Key, Mat4x3.Identity));
-            }
-        }
-
-        var flatTriangles = new List<(Vec3 A, Vec3 B, Vec3 C)>();
-        foreach (var (objId, xform) in buildItems)
-        {
-            var visited = new HashSet<string>(StringComparer.Ordinal);
-            CollectTriangles(objects, objId, xform, coordScale, flatTriangles, visited);
-        }
-
-        if (flatTriangles.Count == 0)
-            throw new InvalidDataException($"3MF archive '{threeMfPath}' contained 0 triangles.");
-
-        WriteBinaryStl(outputStlPath, flatTriangles, $"Converted from 3MF ({sourceUnit}) by solidedge-mcp");
-        return new ConversionResult(outputStlPath, sourceUnit, sourceMmPerUnit, flatTriangles.Count, buildItems.Count);
+            NormalizedPath = normalizedPath,
+            Unit = unit,
+            MmPerUnit = mmPerUnit,
+            Objects = objects,
+            BuildItems = buildItems
+        };
+        cache[normalizedPath] = parsed;
+        return parsed;
     }
 
+    private static string? GetProductionPathAttribute(XElement el) =>
+        el.Attributes().FirstOrDefault(a => a.Name.LocalName.Equals("path", StringComparison.OrdinalIgnoreCase))?.Value;
+
     private static void CollectTriangles(
-        Dictionary<string, ThreeMfObject> objects,
+        ZipArchive archive,
+        Dictionary<string, ParsedModelPart> partCache,
+        string modelPath,
         string objectId,
         Mat4x3 transform,
-        double coordScale,
+        string rootUnit,
+        double targetStlMmPerUnit,
         List<(Vec3 A, Vec3 B, Vec3 C)> output,
         HashSet<string> recursionStack)
     {
-        if (!objects.TryGetValue(objectId, out var obj))
-            throw new InvalidDataException($"3MF references unknown objectid '{objectId}'.");
-        if (!recursionStack.Add(objectId))
-            throw new InvalidDataException($"Circular 3MF component reference detected for object '{objectId}'.");
+        ParsedModelPart part = LoadModelPart(archive, modelPath, partCache, fallbackUnit: rootUnit);
+        if (!part.Objects.TryGetValue(objectId, out var obj))
+            throw new InvalidDataException($"3MF references unknown objectid '{objectId}' in '{modelPath}'.");
+
+        string visitKey = $"{modelPath}#{objectId}";
+        if (!recursionStack.Add(visitKey))
+            throw new InvalidDataException($"Circular 3MF component reference detected for '{visitKey}'.");
 
         try
         {
             if (obj.Vertices is not null && obj.Triangles is not null)
             {
+                // Vertices and transforms are already normalized to millimeters at parse time;
+                // convert final mm coordinates into Solid Edge's target STL unit.
+                double coordScale = 1.0 / targetStlMmPerUnit;
                 bool flipWinding = transform.Determinant3x3() < 0;
                 foreach (var (i1, i2, i3) in obj.Triangles)
                 {
@@ -262,16 +321,16 @@ internal static class ThreeMfToStlConverter
 
             if (obj.Components is not null)
             {
-                foreach (var (childId, childXform) in obj.Components)
+                foreach (var (childModelPath, childId, childXform) in obj.Components)
                 {
                     Mat4x3 combined = Mat4x3.Multiply(childXform, transform);
-                    CollectTriangles(objects, childId, combined, coordScale, output, recursionStack);
+                    CollectTriangles(archive, partCache, childModelPath, childId, combined, rootUnit, targetStlMmPerUnit, output, recursionStack);
                 }
             }
         }
         finally
         {
-            recursionStack.Remove(objectId);
+            recursionStack.Remove(visitKey);
         }
     }
 
@@ -279,9 +338,8 @@ internal static class ThreeMfToStlConverter
 
     private static ZipArchiveEntry? FindModelEntry(ZipArchive archive)
     {
-        // Check _rels/.rels for the canonical 3D model relationship target first
         ZipArchiveEntry? relsEntry = archive.Entries.FirstOrDefault(e =>
-            e.FullName.Replace('\\', '/').Equals("_rels/.rels", StringComparison.OrdinalIgnoreCase));
+            NormalizeZipPath(e.FullName).Equals("_rels/.rels", StringComparison.OrdinalIgnoreCase));
         if (relsEntry is not null)
         {
             try
@@ -296,9 +354,9 @@ internal static class ThreeMfToStlConverter
                         type.EndsWith("/3dmodel", StringComparison.OrdinalIgnoreCase) &&
                         !string.IsNullOrWhiteSpace(target))
                     {
-                        string normalized = target.TrimStart('/').Replace('\\', '/');
+                        string normalized = NormalizeZipPath(target);
                         var found = archive.Entries.FirstOrDefault(e =>
-                            e.FullName.Replace('\\', '/').Equals(normalized, StringComparison.OrdinalIgnoreCase));
+                            NormalizeZipPath(e.FullName).Equals(normalized, StringComparison.OrdinalIgnoreCase));
                         if (found is not null)
                             return found;
                     }
@@ -311,7 +369,7 @@ internal static class ThreeMfToStlConverter
         }
 
         return archive.Entries.FirstOrDefault(e =>
-            e.FullName.Replace('\\', '/').EndsWith(".model", StringComparison.OrdinalIgnoreCase));
+            NormalizeZipPath(e.FullName).EndsWith(".model", StringComparison.OrdinalIgnoreCase));
     }
 
     private static void WriteBinaryStl(string path, List<(Vec3 A, Vec3 B, Vec3 C)> triangles, string headerText)

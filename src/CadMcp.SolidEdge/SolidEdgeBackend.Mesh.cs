@@ -392,12 +392,234 @@ public sealed partial class SolidEdgeBackend
                 });
         }, ct);
 
+    /// <summary>
+    /// Chains unordered 2D open/closed edge polylines (in mm) into closed 2D loops by matching endpoints
+    /// within <paramref name="stitchToleranceMm"/>. Pure helper for mesh-section reconstruction.
+    /// </summary>
+    internal static List<IReadOnlyList<Point2D>> ChainPolylinesIntoClosedLoopsMm(
+        IReadOnlyList<IReadOnlyList<Point2D>> edgePolylines,
+        double stitchToleranceMm = 0.5)
+    {
+        var loops = new List<IReadOnlyList<Point2D>>();
+        var openSegments = new List<List<Point2D>>();
+
+        static double Dist(Point2D a, Point2D b) => double.Hypot(a.X - b.X, a.Y - b.Y);
+
+        foreach (var raw in edgePolylines)
+        {
+            if (raw.Count < 2) continue;
+            var seg = new List<Point2D>(raw.Count);
+            foreach (var pt in raw)
+            {
+                if (seg.Count == 0 || Dist(seg[^1], pt) > 1e-5)
+                    seg.Add(pt);
+            }
+            if (seg.Count < 2) continue;
+
+            // Already a closed single-edge loop (e.g. a full circle or closed B-spline)
+            if (seg.Count >= 4 && Dist(seg[0], seg[^1]) <= stitchToleranceMm)
+            {
+                seg.RemoveAt(seg.Count - 1);
+                if (seg.Count >= 3)
+                    loops.Add(seg);
+            }
+            else
+            {
+                openSegments.Add(seg);
+            }
+        }
+
+        while (openSegments.Count > 0)
+        {
+            var chain = openSegments[0];
+            openSegments.RemoveAt(0);
+
+            bool grew = true;
+            while (grew && openSegments.Count > 0)
+            {
+                grew = false;
+                if (chain.Count >= 4 && Dist(chain[0], chain[^1]) <= stitchToleranceMm)
+                    break;
+
+                int bestIdx = -1;
+                bool reverseBest = false;
+                bool prependBest = false;
+                double bestDist = stitchToleranceMm;
+
+                var head = chain[0];
+                var tail = chain[^1];
+
+                for (int i = 0; i < openSegments.Count; i++)
+                {
+                    var cand = openSegments[i];
+                    var cStart = cand[0];
+                    var cEnd = cand[^1];
+
+                    double dTailStart = Dist(tail, cStart);
+                    if (dTailStart <= bestDist)
+                    {
+                        bestDist = dTailStart; bestIdx = i; reverseBest = false; prependBest = false;
+                    }
+                    double dTailEnd = Dist(tail, cEnd);
+                    if (dTailEnd <= bestDist)
+                    {
+                        bestDist = dTailEnd; bestIdx = i; reverseBest = true; prependBest = false;
+                    }
+                    double dHeadEnd = Dist(head, cEnd);
+                    if (dHeadEnd <= bestDist)
+                    {
+                        bestDist = dHeadEnd; bestIdx = i; reverseBest = false; prependBest = true;
+                    }
+                    double dHeadStart = Dist(head, cStart);
+                    if (dHeadStart <= bestDist)
+                    {
+                        bestDist = dHeadStart; bestIdx = i; reverseBest = true; prependBest = true;
+                    }
+                }
+
+                if (bestIdx >= 0)
+                {
+                    var chosen = openSegments[bestIdx];
+                    openSegments.RemoveAt(bestIdx);
+                    if (reverseBest) chosen.Reverse();
+
+                    if (prependBest)
+                    {
+                        // chosen ends at chain[0]
+                        if (chosen.Count > 0 && Dist(chosen[^1], chain[0]) <= stitchToleranceMm)
+                            chosen.RemoveAt(chosen.Count - 1);
+                        chain.InsertRange(0, chosen);
+                    }
+                    else
+                    {
+                        // chosen starts at chain[^1]
+                        int skip = (chosen.Count > 0 && Dist(chain[^1], chosen[0]) <= stitchToleranceMm) ? 1 : 0;
+                        for (int k = skip; k < chosen.Count; k++)
+                            chain.Add(chosen[k]);
+                    }
+                    grew = true;
+                }
+            }
+
+            if (chain.Count >= 4 && Dist(chain[0], chain[^1]) <= stitchToleranceMm)
+            {
+                chain.RemoveAt(chain.Count - 1);
+                if (chain.Count >= 3)
+                    loops.Add(chain);
+            }
+        }
+
+        return loops;
+    }
+
+    private List<IReadOnlyList<Point2D>> SampleConstructionBodyTo2DLoopsMm(
+        object docObj,
+        object cutPlaneObj,
+        object bodyObj,
+        double sampleToleranceMm)
+    {
+        dynamic doc = docObj;
+        dynamic body = bodyObj;
+
+        // Obtain Solid Edge's exact 2D sketch coordinate frame (X-axis, Y-axis, Origin) on cutPlane
+        // via a temporary Sketch.GetMatrix(ref double[16]) so TopXY/FrontXZ/RightYZ/Datum/Face all match 1:1.
+        double[] m = new double[16];
+        dynamic probeSketch = doc.Sketches.Add();
+        try
+        {
+            _ = probeSketch.Profiles.Add(cutPlaneObj);
+            Array matArr = Array.CreateInstance(typeof(double), 16);
+            probeSketch.GetMatrix(ref matArr);
+            if (matArr.Length < 16)
+                throw new InvalidOperationException($"Sketch.GetMatrix returned {matArr.Length} elements (expected 16).");
+            for (int i = 0; i < 16; i++)
+            {
+                m[i] = Convert.ToDouble(matArr.GetValue(i));
+                if (!double.IsFinite(m[i]))
+                    throw new InvalidOperationException($"Sketch.GetMatrix returned non-finite element at index {i}.");
+            }
+        }
+        finally
+        {
+            try { probeSketch.Delete(); } catch { /* cleanup */ }
+        }
+
+        double ux = m[0], uy = m[1], uz = m[2];
+        double vx = m[4], vy = m[5], vz = m[6];
+        double ox = m[12], oy = m[13], oz = m[14];
+        double uLen = Math.Sqrt(ux * ux + uy * uy + uz * uz);
+        double vLen = Math.Sqrt(vx * vx + vy * vy + vz * vz);
+        if (uLen < 1e-6 || vLen < 1e-6)
+            throw new InvalidOperationException($"Sketch.GetMatrix returned degenerate basis vectors (|u|={uLen:G4}, |v|={vLen:G4}).");
+
+        dynamic edges = body.Edges(SeConstants.IgQueryAll);
+        int edgeCount = (int)edges.Count;
+        var polylines = new List<IReadOnlyList<Point2D>>(edgeCount);
+        double tolM = SeConstants.MmToM(sampleToleranceMm);
+
+        for (int e = 1; e <= edgeCount; e++)
+        {
+            dynamic edge = edges.Item(e);
+            var pts2d = new List<Point2D>();
+            try
+            {
+                object?[] args = [tolM, 0, Array.CreateInstance(typeof(double), 0), Array.CreateInstance(typeof(double), 0)];
+                ComInterop.InvokeByRef((object)edge, "GetStrokeData", [1, 2, 3], _logger, args);
+                int strokeCount = Convert.ToInt32(args[1]);
+                if (strokeCount >= 2 && args[2] is Array ptArr && ptArr.Length >= strokeCount * 3)
+                {
+                    for (int p = 0; p < strokeCount; p++)
+                    {
+                        double dx = Convert.ToDouble(ptArr.GetValue(p * 3)) - ox;
+                        double dy = Convert.ToDouble(ptArr.GetValue(p * 3 + 1)) - oy;
+                        double dz = Convert.ToDouble(ptArr.GetValue(p * 3 + 2)) - oz;
+                        double uMm = Math.Round((dx * ux + dy * uy + dz * uz) * 1000.0, 4);
+                        double vMm = Math.Round((dx * vx + dy * vy + dz * vz) * 1000.0, 4);
+                        pts2d.Add(new Point2D(uMm, vMm));
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Edge[{Index}].GetStrokeData failed; trying GetEndPoints fallback.", e);
+                try
+                {
+                    Array sPt = Array.CreateInstance(typeof(double), 3);
+                    Array ePt = Array.CreateInstance(typeof(double), 3);
+                    edge.GetEndPoints(ref sPt, ref ePt);
+                    foreach (var pt3 in new[] { sPt, ePt })
+                    {
+                        double dx = Convert.ToDouble(pt3.GetValue(0)) - ox;
+                        double dy = Convert.ToDouble(pt3.GetValue(1)) - oy;
+                        double dz = Convert.ToDouble(pt3.GetValue(2)) - oz;
+                        double uMm = Math.Round((dx * ux + dy * uy + dz * uz) * 1000.0, 4);
+                        double vMm = Math.Round((dx * vx + dy * vy + dz * vz) * 1000.0, 4);
+                        pts2d.Add(new Point2D(uMm, vMm));
+                    }
+                }
+                catch (Exception ex2)
+                {
+                    _logger.LogDebug(ex2, "Edge[{Index}].GetEndPoints fallback failed.", e);
+                }
+            }
+
+            if (pts2d.Count >= 2)
+                polylines.Add(pts2d);
+        }
+
+        double stitchTolMm = Math.Max(0.25, sampleToleranceMm * 2.5);
+        return ChainPolylinesIntoClosedLoopsMm(polylines, stitchTolMm);
+    }
+
     public Task<OperationResult> ExtractMeshSectionsAsync(ExtractMeshSectionsRequest request, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
             ArgumentNullException.ThrowIfNull(request);
             if (!double.IsFinite(request.StartOffsetMm) || !double.IsFinite(request.EndOffsetMm) || !double.IsFinite(request.StepMm) || request.StepMm <= 0)
                 throw new ArgumentOutOfRangeException(nameof(request), "StartOffsetMm, EndOffsetMm must be finite and StepMm must be finite > 0.");
+            if ((request.SamplePolylines || request.CreateSketches) &&
+                (!double.IsFinite(request.SampleToleranceMm) || request.SampleToleranceMm <= 0 || request.SampleToleranceMm > 100.0))
+                throw new ArgumentOutOfRangeException(nameof(request), "SampleToleranceMm must be finite and in (0, 100] mm.");
 
             double lo = Math.Min(request.StartOffsetMm, request.EndOffsetMm);
             double hi = Math.Max(request.StartOffsetMm, request.EndOffsetMm);
@@ -418,8 +640,12 @@ public sealed partial class SolidEdgeBackend
             dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             dynamic targetBody = model.Body;
 
+            bool needSample = request.SamplePolylines || request.CreateSketches;
+            string sketchPrefix = string.IsNullOrWhiteSpace(request.SketchNamePrefix) ? "Section" : request.SketchNamePrefix.Trim();
             var extracted = new List<object>();
+            var createdSketchNames = new List<string>();
             var skippedOffsets = new List<double>();
+            var samplingErrors = new List<string>();
 
             for (int k = 0; k < plannedCount; k++)
             {
@@ -428,9 +654,15 @@ public sealed partial class SolidEdgeBackend
                 if (offsetMm > hi + 1e-6) break;
 
                 dynamic? ic = null;
+                dynamic? cutPlane = null;
+                int icConstIdx = 0;
+                int edgeCount = 0;
+                dynamic? icBody = null;
+
+                // Narrow catch: only plane-intersection failures count as non-intersecting skipped offsets.
                 try
                 {
-                    dynamic cutPlane = ReferenceResolver.ResolveRefPlane(doc, request.BasePlane, offsetMm);
+                    cutPlane = ReferenceResolver.ResolveRefPlane(doc, request.BasePlane, offsetMm);
                     int beforeIcConsts = (int)doc.Constructions.Count;
 
                     // Verified SE 2026 COM invariant: Constructions.IntersectionCurves.Add(entity1, entity2) takes 2 args.
@@ -442,37 +674,93 @@ public sealed partial class SolidEdgeBackend
                     }
 
                     ReferenceResolver.ValidateFeatureStatus(ic, "MeshSectionCurve");
-                    int icConstIdx = (int)doc.Constructions.Count;
-                    int edgeCount = 0;
+                    icConstIdx = (int)doc.Constructions.Count;
                     if (icConstIdx > beforeIcConsts)
                     {
-                        try { edgeCount = (int)doc.Constructions.Item(icConstIdx).Body.Edges(SeConstants.IgQueryAll).Count; }
-                        catch (Exception ex) { _logger.LogDebug(ex, "Could not read edge count for section curve at offset {OffsetMm} mm.", offsetMm); }
-                    }
-
-                    if (edgeCount > 0)
-                    {
-                        extracted.Add(new { OffsetMm = offsetMm, ConstructionIndex = icConstIdx, EdgeCount = edgeCount });
-                    }
-                    else
-                    {
-                        try { ic.Delete(); } catch { /* cleanup empty intersection */ }
-                        skippedOffsets.Add(offsetMm);
+                        icBody = doc.Constructions.Item(icConstIdx).Body;
+                        edgeCount = (int)icBody.Edges(SeConstants.IgQueryAll).Count;
                     }
                 }
                 catch (Exception ex)
                 {
                     if (ic is not null) { try { ic.Delete(); } catch { /* cleanup failed intersection */ } }
-                    _logger.LogDebug(ex, "ExtractMeshSections skipped non-intersecting or failed plane at offset {OffsetMm} mm.", offsetMm);
+                    _logger.LogDebug(ex, "ExtractMeshSections skipped non-intersecting plane at offset {OffsetMm} mm.", offsetMm);
                     skippedOffsets.Add(offsetMm);
+                    continue;
                 }
+
+                if (edgeCount <= 0)
+                {
+                    try { ic.Delete(); } catch { /* cleanup empty intersection */ }
+                    skippedOffsets.Add(offsetMm);
+                    continue;
+                }
+
+                List<IReadOnlyList<Point2D>>? sampledLoops = null;
+                string? createdSketchName = null;
+                bool deletedIc = false;
+                if (needSample && icBody is not null && cutPlane is not null)
+                {
+                    sampledLoops = SampleConstructionBodyTo2DLoopsMm((object)doc, (object)cutPlane, (object)icBody, request.SampleToleranceMm);
+                    if (request.CreateSketches)
+                    {
+                        if (sampledLoops.Count == 0)
+                        {
+                            samplingErrors.Add($"Offset {offsetMm:F2} mm: section had {edgeCount} edge(s) but produced 0 closed 2D loops.");
+                        }
+                        else
+                        {
+                            string skLabel = $"{sketchPrefix}_{k + 1}_{offsetMm:F1}mm".Replace('.', '_').Replace('-', 'm');
+                            var (skName, _, _) = CreateStandaloneSketchOnSta(
+                                (object)doc,
+                                request.BasePlane,
+                                offsetMm,
+                                pointsMm: null,
+                                loopsMm: sampledLoops,
+                                holeLoopsMm: null,
+                                smoothSpline: request.SmoothSpline,
+                                fitToleranceMm: null,
+                                name: skLabel,
+                                visible: true,
+                                label: skLabel);
+                            createdSketchName = skName;
+                            createdSketchNames.Add(skName);
+                        }
+                    }
+
+                    if (request.DeleteIntersectionCurvesAfter && (!request.CreateSketches || createdSketchName is not null))
+                    {
+                        try { ic.Delete(); deletedIc = true; }
+                        catch (Exception ex) { _logger.LogDebug(ex, "Could not delete temporary IntersectionCurve at offset {OffsetMm} mm.", offsetMm); }
+                    }
+                }
+
+                extracted.Add(new
+                {
+                    OffsetMm = offsetMm,
+                    ConstructionIndex = deletedIc ? (int?)null : icConstIdx,
+                    EdgeCount = edgeCount,
+                    SketchName = createdSketchName,
+                    LoopCount = sampledLoops?.Count,
+                    LoopsMm = request.SamplePolylines ? sampledLoops : null
+                });
             }
 
             ReferenceResolver.FitActiveView(doc);
+            string sketchNote = request.CreateSketches ? $", created {createdSketchNames.Count} standalone sketch(es)" : "";
+            bool ok = extracted.Count > 0 && samplingErrors.Count == 0 && (!request.CreateSketches || createdSketchNames.Count > 0);
             return new OperationResult(
-                extracted.Count > 0,
-                $"Extracted {extracted.Count}/{plannedCount} section curve(s) along {request.BasePlane} ({lo:F1}..{hi:F1} mm, step {request.StepMm:F1} mm).",
+                ok,
+                $"Extracted {extracted.Count}/{plannedCount} section curve(s) along {request.BasePlane} ({lo:F1}..{hi:F1} mm, step {request.StepMm:F1} mm{sketchNote}).",
                 extracted.Count > 0 ? "MeshSections" : null,
-                new { ExtractedCount = extracted.Count, SkippedOffsetsMm = skippedOffsets, Sections = extracted });
+                new
+                {
+                    ExtractedCount = extracted.Count,
+                    CreatedSketchCount = createdSketchNames.Count,
+                    CreatedSketchNames = createdSketchNames,
+                    SkippedOffsetsMm = skippedOffsets,
+                    Errors = samplingErrors,
+                    Sections = extracted
+                });
         }, ct);
 }

@@ -166,11 +166,15 @@ public sealed partial class SolidEdgeBackend
             EnsureNoPendingNewBody(doc, nameof(GroupFeaturesAsync));
             ReferenceResolver.EnsureOrderedMode(doc);
 
-            dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: false);
+            dynamic model = ResolveTargetModelForLifecycle((object)doc, request.BodyNameOrIndex);
             dynamic features = model.Features;
             int totalFeatures = (int)features.Count;
             if (totalFeatures == 0)
                 throw new InvalidOperationException("No features exist in the active model to group.");
+
+            int beforeGroupCount = 0;
+            try { beforeGroupCount = (int)model.FeatureGroups.Count; }
+            catch (Exception ex) { _logger.LogDebug(ex, "Could not read Model.FeatureGroups.Count before Add."); }
 
             dynamic? group;
             int groupedCount;
@@ -210,17 +214,27 @@ public sealed partial class SolidEdgeBackend
             if (group is null)
                 throw new InvalidOperationException($"Solid Edge FeatureGroups did not create group '{trimmedName}'.");
 
-            group.Name = trimmedName;
-            string actualName = ComInterop.TryGetName(group, "");
-            if (!string.Equals(actualName, trimmedName, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException($"Solid Edge rejected naming feature group '{trimmedName}' (actual name: '{actualName}').");
-
+            string actualName;
             int actualMemberCount = groupedCount;
-            try { actualMemberCount = (int)group.Count; }
-            catch (Exception ex) { _logger.LogDebug(ex, "Could not read FeatureGroup.Count for '{GroupName}'.", actualName); }
-            int totalGroups = 0;
-            try { totalGroups = (int)model.FeatureGroups.Count; }
-            catch (Exception ex) { _logger.LogDebug(ex, "Could not read Model.FeatureGroups.Count."); }
+            int totalGroups;
+            try
+            {
+                group.Name = trimmedName;
+                actualName = ComInterop.TryGetName(group, "");
+                if (!string.Equals(actualName, trimmedName, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException($"Solid Edge rejected naming feature group '{trimmedName}' (actual name: '{actualName}').");
+
+                try { actualMemberCount = (int)group.Count; }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not read FeatureGroup.Count for '{GroupName}'.", actualName); }
+                totalGroups = (int)model.FeatureGroups.Count;
+                if (totalGroups <= beforeGroupCount)
+                    throw new InvalidOperationException($"Solid Edge FeatureGroups count did not increase after creating '{actualName}' ({beforeGroupCount} -> {totalGroups}).");
+            }
+            catch
+            {
+                try { group.Ungroup(); } catch { /* rollback unnamed/unverified group */ }
+                throw;
+            }
 
             return new OperationResult(
                 true,
@@ -234,7 +248,113 @@ public sealed partial class SolidEdgeBackend
                 });
         }, ct);
 
+    private static object ResolveTargetModelForLifecycle(object docObj, string? bodyNameOrIndex)
+    {
+        if (!string.IsNullOrWhiteSpace(bodyNameOrIndex))
+            return ReferenceResolver.ResolveModelByNameOrIndex(docObj, bodyNameOrIndex, requireBody: false).Model;
+        return (object)ReferenceResolver.GetPrimaryModel((dynamic)docObj, requireBody: false);
+    }
+
+    public Task<IReadOnlyList<FeatureGroupInfo>> ListFeatureGroupsAsync(string? bodyNameOrIndex = null, CancellationToken ct = default) =>
+        _session.RunOnStaAsync<IReadOnlyList<FeatureGroupInfo>>(() =>
+        {
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "ListFeatureGroups",
+                SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument,
+                SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            var list = new List<FeatureGroupInfo>();
+            if ((int)doc.Models.Count == 0 && string.IsNullOrWhiteSpace(bodyNameOrIndex)) return list;
+
+            dynamic model = ResolveTargetModelForLifecycle((object)doc, bodyNameOrIndex);
+            dynamic groups = model.FeatureGroups;
+            int count = (int)groups.Count;
+            for (int i = 1; i <= count; i++)
+            {
+                dynamic g = groups.Item(i);
+                string name = ComInterop.TryGetName(g, $"Group_{i}");
+                int memberCount = 0;
+                bool suppressed = false;
+                try { memberCount = (int)g.Count; }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not read FeatureGroup[{Index}].Count.", i); }
+                try { suppressed = Convert.ToBoolean(g.Suppress); }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not read FeatureGroup[{Index}].Suppress.", i); }
+
+                string? statusLabel = null;
+                if (ReferenceResolver.TryReadFeatureStatus((object)g, out int st, out _, _logger))
+                    statusLabel = SeConstants.FormatFeatureStatus(st);
+                else if (suppressed)
+                    statusLabel = "Suppressed";
+
+                list.Add(new FeatureGroupInfo(i, name, memberCount, suppressed, statusLabel));
+            }
+            return list;
+        }, ct);
+
+    public Task<OperationResult> UngroupFeaturesAsync(string groupNameOrIndex, string? bodyNameOrIndex = null, CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            if (string.IsNullOrWhiteSpace(groupNameOrIndex))
+                throw new ArgumentException("Group name or 1-based index cannot be empty.", nameof(groupNameOrIndex));
+
+            dynamic doc = GetActiveDoc();
+            ReferenceResolver.RequireDocumentType(doc, "UngroupFeatures",
+                SeConstants.IgPartDocument, SeConstants.IgSyncPartDocument,
+                SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
+            EnsureNoPendingNewBody(doc, nameof(UngroupFeaturesAsync));
+            ReferenceResolver.EnsureOrderedMode(doc);
+
+            dynamic model = ResolveTargetModelForLifecycle((object)doc, bodyNameOrIndex);
+            dynamic groups = model.FeatureGroups;
+            int beforeCount = (int)groups.Count;
+            if (beforeCount == 0)
+                throw new InvalidOperationException("No feature groups exist on the target model.");
+
+            string trimmed = groupNameOrIndex.Trim();
+            dynamic? targetGroup = null;
+            string resolvedName = trimmed;
+
+            if (int.TryParse(trimmed, out int idx))
+            {
+                if (idx < 1 || idx > beforeCount)
+                    throw new ArgumentOutOfRangeException(nameof(groupNameOrIndex), $"Feature group index {idx} is out of range (1..{beforeCount}).");
+                targetGroup = groups.Item(idx);
+                resolvedName = ComInterop.TryGetName(targetGroup, $"Group_{idx}");
+            }
+            else
+            {
+                var available = new List<string>(beforeCount);
+                for (int i = 1; i <= beforeCount; i++)
+                {
+                    dynamic g = groups.Item(i);
+                    string gName = ComInterop.TryGetName(g, $"Group_{i}");
+                    available.Add($"{i}:{gName}");
+                    if (string.Equals(gName, trimmed, StringComparison.OrdinalIgnoreCase))
+                    {
+                        targetGroup = g;
+                        resolvedName = gName;
+                        break;
+                    }
+                }
+                if (targetGroup is null)
+                    throw new KeyNotFoundException($"Feature group '{trimmed}' not found. Available groups: [{string.Join(", ", available)}].");
+            }
+
+            targetGroup.Ungroup();
+            int afterCount = (int)model.FeatureGroups.Count;
+            if (afterCount >= beforeCount)
+                throw new InvalidOperationException($"Solid Edge did not ungroup feature group '{resolvedName}' (group count remained {afterCount}).");
+
+            return new OperationResult(
+                true,
+                $"Ungrouped PathFinder feature group '{resolvedName}' ({beforeCount} -> {afterCount} groups).",
+                resolvedName,
+                new { GroupName = resolvedName, BeforeGroupCount = beforeCount, AfterGroupCount = afterCount });
+        }, ct);
+
     public Task<OperationResult> CleanupFailedFeaturesAsync(bool dryRun = false, CancellationToken ct = default) =>
+        CleanupFailedFeaturesAsync(dryRun, bodyNameOrIndex: null, ct);
+
+    public Task<OperationResult> CleanupFailedFeaturesAsync(bool dryRun, string? bodyNameOrIndex, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
             dynamic doc = GetActiveDoc();
@@ -243,13 +363,13 @@ public sealed partial class SolidEdgeBackend
                 SeConstants.IgSheetMetalDocument, SeConstants.IgSyncSheetMetalDocument);
             EnsureNoPendingNewBody(doc, nameof(CleanupFailedFeaturesAsync));
 
-            if ((int)doc.Models.Count == 0)
+            if ((int)doc.Models.Count == 0 && string.IsNullOrWhiteSpace(bodyNameOrIndex))
             {
                 return new OperationResult(true, "No models or failed features found.", null,
                     new { DryRun = dryRun, FoundCount = 0, DeletedCount = 0, RemainingFailedCount = 0, FailedFeatures = Array.Empty<string>(), DeletedFeatures = Array.Empty<string>() });
             }
 
-            dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: false);
+            dynamic model = ResolveTargetModelForLifecycle((object)doc, bodyNameOrIndex);
             dynamic features = model.Features;
             int count = (int)features.Count;
 
@@ -267,7 +387,9 @@ public sealed partial class SolidEdgeBackend
                     ClearPendingNewBody(doc);
                     break;
                 }
-                dynamic liveModel = ReferenceResolver.GetPrimaryModel(doc, requireBody: false);
+                dynamic liveModel;
+                try { liveModel = ResolveTargetModelForLifecycle((object)doc, bodyNameOrIndex); }
+                catch { break; }
                 dynamic liveFeatures = liveModel.Features;
                 int liveCount = (int)liveFeatures.Count;
                 if (liveCount == 0)
@@ -306,14 +428,21 @@ public sealed partial class SolidEdgeBackend
             int remainingFailed = 0;
             if ((int)doc.Models.Count > 0)
             {
-                dynamic modAfter = ReferenceResolver.GetPrimaryModel(doc, requireBody: false);
-                dynamic featsAfter = modAfter.Features;
-                int afterCount = (int)featsAfter.Count;
-                for (int i = 1; i <= afterCount; i++)
+                try
                 {
-                    if (ReferenceResolver.TryReadFeatureStatus((object)featsAfter.Item(i), out int st, out _, _logger) &&
-                        st == SeConstants.IgFeatureFailed)
-                        remainingFailed++;
+                    dynamic modAfter = ResolveTargetModelForLifecycle((object)doc, bodyNameOrIndex);
+                    dynamic featsAfter = modAfter.Features;
+                    int afterCount = (int)featsAfter.Count;
+                    for (int i = 1; i <= afterCount; i++)
+                    {
+                        if (ReferenceResolver.TryReadFeatureStatus((object)featsAfter.Item(i), out int st, out _, _logger) &&
+                            st == SeConstants.IgFeatureFailed)
+                            remainingFailed++;
+                    }
+                }
+                catch (Exception ex) when (deleted.Count > 0 && (ex is KeyNotFoundException || ex is ArgumentOutOfRangeException))
+                {
+                    // Target body was removed when its failed base feature was deleted
                 }
             }
 
@@ -325,7 +454,7 @@ public sealed partial class SolidEdgeBackend
                 : $"Cleaned up {deleted.Count}/{foundFailed.Count} failed feature(s) (remaining failed: {remainingFailed}).";
 
             return new OperationResult(
-                dryRun || remainingFailed == 0,
+                dryRun || (remainingFailed == 0 && failedToDelete.Count == 0),
                 summary,
                 null,
                 new
