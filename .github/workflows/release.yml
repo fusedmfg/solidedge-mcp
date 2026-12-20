@@ -10,6 +10,11 @@ on:
         description: "Release version (defaults to Directory.Build.props <Version>)"
         required: false
         type: string
+      publish_nuget:
+        description: "Publish NuGet tool package to NuGet.org via Trusted Publishing (OIDC)"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -89,14 +94,15 @@ jobs:
             artifacts/installer/*.sha256
             artifacts/nupkg/*.nupkg
 
-      - name: Publish NuGet Tool Package to NuGet.org (when NUGET_API_KEY secret is set)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: NuGet Trusted Publishing Login (OIDC)
+        id: nuget-login
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_nuget == true
+        uses: NuGet/login@v1
+        with:
+          user: fusedmfg
+
+      - name: Publish NuGet Tool Package to NuGet.org
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_nuget == true
         shell: pwsh
-        env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
         run: |
-          if ([string]::IsNullOrWhiteSpace($env:NUGET_API_KEY)) {
-            Write-Host "NUGET_API_KEY secret not configured; skipping NuGet.org push."
-            exit 0
-          }
-          dotnet nuget push "artifacts/nupkg/*.nupkg" --api-key "$env:NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+          dotnet nuget push "artifacts/nupkg/*.nupkg" --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate
