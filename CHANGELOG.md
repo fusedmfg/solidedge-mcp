@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.1.0-preview.5] — 2026-12-20
+
+**206 MCP tools | 336/336 headless unit tests passing | Stable ModelContextProtocol 2.5.0 & SLSA Provenance**
+
+### Changed
+- **Upgraded `ModelContextProtocol` SDK** from `0.4.0-preview.3` to stable **`2.5.0`** (migrated tool request filters to `options.Filters.Request.*` in `Program.cs`, [#74](https://github.com/fusedmfg/solidedge-mcp/pull/74)).
+- **Updated NuGet & CI dependencies:** `Microsoft.Extensions.Hosting` & `Microsoft.Extensions.Logging.Abstractions` `11.0.1`, `Microsoft.NET.Test.Sdk` `18.13.0`, `xunit.runner.visualstudio` `4.0.2`, `actions/checkout@v7`, `actions/setup-dotnet@v6`, `actions/upload-artifact@v7`.
+
+### Security & Release Supply Chain
+- **SLSA Build Provenance Attestations:** Added `actions/attest-build-provenance@v2` to `.github/workflows/release.yml` for both the Windows x64 installer (`.exe`) and NuGet global tool package (`.nupkg`) ([#72](https://github.com/fusedmfg/solidedge-mcp/pull/72)).
+- **Repository Hardening:** Added PR CI (`Hygiene & Binary Guard` + cross-platform Ubuntu .NET 10 build/tests), CodeQL SAST scanning, `CODEOWNERS`, `SECURITY.md`, `CONTRIBUTING.md`, `server.json`, `llms.txt`, and `.github/FUNDING.yml`.
+
+---
+
 ## [0.1.0-preview.4] — 2026-12-20
 
 **206 MCP tools | 336/336 headless unit tests passing | Live Solid Edge 2026 verified**
@@ -66,6 +80,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+[0.1.0-preview.5]: https://github.com/fusedmfg/solidedge-mcp/compare/v0.1.0-preview.4...v0.1.0-preview.5
 [0.1.0-preview.4]: https://github.com/fusedmfg/solidedge-mcp/compare/v0.1.0-preview.3...v0.1.0-preview.4
 [0.1.0-preview.3]: https://github.com/fusedmfg/solidedge-mcp/compare/v0.1.0-preview.2...v0.1.0-preview.3
 [0.1.0-preview.2]: https://github.com/fusedmfg/solidedge-mcp/releases/tag/v0.1.0-preview.2
