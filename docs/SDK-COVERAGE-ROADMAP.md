@@ -1,6 +1,6 @@
 # Solid Edge 2026 SDK 100% Coverage Roadmap
 
-This roadmap maps every canonical **Siemens Solid Edge 2026** COM interop module (`interop.SolidEdge*Lib.dll`) to implemented MCP tools (**Tiers 1–6 + All 13 Authentic Siemens Tutorials + Multi-Session Isolation: 183 tools, 246/246 tests passing**) and planned GitHub Milestones & Issues (**Tiers 7–12**).
+This roadmap maps every canonical **Siemens Solid Edge 2026** COM interop module (`interop.SolidEdge*Lib.dll`) to implemented MCP tools (**Tiers 1–6 + All 13 Authentic Siemens Tutorials + Multi-Session Isolation + Surfacing/RE/Sketch/PathFinder Enhancements (#46–#60): 200 tools, 328/328 unit tests passing**) and planned GitHub Milestones & Issues (**Tiers 7–12**).
 
 Track live progress on GitHub:
 - **Project Board:** https://github.com/users/fusedmfg/projects/3
@@ -29,6 +29,11 @@ Public step-by-step tutorial exercises from [solidedge.siemens.com/en/tutorials/
 * **[#31](https://github.com/fusedmfg/solidedge-mcp/issues/31) — Beginner Tutorials (Completed — 173 MCP Tools):** *Design a Name Tag*, *Create a Fidget Spinner*, *Design a Garden Bird House* → Closed generalized MCP gaps **G1–G5** (`cad_extrude_text`, `cad_set_face_style`/`cad_list_face_styles`, `cad_extrude_sketch` with lines+arcs+symmetric, base/symmetric `cad_add_contour_flange`, `cad_add_drawing_views` configuration/orientation/shaded display); all 3 tutorials live-verified and rendered in `README.md`
 * **[#32](https://github.com/fusedmfg/solidedge-mcp/issues/32) — Intermediate Tutorials (Completed — 175 MCP Tools):** *Building Block*, *Row Boat*, *Front Loader*, *Rocket (Sheet Metal + BOM + Draft)*, *F1 Racecar*, *AndyMark Robot Kit Chassis*, *FIRST Robot Wiring* → Closed generalized MCP gaps **G6–G8** (`LoftSection` `"Ellipse"` & `"Spline"` across Solid Loft / Lofted Surface / BlueSurf, `cad_add_wire_harness_conductor` + `cad_list_wire_harness`, `cad_create_gear` `rotationOffsetDeg` phase clocking, and 1D `LinearPattern` zero-spacing fix); all 7 tutorials live-verified and rendered in `README.md`
 * **[#33](https://github.com/fusedmfg/solidedge-mcp/issues/33) — Advanced Tutorials (Completed — 180 MCP Tools):** *Robot Claw (phase-clocked meshing gears + range limits)*, *Building a Wind Turbine (twisted NACA airfoil spline loft + 3D-print STL)*, *Edit the Wind Turbine (GeoCAM synchronous edits + BlueSurf fairing)* → Closed generalized MCP gaps **G9–G10** (`cad_set_assembly_relation_range` + ranged `cad_add_angular_mate`, `cad_move_to_synchronous`, `cad_sync_move_faces`, `cad_sync_rotate_faces`, `cad_sync_radiate_faces`); all 3 tutorials live-verified and rendered in `README.md`
+* **[#46](https://github.com/fusedmfg/solidedge-mcp/issues/46)–[#60](https://github.com/fusedmfg/solidedge-mcp/issues/60) — Aerodynamic Surfacing, Convergent Mesh/RE, Standalone Sketches & PathFinder Productivity (Completed — 200 MCP Tools):**
+  * **Surfacing & Conformal Editing (#46, #50–#52, #57):** `cad_mirror_body`, non-planar 3D multi-rail `BlueSurf`/Loft with G1/G2 continuity & smooth spline vertex alignment, `cad_project_curve_to_face`, `cad_split_face`, `cad_offset_face`, `cad_variable_fillet_edges`, `cad_face_blend`, directional `cad_shell_body` selector & ThinWall diagnostics
+  * **Convergent Mesh & Reverse Engineering (#56, #60):** `cad_import_mesh` (`.stl` mm unit default + multi-shell scaling, native `.3mf` unit/transform converter, `.obj`), `cad_repair_mesh`, `cad_extract_mesh_sections`
+  * **Standalone Reusable Sketches & High-Throughput Slicing (#54, #55, #58):** multi-loop/hole-loop sketches, `cad_batch_extrude_polygons`, `cad_create_sketch`, `cad_batch_create_sketches`, `cad_list_sketches`, `cad_extrude_from_sketch`, `cad_loft_from_sketches`
+  * **PathFinder Organization & Health (#59):** `cad_group_features` (`Model.FeatureGroups`), feature health `Status`/`IsFailed`/human-readable `FeatureType` in `cad_list_features`, `cad_cleanup_failed_features` & `deleteFailedFeatures` on batch extrude
 
 ---
 
