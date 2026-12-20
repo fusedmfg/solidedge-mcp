@@ -13,6 +13,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   build-release:
@@ -59,6 +61,13 @@ jobs:
         shell: pwsh
         run: |
           & ".\scripts\Build-Installer.ps1" -Version "${{ steps.ver.outputs.version }}"
+
+      - name: Generate SLSA Build Provenance Attestations
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            artifacts/installer/*.exe
+            artifacts/nupkg/*.nupkg
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v7

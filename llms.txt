@@ -1,0 +1,23 @@
+# SolidEdge-MCP
+
+> Open-source Model Context Protocol (MCP) server for Siemens Solid Edge 2026 — 206 parametric CAD, assembly, sheet metal, surfacing, convergent mesh/RE, 3D PMI, and 2D Draft tools for AI agents (Claude, Gemini, Cursor, VS Code Copilot, Windsurf, OpenAI Codex).
+
+## Key Capabilities
+- **Parametric Part & Sketch Modeling:** Extrusions, revolves, multi-rail 3D lofts & BlueSurfs, sweeps, standalone reusable `doc.Sketches`, multi-loop/hole-loop batch slicing, ISO/ANSI threads & involute gears, variable/face-blend fillets, conformal face recesses (`ProjectCurveToFace`, `SplitFace`, `OffsetFace`), PathFinder feature groups & health diagnostics, Synchronous direct editing.
+- **Convergent Mesh & Reverse Engineering:** Native `.stl` (mm default + multi-shell scaling), `.3mf` (including Production Extension `p:path` multi-model archives), and `.obj` import, mesh repair/hole-filling, and mesh-section polyline & standalone sketch extraction.
+- **Assemblies & Kinematics:** 3D mates (planar, axial, gear, angular with range limits, tangent, point, center-plane, CSYS, rigid sets), `DragComponentRotation`/`Translation`, kinematic sweeps, interference detection with colliding pair names, BOM extraction, 3D electrical wire harnesses.
+- **Sheet Metal & 2D Draft:** Tabs, flanges, contour flanges, hems, jogs, dimples, louvers, gussets, unbend/rebend, flat-pattern DXF, multi-sheet 2D Draft views, GD&T annotations, BOM/bend tables, and PDF export.
+- **Local & Zero-Redistribution:** Runs 100% locally on Windows x64 via STA-marshaled late-bound COM with zero Siemens DLL redistribution.
+
+## Install
+- Windows x64 Installer: https://github.com/fusedmfg/solidedge-mcp/releases/latest
+- .NET Global Tool: `dotnet tool install -g FusedMfg.SolidEdgeMcp`
+
+## Key Documentation
+- [README](https://github.com/fusedmfg/solidedge-mcp/blob/main/README.md)
+- [AI Client Setup (Claude, Gemini, Cursor, VS Code, Codex)](https://github.com/fusedmfg/solidedge-mcp/blob/main/docs/AI-CLIENT-SETUP.md)
+- [Changelog / What's New](https://github.com/fusedmfg/solidedge-mcp/blob/main/CHANGELOG.md)
+- [100% Solid Edge 2026 SDK Coverage Roadmap](https://github.com/fusedmfg/solidedge-mcp/blob/main/docs/SDK-COVERAGE-ROADMAP.md)
+- [Distribution & Upgrades](https://github.com/fusedmfg/solidedge-mcp/blob/main/docs/DISTRIBUTION-AND-UPGRADES.md)
+- [Security Policy](https://github.com/fusedmfg/solidedge-mcp/blob/main/SECURITY.md)
+- [Contributing](https://github.com/fusedmfg/solidedge-mcp/blob/main/CONTRIBUTING.md)
