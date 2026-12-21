@@ -70,9 +70,11 @@ solidedge-mcp configure claude   # or: cursor | vscode | windsurf | codex
 
 ### Option B: Scoop *(Zero .NET SDK Required)*
 ```powershell
-scoop install https://raw.githubusercontent.com/fusedmfg/solidedge-mcp/main/packaging/scoop/solidedge-mcp.json
+scoop bucket add fusedmfg https://github.com/fusedmfg/scoop-bucket
+scoop install solidedge-mcp
 solidedge-mcp doctor
 ```
+*(Update later with `scoop update solidedge-mcp`.)*
 
 ### Option C: Standalone Windows Installer (.exe) *(Zero .NET SDK Required)*
 1. Download **`SolidEdgeMcp-Setup-<version>-win-x64.exe`** from [GitHub Releases](https://github.com/fusedmfg/solidedge-mcp/releases/latest).
@@ -84,7 +86,7 @@ solidedge-mcp doctor
 3. Run the per-user installer (no admin UAC required, adds `solidedge-mcp` to `PATH`, upgrades cleanly in-place without touching AI client configs).
 4. Run `solidedge-mcp doctor` and `solidedge-mcp configure claude` (or `cursor` / `vscode` / `windsurf` / `codex`).
 
-*(A ready-to-submit Winget 1.6.0 manifest is also maintained under [`packaging/winget/FusedMfg.SolidEdgeMcp/`](packaging/winget/FusedMfg.SolidEdgeMcp/).)*
+*(Winget package `FusedMfg.SolidEdgeMcp` is submitted to `microsoft/winget-pkgs` — [PR #513227](https://github.com/microsoft/winget-pkgs/pull/513227); manifests live under [`packaging/winget/FusedMfg.SolidEdgeMcp/`](packaging/winget/FusedMfg.SolidEdgeMcp/).)*
 
 ### Option D: Build & Test from Source
 *Requires **.NET 10 SDK** (cross-platform headless build/tests run on Windows & Linux; live CAD tests require **Windows 10/11 + Siemens Solid Edge 2026**).*
