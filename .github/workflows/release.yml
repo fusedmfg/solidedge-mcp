@@ -20,6 +20,11 @@ on:
         required: false
         type: boolean
         default: true
+      publish_winget:
+        description: "Submit updated WinGet manifest PR to microsoft/winget-pkgs (requires WINGET_TOKEN secret)"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -152,3 +157,29 @@ jobs:
           & $pubExe validate
           & $pubExe login github-oidc
           & $pubExe publish
+
+      - name: Check WinGet token configuration
+        id: winget-check
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_winget == true
+        shell: pwsh
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WINGET_TOKEN)) {
+            Write-Host "WINGET_TOKEN secret is not configured; skipping automated WinGet PR."
+            "enabled=false" >> $env:GITHUB_OUTPUT
+          } else {
+            "enabled=true" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Publish update to WinGet (microsoft/winget-pkgs)
+        if: steps.winget-check.outputs.enabled == 'true'
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: FusedMfg.SolidEdgeMcp
+          version: ${{ steps.ver.outputs.version }}
+          installers-regex: 'SolidEdgeMcp-Setup-.*-win-x64\.exe$'
+          release-tag: v${{ steps.ver.outputs.version }}
+          release-notes-url: https://github.com/fusedmfg/solidedge-mcp/releases/tag/v${{ steps.ver.outputs.version }}
+          fork-user: fusedmfg
+          token: ${{ secrets.WINGET_TOKEN }}
