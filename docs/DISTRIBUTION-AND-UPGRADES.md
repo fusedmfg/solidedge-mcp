@@ -1,6 +1,6 @@
 # Distribution, Installation & Upgrade Strategy
 
-`solidedge-mcp` is currently in pre-release (`0.1.0-preview.2`). This document defines the packaging and upgrade paths planned for end-user distribution once we cut `v1.0.0`.
+`solidedge-mcp` is published as pre-release (`0.1.0-preview.5`) across NuGet.org, GitHub Releases (with SLSA provenance), Official MCP Registry, Scoop (`fusedmfg/scoop-bucket`), and Winget (`FusedMfg.SolidEdgeMcp`).
 
 ## 1. Distribution Channels
 
@@ -31,7 +31,10 @@ For Solid Edge engineers who do not have the .NET SDK installed:
     -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
     -o artifacts/publish/win-x64
   ```
-- **Install / Upgrade via WinGet (planned at v1.0.0):**
+- **Install / Upgrade via Scoop:**
+  - `scoop bucket add fusedmfg https://github.com/fusedmfg/scoop-bucket`
+  - `scoop install solidedge-mcp` / `scoop update solidedge-mcp`
+- **Install / Upgrade via WinGet (`FusedMfg.SolidEdgeMcp`, [PR #513227](https://github.com/microsoft/winget-pkgs/pull/513227)):**
   - `winget install FusedMfg.SolidEdgeMcp`
   - `winget upgrade FusedMfg.SolidEdgeMcp`
 - **Optional Auto-Updater:** [Velopack](https://velopack.io/) can wrap the `win-x64` publish output into a signed Windows installer with delta updates from GitHub Releases if silent background updates are desired.
