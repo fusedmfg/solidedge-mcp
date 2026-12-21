@@ -11,7 +11,8 @@
 
 ## Install
 - Windows x64 Installer: https://github.com/fusedmfg/solidedge-mcp/releases/latest
-- .NET Global Tool: `dotnet tool install -g FusedMfg.SolidEdgeMcp`
+- .NET Global Tool: `dotnet tool install -g FusedMfg.SolidEdgeMcp --prerelease`
+- Scoop: `scoop install https://raw.githubusercontent.com/fusedmfg/solidedge-mcp/main/packaging/scoop/solidedge-mcp.json`
 
 ## Key Documentation
 - [README](https://github.com/fusedmfg/solidedge-mcp/blob/main/README.md)

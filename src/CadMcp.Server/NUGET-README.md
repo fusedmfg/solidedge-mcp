@@ -8,7 +8,7 @@ mcp-name: io.github.fusedmfg/solidedge-mcp
 ## Quick Install
 
 ```powershell
-dotnet tool install -g FusedMfg.SolidEdgeMcp
+dotnet tool install -g FusedMfg.SolidEdgeMcp --prerelease
 solidedge-mcp doctor
 solidedge-mcp configure claude   # or: cursor | vscode | windsurf | codex
 ```
