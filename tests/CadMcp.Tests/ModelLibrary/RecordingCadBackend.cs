@@ -1501,6 +1501,125 @@ public sealed class RecordingCadBackend : ICadBackend
         return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
     }
 
+    // === Tier 7 (#5): Advanced Sheet Metal Completeness ===
+
+    public Task<OperationResult> AddLoftedFlangeAsync(LoftedFlangeRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("LoftedFlange");
+        _callLog.Add($"AddLoftedFlange({request.Sections.Count})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddMultiEdgeFlangeAsync(MultiEdgeFlangeRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("MultiEdgeFlange");
+        _callLog.Add($"AddMultiEdgeFlange({request.EdgeIndices.Count},{request.LengthMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddSheetMetalDrawnCutoutAsync(SheetMetalDrawnCutoutRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("DrawnCutout");
+        _callLog.Add($"AddSheetMetalDrawnCutout({request.ShapeType},{request.DepthMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddBreakCornerAsync(BreakCornerRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("BreakCorner");
+        _callLog.Add($"AddBreakCorner({request.CornerType},{request.SetbackOrRadiusMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddSheetMetalBendAsync(SheetMetalBendRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("InsertBend");
+        _callLog.Add($"AddSheetMetalBend({request.BendAngleDeg},{request.BendLocation})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> ChangeBendAngleAsync(ChangeBendAngleRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("ChangeBendAngle");
+        _callLog.Add($"ChangeBendAngle({request.IncludedAngleDeg})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddBendBulgeReliefAsync(BendBulgeReliefRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("BendBulgeRelief");
+        _callLog.Add($"AddBendBulgeRelief({request.Shape},{request.RadiusMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddTabAndSlotAsync(TabAndSlotRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("TabAndSlot");
+        _callLog.Add($"AddTabAndSlot({request.TabEdgeIndex},{request.SlotFaceIndex},{request.NumberOfTabs})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> MatchFlangeFaceAsync(MatchFlangeFaceRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("MatchFlangeFace");
+        _callLog.Add($"MatchFlangeFace({request.FlangeFaceIndex},{request.OffsetMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> DeleteSheetMetalFacesAsync(DeleteSheetMetalFaceType deleteType, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("DelSMFace");
+        _callLog.Add($"DeleteSheetMetalFaces({deleteType})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddRipEdgesAsync(RipEdgesRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("RipEdge");
+        _callLog.Add($"AddRipEdges({request.EdgeIndices.Count})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> ConvertToSheetMetalAsync(ConvertToSheetMetalRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("ConvToSM");
+        _callLog.Add($"ConvertToSheetMetal({request.BendReliefType})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<FlatPatternResult> ManageFlatPatternAsync(FlatPatternRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ManageFlatPattern({request.Action})");
+        bool hasLimits = request.MaxCutSizeXMm.HasValue && request.MaxCutSizeYMm.HasValue;
+        bool violation = hasLimits && (100.0 > request.MaxCutSizeXMm!.Value || 80.0 > request.MaxCutSizeYMm!.Value);
+        return Task.FromResult(new FlatPatternResult(
+            true,
+            request.Action == FlatPatternAction.Delete ? 0 : 1,
+            request.Action == FlatPatternAction.Delete ? null : "Flatten_1",
+            request.ModelType.ToString(),
+            request.Action == FlatPatternAction.ActivateFlat,
+            true,
+            request.Action == FlatPatternAction.Delete ? null : 100.0,
+            request.Action == FlatPatternAction.Delete ? null : 80.0,
+            violation,
+            request.MaxCutSizeXMm,
+            request.MaxCutSizeYMm,
+            $"FlatPattern {request.Action}"));
+    }
+
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     private void EnsureActiveDoc()

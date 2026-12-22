@@ -170,7 +170,19 @@ internal static class SeConstants
         [-504033272] = "Rebend",
         [-1489778563] = "Body",
         [-1223346452] = "PartingSplit",
-        [-1974090952] = "UnitedBody"
+        [-1974090952] = "UnitedBody",
+        [952998294] = "MultiEdgeFlange",
+        [611936790] = "DrawnCutout",
+        [-615522252] = "BreakCorner",
+        [-1980935499] = "ChangeBendAngle",
+        [-1323014948] = "BendBulgeRelief",
+        [-48339624] = "TabAndSlot",
+        [1647712262] = "MatchFlangeFace",
+        [1073909038] = "DelSMFace",
+        [-476638600] = "RipEdge",
+        [451898536] = "ConvToSM",
+        [1737031522] = "ConvertPartToSM",
+        [-2099521208] = "Bead"
     };
 
     public static string FormatFeatureType(int featureTypeCode) =>
@@ -477,6 +489,70 @@ internal static class SeConstants
     public const int SeDividedStatusUpToDate = 1;
     public const int SeDividedStatusOutOfDate = 2;
     public const int SeDividedStatusLinkBroken = 3;
+
+    // Tier 7 (#5): Advanced Sheet Metal Completeness (verified from Solid Edge 2026 interop & live spikes)
+    public const int IgNFType = 57;
+    public const int IgRectangularBendRelief = 51;
+    public const int IgFilletBendRelief = 52;
+    public const int IgRipBendRelief = 53;
+    public const int IgBendOnlyCornerRelief = 54;
+
+    public const int IgConstRadiusRound = 39;
+    public const int IgChamfer45degSetback = 41;
+
+    public const int IgFlangeFullEdge = 134;
+    public const int IgFlangeCenterOfEdge = 135;
+    public const int IgFlangeStartOnEndEdge = 136;
+    public const int IgFlangeEndOnEndEdge = 137;
+    public const int IgFlangeFromBothEndsOfEdge = 140;
+
+    public const int SeFlangeBendReliefSquare = 7;
+    public const int SeFlangeBendReliefRound = 8;
+    public const int SeFlangeBendReliefNone = 9;
+
+    public const int SeDrawnCutoutDepthLeft = 1;
+    public const int SeDrawnCutoutDepthRight = 2;
+    public const int SeDrawnCutoutMaterialInside = 3;
+    public const int SeDrawnCutoutMaterialOutside = 4;
+    public const int SeDrawnCutoutProfileLeft = 5;
+    public const int SeDrawnCutoutProfileRight = 6;
+    public const int SeDrawnCutoutRoundEdges = 7;
+    public const int SeDrawnCutoutNoRoundEdges = 8;
+    public const int SeDrawnCutoutRoundCorners = 9;
+    public const int SeDrawnCutoutNoRoundCorners = 10;
+
+    public const int SeBendMoveRight = 5;
+    public const int SeBendMoveLeft = 6;
+    public const int SeBendNormal = 7;
+    public const int SeBendReverseNormal = 8;
+    public const int SeBendPZLInside = 11;
+    public const int SeBendPZLOutside = 12;
+    public const int SeBendPZLLeft = 13;
+    public const int SeBendPZLRight = 14;
+    public const int SeBendPZLSymmetric = 15;
+
+    public const int IgCircular = 120;
+    public const int IgUShaped = 121;
+    public const int IgVShaped = 122;
+
+    public const int TabAndSlotPatternFit = 0;
+    public const int TabAndSlotPatternFill = 1;
+    public const int SlotGapTypeSingle = 0;
+    public const int SlotGapTypeMultiple = 1;
+    public const int TabAndSlotExtentFinite = 13;
+    public const int TabAndSlotTreatmentNone = 0;
+    public const int TabAndSlotTreatmentRound = 1;
+    public const int TabAndSlotTreatmentChamfer = 2;
+    public const int SeOffsetNone = 44;
+    public const int IgTangentNormal = 1;
+
+    public const int IgDelZeroBendRadius = 189;
+    public const int IgDelSystemRelief = 190;
+    public const int IgDelSMFaceBoth = 191;
+
+    public const int IgFlattenPatternModelTypeDevelopable = 0;
+    public const int IgFlattenPatternModelTypeNonDevelopable = 1;
+    public const int IgFlattenPatternModelTypeFlattenAnything = 2;
 
     // Unit conversions (Solid Edge internal API uses meters and radians)
     public static double MmToM(double mm) => mm / 1000.0;

@@ -313,4 +313,19 @@ public interface ICadBackend : IAsyncDisposable
     Task<IReadOnlyList<CopiedPartInfo>> ListCopiedPartsAsync(CancellationToken ct = default);
     Task<OperationResult> ManageCopiedPartAsync(ManageCopiedPartRequest request, CancellationToken ct = default);
     Task<OperationResult> PatternPartAsync(PatternPartRequest request, CancellationToken ct = default);
+
+    // Tier 7 (#5): Advanced Sheet Metal Completeness
+    Task<OperationResult> AddLoftedFlangeAsync(LoftedFlangeRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddMultiEdgeFlangeAsync(MultiEdgeFlangeRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddSheetMetalDrawnCutoutAsync(SheetMetalDrawnCutoutRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddBreakCornerAsync(BreakCornerRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddSheetMetalBendAsync(SheetMetalBendRequest request, CancellationToken ct = default);
+    Task<OperationResult> ChangeBendAngleAsync(ChangeBendAngleRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddBendBulgeReliefAsync(BendBulgeReliefRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddTabAndSlotAsync(TabAndSlotRequest request, CancellationToken ct = default);
+    Task<OperationResult> MatchFlangeFaceAsync(MatchFlangeFaceRequest request, CancellationToken ct = default);
+    Task<OperationResult> DeleteSheetMetalFacesAsync(DeleteSheetMetalFaceType deleteType, CancellationToken ct = default);
+    Task<OperationResult> AddRipEdgesAsync(RipEdgesRequest request, CancellationToken ct = default);
+    Task<OperationResult> ConvertToSheetMetalAsync(ConvertToSheetMetalRequest request, CancellationToken ct = default);
+    Task<FlatPatternResult> ManageFlatPatternAsync(FlatPatternRequest request, CancellationToken ct = default);
 }
