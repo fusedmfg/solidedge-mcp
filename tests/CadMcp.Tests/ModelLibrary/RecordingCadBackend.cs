@@ -1427,6 +1427,80 @@ public sealed class RecordingCadBackend : ICadBackend
         return Task.FromResult(new OperationResult(true, "BlueSurf_1", "BlueSurf_1"));
     }
 
+    // === Tier 7 (#4): Family of Parts, Part Configurations, Adjustable Parts & Divided/Derived Parts ===
+
+    public Task<PartFamilyResult> ManagePartFamilyAsync(PartFamilyRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ManagePartFamily({request.Action},member={request.MemberName})");
+        return Task.FromResult(new PartFamilyResult(true, false, false, [], [], $"PartFamily {request.Action}"));
+    }
+
+    public Task<PartConfigurationResult> ManagePartConfigurationAsync(PartConfigAction action, string? name = null, string? newName = null, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ManagePartConfiguration({action},name={name},newName={newName})");
+        return Task.FromResult(new PartConfigurationResult(["Default"], $"PartConfig {action}"));
+    }
+
+    public Task<AdjustablePartInfo> GetAdjustablePartAsync(CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add("GetAdjustablePart()");
+        return Task.FromResult(new AdjustablePartInfo(false, false, [], "Listed adjustable part."));
+    }
+
+    public Task<AdjustablePartInfo> SetAdjustablePartAsync(SetAdjustablePartRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"SetAdjustablePart(clear={request.ClearAll},count={request.Variables?.Count ?? 0},adjustToFit={request.AdjustToFit})");
+        return Task.FromResult(new AdjustablePartInfo(!request.ClearAll, request.AdjustToFit ?? false, [], "Updated adjustable part."));
+    }
+
+    public Task<DividedPartListResult> ManageDividedPartAsync(DividedPartRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ManageDividedPart({request.Action},index={request.DividedPartIndex})");
+        return Task.FromResult(new DividedPartListResult([], $"DividedPart {request.Action}"));
+    }
+
+    public Task<OperationResult> SaveMirrorPartAsync(SaveMirrorPartRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"SaveMirrorPart({Path.GetFileName(request.OutputPath)},link={request.LinkToOriginal})");
+        return Task.FromResult(new OperationResult(true, $"Saved mirror part to {request.OutputPath}"));
+    }
+
+    public Task<OperationResult> InsertCopiedPartAsync(InsertCopiedPartRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("CopiedPart");
+        _callLog.Add($"InsertCopiedPart({Path.GetFileName(request.SourceFilePath)},member={request.FamilyOfPartsMember})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<IReadOnlyList<CopiedPartInfo>> ListCopiedPartsAsync(CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add("ListCopiedParts()");
+        return Task.FromResult<IReadOnlyList<CopiedPartInfo>>([]);
+    }
+
+    public Task<OperationResult> ManageCopiedPartAsync(ManageCopiedPartRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ManageCopiedPart({request.Action},{request.CopiedPartNameOrIndex})");
+        return Task.FromResult(new OperationResult(true, $"CopiedPart {request.Action}"));
+    }
+
+    public Task<OperationResult> PatternPartAsync(PatternPartRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("PatternBody");
+        _callLog.Add($"PatternPart({request.Mode})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     private void EnsureActiveDoc()

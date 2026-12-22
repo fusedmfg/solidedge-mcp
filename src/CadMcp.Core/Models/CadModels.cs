@@ -1686,3 +1686,196 @@ public sealed record BlueSurfFromSketchesRequest(
     string EndContinuity = "Natural",
     double EndContinuityMagnitude = 1.0,
     bool HideSketchesAfter = false);
+
+// === Tier 7 (#4): Family of Parts, Part Configurations, Adjustable Parts, Divided/Copied/Pattern Parts ===
+
+public enum PartFamilyAction
+{
+    List,
+    Add,
+    Copy,
+    Apply,
+    Populate,
+    Rename,
+    Delete,
+    AddFamilyVariable,
+    RemoveFamilyVariable,
+    SetVariableOverride,
+    SuppressFeature,
+    UnsuppressFeature,
+    SetMaterial
+}
+
+public sealed record PartFamilyRequest(
+    PartFamilyAction Action,
+    string? MemberName = null,
+    string? NewMemberName = null,
+    string? VariableName = null,
+    double? VariableValue = null,
+    string? FeatureName = null,
+    string? OutputPath = null,
+    string? MaterialName = null,
+    string? Description = null);
+
+public sealed record PartFamilyVariableOverride(
+    string VariableName,
+    string DisplayName,
+    double Value,
+    string Units);
+
+public sealed record PartFamilyMemberInfo(
+    int Index,
+    string Name,
+    string DocumentName,
+    string Description,
+    string Status,
+    string Material,
+    IReadOnlyList<string> SuppressedFeatures,
+    IReadOnlyList<PartFamilyVariableOverride> VariableOverrides);
+
+public sealed record PartFamilyResult(
+    bool IsMaster,
+    bool IsMember,
+    bool IsSource,
+    IReadOnlyList<string> FamilyVariables,
+    IReadOnlyList<PartFamilyMemberInfo> Members,
+    string Message);
+
+public enum PartConfigAction
+{
+    List,
+    Add,
+    Apply,
+    Update,
+    Rename,
+    Delete,
+    TakeSnapshot,
+    RestoreSnapshot
+}
+
+public sealed record PartConfigurationResult(
+    IReadOnlyList<string> Configurations,
+    string Message);
+
+public sealed record AdjustableVariableEntry(
+    string VariableName,
+    string? Note = null);
+
+public sealed record AdjustableVariableInfo(
+    string VariableName,
+    string DisplayName,
+    double Value,
+    string Units,
+    string Note);
+
+public sealed record AdjustablePartInfo(
+    bool IsAdjustablePart,
+    bool AdjustToFit,
+    IReadOnlyList<AdjustableVariableInfo> Variables,
+    string Message);
+
+public sealed record SetAdjustablePartRequest(
+    IReadOnlyList<AdjustableVariableEntry>? Variables = null,
+    bool? AdjustToFit = null,
+    bool ClearAll = false);
+
+public enum DividedPartAction
+{
+    List,
+    Add,
+    Populate,
+    PopulateAll,
+    Delete
+}
+
+public sealed record DividedPartRequest(
+    DividedPartAction Action,
+    PlaneReference CuttingPlane = default,
+    double PlaneOffsetMm = 0,
+    bool ReverseCutDirection = false,
+    string? OutputPath = null,
+    bool Populate = false,
+    int? DividedPartIndex = null);
+
+public sealed record DividedPartInfo(
+    int Index,
+    int Order,
+    string CutDirection,
+    string Status,
+    string DocumentName,
+    bool IsRemainder);
+
+public sealed record DividedPartListResult(
+    IReadOnlyList<DividedPartInfo> Items,
+    string Message);
+
+public sealed record SaveMirrorPartRequest(
+    string OutputPath,
+    PlaneReference MirrorPlane = default,
+    double PlaneOffsetMm = 0,
+    bool LinkToOriginal = true);
+
+public sealed record InsertCopiedPartRequest(
+    string SourceFilePath,
+    double ScaleX = 1.0,
+    double ScaleY = 1.0,
+    double ScaleZ = 1.0,
+    PlaneReference? MirrorPlane = null,
+    double MirrorPlaneOffsetMm = 0,
+    bool Flatten = false,
+    string? FamilyOfPartsMember = null,
+    bool MergeIntoSingleBody = false,
+    string? ConfigName = null,
+    bool DeleteVoids = false);
+
+public sealed record CopiedPartInfo(
+    int ModelIndex,
+    int Index,
+    string Name,
+    string FileName,
+    string FamilyOfPartsMember,
+    string ConfigName,
+    double? ScaleX,
+    double? ScaleY,
+    double? ScaleZ,
+    bool IsBroken,
+    bool IsUpToDate,
+    bool IsFlattened,
+    bool LinkMaterial,
+    bool MergeIntoSingleBody);
+
+public enum CopiedPartAction
+{
+    Update,
+    SetScale,
+    BreakLinks,
+    Delete
+}
+
+public sealed record ManageCopiedPartRequest(
+    CopiedPartAction Action,
+    string CopiedPartNameOrIndex,
+    double? ScaleX = null,
+    double? ScaleY = null,
+    double? ScaleZ = null,
+    int? ModelIndex = null);
+
+public enum PatternPartMode
+{
+    Rectangular,
+    Circular
+}
+
+public sealed record PatternPartRequest(
+    PatternPartMode Mode,
+    PlaneReference Plane = default,
+    double PlaneOffsetMm = 0,
+    int CountX = 2,
+    int CountY = 1,
+    double SpacingXMm = 50.0,
+    double SpacingYMm = 50.0,
+    Point2D? AxisCenterMm = null,
+    double RadiusMm = 50.0,
+    int CircularCount = 4,
+    double TotalAngleDeg = 360.0,
+    string? BodyNameOrIndex = null);

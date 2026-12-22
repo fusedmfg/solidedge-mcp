@@ -454,6 +454,30 @@ internal static class SeConstants
     public const int SeFillHoleTypeTangent = 2;
     public const int SeFillHoleTypeCurvature = 3;
 
+    // Tier 7 (#4): Family of Parts, Part Configurations, Adjustable Parts & Divided Parts
+    public const int SeFamilyStatusUnknown = 0;
+    public const int SeFamilyStatusNotCreated = 1;
+    public const int SeFamilyStatusUpToDate = 2;
+    public const int SeFamilyStatusOutOfDate = 3;
+    public const int SeFamilyStatusLinkBroken = 4;
+    public const int SeFamilyStatusFileReleased = 7;
+
+    public const int SeFamilyOptionFlatPattern = 1;
+    public const int SeFamilyOptionSimplify = 2;
+    public const int SeFamilyOptionCoordinateSystems = 4;
+    public const int SeFamilyOptionReferencePlanes = 8;
+    public const int SeFamilyOptionSketches = 16;
+    public const int SeFamilyOptionCopyFaceStyleOverride = 32;
+    public const int SeFamilyOptionSameMaterialToAllMembers = 64;
+
+    public const int SeDividedPartCutNormal = 0;
+    public const int SeDividedPartCutReverseNormal = 1;
+
+    public const int SeDividedPartStatusNotCreated = 0;
+    public const int SeDividedStatusUpToDate = 1;
+    public const int SeDividedStatusOutOfDate = 2;
+    public const int SeDividedStatusLinkBroken = 3;
+
     // Unit conversions (Solid Edge internal API uses meters and radians)
     public static double MmToM(double mm) => mm / 1000.0;
     public static double MToMm(double m) => m * 1000.0;
