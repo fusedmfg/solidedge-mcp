@@ -1,6 +1,6 @@
 # Solid Edge 2026 SDK 100% Coverage Roadmap
 
-This roadmap maps every canonical **Siemens Solid Edge 2026** COM interop module (`interop.SolidEdge*Lib.dll`) to implemented MCP tools (**Tiers 1–6 + All 13 Authentic Siemens Tutorials + Multi-Session Isolation + Surfacing/RE/Sketch/PathFinder Enhancements (#46–#63): 206 tools, 336/336 unit tests passing**) and planned GitHub Milestones & Issues (**Tiers 7–12**).
+This roadmap maps every canonical **Siemens Solid Edge 2026** COM interop module (`interop.SolidEdge*Lib.dll`) to implemented MCP tools (**Tiers 1–6 + All 13 Authentic Siemens Tutorials + Multi-Session Isolation + Surfacing/RE/Sketch/PathFinder Enhancements (#46–#63) + Tier 7 #4: 216 tools, 378/378 unit tests passing**) and planned GitHub Milestones & Issues (**Tiers 7–12**).
 
 Track live progress on GitHub:
 - **Project Board:** https://github.com/users/fusedmfg/projects/3
@@ -42,7 +42,7 @@ Public step-by-step tutorial exercises from [solidedge.siemens.com/en/tutorials/
 Each tier builds directly on the prerequisites established in prior tiers.
 
 ### Tier 7 — Family of Parts, Top-Down Layouts, Sheet Metal Completeness & Synchronous Direct Editing
-* [#4](https://github.com/fusedmfg/solidedge-mcp/issues/4) **`module:part`** — Family of Parts, Part Configurations, `AdjustableDefinition` (prerequisite for Tier 8 Adjustable Parts) & Divided/Mirrored Parts
+* [x] [#4](https://github.com/fusedmfg/solidedge-mcp/issues/4) **`module:part`** — **Completed (216 MCP Tools):** Family of Parts (`cad_manage_part_family`), Part Configurations (`cad_manage_part_configuration`), `AdjustableDefinition` (`cad_get_adjustable_part`, `cad_set_adjustable_part` — prerequisite for Tier 8 Adjustable Parts), Divided Parts (`cad_manage_divided_part`), Linked/Unlinked Mirror Parts (`cad_save_mirror_part`), Copied/Derived Parts (`cad_insert_copied_part`, `cad_list_copied_parts`, `cad_manage_copied_part`), and Whole-Body Pattern Parts (`cad_pattern_part`)
 * [#28](https://github.com/fusedmfg/solidedge-mcp/issues/28) **`module:part` `module:assembly`** — Top-Down Assembly Layouts & Part Sketch Blocks (`Layouts`, `ComponentLayouts`, `SketchBlocks`, `SketchBlockOccurrences`, `SketchBlockViews`, `ComponentSketches`)
 * [#5](https://github.com/fusedmfg/solidedge-mcp/issues/5) **`module:sheet-metal`** — `LoftedFlanges`, `MultiEdgeFlanges`, `DrawnCutouts`, `BreakCorners`, `CrossBrakes`, `RipEdges`, `Bends`, `ChangeBendAngles`, `BendBulgeReliefFeatures`, `TabAndSlotFeatures`, `ConvertPartToSMCollection`, `FlatPatternModels`
 * [#6](https://github.com/fusedmfg/solidedge-mcp/issues/6) **`module:part`** — Synchronous Direct Editing (`FaceMoves`, `FaceRotates`, `FaceOffsets`, `ReplaceFaces`, `ResizeHoles`/`Rounds`/`Bends`, `SplitFaces`, `LiveSections`) & Plastic/Mold Features (`MountingBossCollection`, `Vents`, `Lips`, `EmbossFeatures`, `Enclosures`, `PartingSurfaces`/`Splits`)

@@ -301,4 +301,16 @@ public interface ICadBackend : IAsyncDisposable
     Task<OperationResult> ExtrudeFromSketchAsync(ExtrudeFromSketchRequest request, CancellationToken ct = default);
     Task<OperationResult> LoftFromSketchesAsync(LoftFromSketchesRequest request, CancellationToken ct = default);
     Task<OperationResult> BlueSurfFromSketchesAsync(BlueSurfFromSketchesRequest request, CancellationToken ct = default);
+
+    // Tier 7 (#4): Family of Parts, Part Configurations, Adjustable Part Definition & Divided/Derived Parts
+    Task<PartFamilyResult> ManagePartFamilyAsync(PartFamilyRequest request, CancellationToken ct = default);
+    Task<PartConfigurationResult> ManagePartConfigurationAsync(PartConfigAction action, string? name = null, string? newName = null, CancellationToken ct = default);
+    Task<AdjustablePartInfo> GetAdjustablePartAsync(CancellationToken ct = default);
+    Task<AdjustablePartInfo> SetAdjustablePartAsync(SetAdjustablePartRequest request, CancellationToken ct = default);
+    Task<DividedPartListResult> ManageDividedPartAsync(DividedPartRequest request, CancellationToken ct = default);
+    Task<OperationResult> SaveMirrorPartAsync(SaveMirrorPartRequest request, CancellationToken ct = default);
+    Task<OperationResult> InsertCopiedPartAsync(InsertCopiedPartRequest request, CancellationToken ct = default);
+    Task<IReadOnlyList<CopiedPartInfo>> ListCopiedPartsAsync(CancellationToken ct = default);
+    Task<OperationResult> ManageCopiedPartAsync(ManageCopiedPartRequest request, CancellationToken ct = default);
+    Task<OperationResult> PatternPartAsync(PatternPartRequest request, CancellationToken ct = default);
 }
