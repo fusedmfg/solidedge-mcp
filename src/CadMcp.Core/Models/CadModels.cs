@@ -1879,3 +1879,248 @@ public sealed record PatternPartRequest(
     int CircularCount = 4,
     double TotalAngleDeg = 360.0,
     string? BodyNameOrIndex = null);
+
+// === Tier 7 (#5): Advanced Sheet Metal Completeness ===
+
+public enum LoftedFlangeSectionShape
+{
+    OpenPolyline,
+    OpenArc,
+    OpenRectangle
+}
+
+public sealed record LoftedFlangeSection(
+    LoftedFlangeSectionShape Shape,
+    double PlaneOffsetMm,
+    IReadOnlyList<Point2D>? PointsMm = null,
+    double CenterXMm = 0,
+    double CenterYMm = 0,
+    double? RadiusMm = null,
+    double StartAngleDeg = -89.0,
+    double SweepAngleDeg = 358.0,
+    double? WidthMm = null,
+    double? DepthMm = null,
+    double GapMm = 1.0);
+
+public sealed record LoftedFlangeRequest(
+    IReadOnlyList<LoftedFlangeSection> Sections,
+    PlaneReference BasePlane = default,
+    double BendRadiusMm = 1.5,
+    double NeutralFactor = 0.33,
+    bool FlipThicknessSide = false);
+
+public enum MultiEdgeFlangeWidthType
+{
+    FullEdge,
+    CenterOfEdge,
+    StartOnEndEdge,
+    EndOnEndEdge,
+    FromBothEndsOfEdge
+}
+
+public enum SheetMetalBendReliefType
+{
+    Square,
+    Round,
+    None
+}
+
+public sealed record MultiEdgeFlangeRequest(
+    IReadOnlyList<int> EdgeIndices,
+    double LengthMm,
+    double BendAngleDeg = 90.0,
+    double? InsideRadiusMm = null,
+    bool FlipSide = false,
+    bool ApplyMiter = true,
+    MultiEdgeFlangeWidthType WidthType = MultiEdgeFlangeWidthType.FullEdge,
+    double? WidthOrOffset1Mm = null,
+    double? WidthOrOffset2Mm = null,
+    SheetMetalBendReliefType? BendReliefType = null,
+    double? BendReliefWidthMm = null,
+    double? BendReliefDepthMm = null);
+
+public sealed record SheetMetalDrawnCutoutRequest(
+    string ShapeType,
+    double DepthMm,
+    double CenterXMm = 0,
+    double CenterYMm = 0,
+    double? DiameterMm = null,
+    double? WidthMm = null,
+    double? ProfileDepthMm = null,
+    IReadOnlyList<Point2D>? PolygonPointsMm = null,
+    double? DieRadiusMm = null,
+    double TaperAngleDeg = 0,
+    double? ProfileCornerRadiusMm = null,
+    bool RoundEdges = true,
+    bool RoundCorners = false,
+    bool MaterialOutside = false,
+    PlaneReference Plane = default,
+    double PlaneOffsetMm = 0,
+    bool FlipDepthSide = false);
+
+public enum BreakCornerType
+{
+    Chamfer,
+    Round
+}
+
+public sealed record BreakCornerRequest(
+    IReadOnlyList<int>? EdgeIndices,
+    BreakCornerType CornerType = BreakCornerType.Chamfer,
+    double SetbackOrRadiusMm = 3.0,
+    double MaxAutoEdgeLengthMm = 10.0);
+
+public enum SheetMetalBendLocation
+{
+    Symmetric,
+    Inside,
+    Outside,
+    Left,
+    Right
+}
+
+public sealed record SheetMetalBendRequest(
+    Point2D LineStartMm,
+    Point2D LineEndMm,
+    double BendAngleDeg = 90.0,
+    PlaneReference Plane = default,
+    double PlaneOffsetMm = 0,
+    double? BendRadiusMm = null,
+    SheetMetalBendLocation BendLocation = SheetMetalBendLocation.Symmetric,
+    bool MoveLeft = false,
+    bool ReverseNormal = false);
+
+public sealed record ChangeBendAngleRequest(
+    double IncludedAngleDeg,
+    int? BendFaceIndex = null,
+    int? ReferenceFaceIndex = null);
+
+public enum BendBulgeReliefShape
+{
+    Circular,
+    UShaped,
+    VShaped
+}
+
+public sealed record BendBulgeReliefRequest(
+    BendBulgeReliefShape Shape = BendBulgeReliefShape.UShaped,
+    double RadiusMm = 1.5,
+    double WidthMm = 3.0,
+    double DepthMm = 2.0,
+    int? BendFaceIndex = null,
+    int? EndVertexIndex = null);
+
+public enum TabAndSlotPatternType
+{
+    Fit,
+    Fill
+}
+
+public enum TabAndSlotGapType
+{
+    Single,
+    Multiple
+}
+
+public enum TabAndSlotTreatmentType
+{
+    None,
+    Round,
+    Chamfer
+}
+
+public sealed record TabAndSlotRequest(
+    int TabEdgeIndex,
+    int SlotFaceIndex,
+    int NumberOfTabs = 3,
+    double TabLengthMm = 10.0,
+    double TabSpacingMm = 20.0,
+    double StartOffsetMm = 8.0,
+    double EndOffsetMm = 8.0,
+    double TabHeightMm = 2.0,
+    TabAndSlotPatternType PatternType = TabAndSlotPatternType.Fit,
+    TabAndSlotGapType GapType = TabAndSlotGapType.Single,
+    double SlotLengthGapMm = 0.25,
+    double SlotWidthGapMm = 0.25,
+    double SlotDepthGapMm = 0.25,
+    TabAndSlotTreatmentType TabTreatment = TabAndSlotTreatmentType.None,
+    double TabTreatmentSizeMm = 0.0,
+    TabAndSlotTreatmentType SlotTreatment = TabAndSlotTreatmentType.None,
+    double SlotTreatmentSizeMm = 0.0,
+    string? TabBodyNameOrIndex = null,
+    string? SlotBodyNameOrIndex = null,
+    bool ReverseStartVertex = false);
+
+public sealed record MatchFlangeFaceRequest(
+    int FlangeFaceIndex,
+    PlaneReference TargetPlane = default,
+    double TargetPlaneOffsetMm = 0,
+    double OffsetMm = 0,
+    bool FlipOffsetSide = false);
+
+public enum DeleteSheetMetalFaceType
+{
+    ZeroBendRadius,
+    SystemRelief,
+    Both
+}
+
+public sealed record RipEdgesRequest(
+    IReadOnlyList<int> EdgeIndices);
+
+public enum ConvertToSheetMetalBendReliefType
+{
+    Rectangular,
+    Fillet,
+    Rip
+}
+
+public sealed record ConvertToSheetMetalRequest(
+    int? ReferenceFaceIndex = null,
+    IReadOnlyList<int>? BendEdgeIndices = null,
+    ConvertToSheetMetalBendReliefType BendReliefType = ConvertToSheetMetalBendReliefType.Rectangular,
+    double BendReliefWidthMm = 2.0,
+    double BendReliefLengthMm = 2.0);
+
+public enum FlatPatternAction
+{
+    Get,
+    Create,
+    Update,
+    SetCutSizeLimits,
+    ActivateFlat,
+    ActivateFormed,
+    Delete
+}
+
+public enum FlatPatternModelType
+{
+    Developable,
+    NonDevelopable,
+    FlattenAnything
+}
+
+public sealed record FlatPatternRequest(
+    FlatPatternAction Action = FlatPatternAction.Get,
+    int? ReferenceFaceIndex = null,
+    int? ReferenceEdgeIndex = null,
+    FlatPatternModelType ModelType = FlatPatternModelType.Developable,
+    double? MaxCutSizeXMm = null,
+    double? MaxCutSizeYMm = null,
+    bool ShowRangeBox = false,
+    bool AlarmOnX = false,
+    bool AlarmOnY = false);
+
+public sealed record FlatPatternResult(
+    bool HasFlatPatternModel,
+    int FlatPatternCount,
+    string? FeatureName,
+    string? ModelType,
+    bool IsActive,
+    bool IsUpToDate,
+    double? CutSizeXMm,
+    double? CutSizeYMm,
+    bool CutSizeViolation,
+    double? MaxCutSizeXMm,
+    double? MaxCutSizeYMm,
+    string Message);
