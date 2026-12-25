@@ -2340,3 +2340,193 @@ public sealed record PartingSplitRequest(
     IReadOnlyList<int> FaceIndices,
     PlaneReference PartingPlane = default,
     double PlaneOffsetMm = 0.0);
+
+// === Tier 7 (#28): Top-Down Assembly Layouts & Part/Assembly Sketch Blocks ===
+
+public enum AssemblyLayoutAction
+{
+    Delete,
+    SetVisible,
+    Rename
+}
+
+public enum ComponentSketchAction
+{
+    List,
+    Add,
+    Delete
+}
+
+public enum SketchBlockAction
+{
+    Rename,
+    Delete,
+    Copy,
+    AddView,
+    DeleteView
+}
+
+public enum SketchBlockOccurrenceAction
+{
+    List,
+    Move,
+    Transform,
+    SetLabel,
+    Unblock,
+    Delete
+}
+
+public enum BlockLabelOriginLocation
+{
+    TopLeft = 0,
+    TopCenter = 1,
+    TopRight = 2,
+    MiddleLeft = 3,
+    MiddleCenter = 4,
+    MiddleRight = 5,
+    BottomLeft = 6,
+    BottomCenter = 7,
+    BottomRight = 8,
+    UnderLeft = 9,
+    UnderCenter = 10,
+    UnderRight = 11
+}
+
+public sealed record BlockGeometry2D(
+    IReadOnlyList<LineSegment2D>? LinesMm = null,
+    IReadOnlyList<Circle2D>? CirclesMm = null,
+    IReadOnlyList<IReadOnlyList<Point2D>>? PolygonsMm = null);
+
+public sealed record CreateAssemblyLayoutRequest(
+    StandardPlane Plane = StandardPlane.TopXY,
+    double PlaneOffsetMm = 0.0,
+    bool IsComponentLayout = false,
+    bool ReturnExisting = false,
+    BlockGeometry2D? Geometry = null,
+    string? Name = null);
+
+public sealed record AssemblyLayoutInfo(
+    int Index,
+    string Name,
+    string RefPlaneName,
+    int LineCount,
+    int CircleCount,
+    int ArcCount,
+    int BlockOccurrenceCount,
+    bool Visible,
+    string Status);
+
+public sealed record ManageAssemblyLayoutRequest(
+    AssemblyLayoutAction Action,
+    string NameOrIndex,
+    string? NewName = null,
+    bool? Visible = null);
+
+public sealed record ComponentSketchRequest(
+    ComponentSketchAction Action = ComponentSketchAction.List,
+    PlaneReference? Plane = null,
+    double PlaneOffsetMm = 0.0,
+    BlockGeometry2D? Geometry = null,
+    string? NameOrIndex = null);
+
+public sealed record ComponentSketchInfo(
+    int Index,
+    string Name,
+    int ProfileCount,
+    int LineCount,
+    int CircleCount,
+    int BlockOccurrenceCount);
+
+public sealed record ComponentSketchResult(
+    int Count,
+    IReadOnlyList<ComponentSketchInfo> Sketches,
+    string Message);
+
+public sealed record CreateSketchBlockRequest(
+    string? Name = null,
+    double OriginXMm = 0.0,
+    double OriginYMm = 0.0,
+    bool ScaleDimensionsAndAnnotations = true,
+    BlockGeometry2D? Geometry = null,
+    string? ImportFilePath = null);
+
+public sealed record SketchBlockInfo(
+    int Index,
+    string Name,
+    string DefaultViewName,
+    IReadOnlyList<string> ViewNames,
+    int OccurrenceCount,
+    bool ScaleDimensionsAndAnnotations,
+    int DefaultViewGeometryCount,
+    int DefaultViewLabelCount);
+
+public sealed record ManageSketchBlockRequest(
+    SketchBlockAction Action,
+    string BlockNameOrIndex,
+    string? NewName = null,
+    string? ViewName = null,
+    double ViewOriginXMm = 0.0,
+    double ViewOriginYMm = 0.0,
+    BlockGeometry2D? ViewGeometry = null);
+
+public sealed record AddSketchBlockLabelRequest(
+    string BlockNameOrIndex,
+    string LabelName,
+    string Value,
+    string Description = "",
+    double OriginXMm = 0.0,
+    double OriginYMm = 0.0,
+    BlockLabelOriginLocation OriginLocation = BlockLabelOriginLocation.MiddleCenter,
+    bool VisibleInOccurrence = true,
+    bool Global = false,
+    bool Prompt = false,
+    bool PositionLocked = false,
+    double AngleDeg = 0.0,
+    string? ViewName = null);
+
+public sealed record PlaceSketchBlockRequest(
+    string BlockName,
+    double OriginXMm = 0.0,
+    double OriginYMm = 0.0,
+    string? ViewName = null,
+    double Scale = 1.0,
+    double RotationDeg = 0.0,
+    string? TargetSketchOrLayoutNameOrIndex = null,
+    bool TargetComponentSketch = false,
+    PlaneReference? CreateSketchPlane = null,
+    double CreateSketchPlaneOffsetMm = 0.0,
+    IReadOnlyDictionary<string, string>? LabelOverrides = null);
+
+public sealed record SketchBlockLabelInfo(
+    string Name,
+    string Value,
+    string DisplayedText,
+    string Description);
+
+public sealed record SketchBlockOccurrenceInfo(
+    int Index,
+    string Name,
+    string BlockName,
+    string ViewName,
+    double OriginXMm,
+    double OriginYMm,
+    double ScaleFactor,
+    double RotationDeg,
+    IReadOnlyList<SketchBlockLabelInfo> Labels);
+
+public sealed record ManageSketchBlockOccurrenceRequest(
+    SketchBlockOccurrenceAction Action = SketchBlockOccurrenceAction.List,
+    string? TargetSketchOrLayoutNameOrIndex = null,
+    bool TargetComponentSketch = false,
+    string? OccurrenceNameOrIndex = null,
+    double? OriginXMm = null,
+    double? OriginYMm = null,
+    double? Scale = null,
+    double? RotationDeg = null,
+    string? LabelName = null,
+    string? LabelValue = null);
+
+public sealed record SketchBlockOccurrenceResult(
+    int Count,
+    IReadOnlyList<SketchBlockOccurrenceInfo> Occurrences,
+    string Message);

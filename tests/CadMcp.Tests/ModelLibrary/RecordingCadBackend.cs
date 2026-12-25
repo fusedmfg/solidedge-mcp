@@ -1759,6 +1759,84 @@ public sealed class RecordingCadBackend : ICadBackend
         return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
     }
 
+    // === Tier 7 (#28): Top-Down Assembly Layouts & Sketch Blocks ===
+
+    public Task<OperationResult> CreateAssemblyLayoutAsync(CreateAssemblyLayoutRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"CreateAssemblyLayout({request.Plane},{request.IsComponentLayout})");
+        return Task.FromResult(new OperationResult(true, "Layout_1", request.Name ?? "Layout_1"));
+    }
+
+    public Task<IReadOnlyList<AssemblyLayoutInfo>> ListAssemblyLayoutsAsync(CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add("ListAssemblyLayouts()");
+        return Task.FromResult<IReadOnlyList<AssemblyLayoutInfo>>([new AssemblyLayoutInfo(1, "Sketch_1", "Top (xy)", 4, 1, 0, 0, true, "OK")]);
+    }
+
+    public Task<OperationResult> ManageAssemblyLayoutAsync(ManageAssemblyLayoutRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ManageAssemblyLayout({request.Action},{request.NameOrIndex})");
+        return Task.FromResult(new OperationResult(true, $"{request.Action}", request.NewName ?? request.NameOrIndex));
+    }
+
+    public Task<ComponentSketchResult> ManageComponentSketchAsync(ComponentSketchRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ManageComponentSketch({request.Action})");
+        IReadOnlyList<ComponentSketchInfo> list = request.Action == ComponentSketchAction.Delete
+            ? []
+            : [new ComponentSketchInfo(1, "Top (xy)", 1, 0, 1, 0)];
+        return Task.FromResult(new ComponentSketchResult(list.Count, list, $"ComponentSketch {request.Action}"));
+    }
+
+    public Task<OperationResult> CreateSketchBlockAsync(CreateSketchBlockRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"CreateSketchBlock({request.Name ?? request.ImportFilePath})");
+        return Task.FromResult(new OperationResult(true, request.Name ?? "ImportedBlock", request.Name ?? "ImportedBlock"));
+    }
+
+    public Task<IReadOnlyList<SketchBlockInfo>> ListSketchBlocksAsync(CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add("ListSketchBlocks()");
+        return Task.FromResult<IReadOnlyList<SketchBlockInfo>>([new SketchBlockInfo(1, "Block1", "View1", ["View1"], 0, true, 4, 0)]);
+    }
+
+    public Task<OperationResult> ManageSketchBlockAsync(ManageSketchBlockRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ManageSketchBlock({request.Action},{request.BlockNameOrIndex})");
+        return Task.FromResult(new OperationResult(true, $"{request.Action}", request.NewName ?? request.ViewName ?? request.BlockNameOrIndex));
+    }
+
+    public Task<OperationResult> AddSketchBlockLabelAsync(AddSketchBlockLabelRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"AddSketchBlockLabel({request.BlockNameOrIndex},{request.LabelName})");
+        return Task.FromResult(new OperationResult(true, request.LabelName, request.LabelName));
+    }
+
+    public Task<OperationResult> PlaceSketchBlockAsync(PlaceSketchBlockRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"PlaceSketchBlock({request.BlockName},{request.Scale},{request.RotationDeg})");
+        return Task.FromResult(new OperationResult(true, $"{request.BlockName}_1", $"{request.BlockName}_1"));
+    }
+
+    public Task<SketchBlockOccurrenceResult> ManageSketchBlockOccurrenceAsync(ManageSketchBlockOccurrenceRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ManageSketchBlockOccurrence({request.Action})");
+        IReadOnlyList<SketchBlockOccurrenceInfo> list = request.Action is SketchBlockOccurrenceAction.Delete or SketchBlockOccurrenceAction.Unblock
+            ? []
+            : [new SketchBlockOccurrenceInfo(1, "Block1_1", "Block1", "View1", request.OriginXMm ?? 0, request.OriginYMm ?? 0, request.Scale ?? 1, request.RotationDeg ?? 0, [])];
+        return Task.FromResult(new SketchBlockOccurrenceResult(list.Count, list, $"Occurrence {request.Action}"));
+    }
+
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     private void EnsureActiveDoc()
