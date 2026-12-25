@@ -55,11 +55,88 @@ Console.CancelKeyPress += (_, e) =>
     cts.Cancel();
 };
 
+string logFilePath = Environment.GetEnvironmentVariable("SOLIDEDGE_MCP_PROXY_LOG_FILE")
+    ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SolidEdgeMcp", "logs", "solidedge-mcp-proxy.log");
+using var teeLog = new TeeLogWriter(Console.Error, logFilePath);
+
 await using var proxy = new McpHotSwapProxy(
     currentDir: currentDir,
     exeName: exeName,
     childArgs: [.. passthroughArgs],
-    pollInterval: TimeSpan.FromMilliseconds(pollMs));
+    pollInterval: TimeSpan.FromMilliseconds(pollMs),
+    log: teeLog);
 
 await proxy.RunAsync(cts.Token);
 return 0;
+
+/// <summary>
+/// Thread-safe best-effort tee writer that mirrors proxy diagnostics to stderr and a local log file.
+/// Never throws and never touches stdout.
+/// </summary>
+file sealed class TeeLogWriter : TextWriter
+{
+    private readonly TextWriter _primary;
+    private readonly StreamWriter? _file;
+    private readonly object _lock = new();
+
+    public override Encoding Encoding => new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+
+    public TeeLogWriter(TextWriter primary, string logFilePath)
+    {
+        _primary = primary;
+        try
+        {
+            string full = Path.GetFullPath(logFilePath);
+            string? dir = Path.GetDirectoryName(full);
+            if (!string.IsNullOrEmpty(dir))
+                Directory.CreateDirectory(dir);
+            var stream = new FileStream(full, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+            _file = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)) { AutoFlush = true };
+        }
+        catch
+        {
+            _file = null;
+        }
+    }
+
+    public override void WriteLine(string? value)
+    {
+        lock (_lock)
+        {
+            try { _primary.WriteLine(value); _primary.Flush(); } catch { }
+            if (_file is not null)
+            {
+                try { _file.WriteLine($"{DateTimeOffset.Now:O} {value}"); } catch { }
+            }
+        }
+    }
+
+    public override void Write(char value)
+    {
+        lock (_lock)
+        {
+            try { _primary.Write(value); } catch { }
+        }
+    }
+
+    public override void Flush()
+    {
+        lock (_lock)
+        {
+            try { _primary.Flush(); } catch { }
+            try { _file?.Flush(); } catch { }
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            lock (_lock)
+            {
+                try { _file?.Dispose(); } catch { }
+            }
+        }
+        base.Dispose(disposing);
+    }
+}

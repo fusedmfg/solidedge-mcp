@@ -24,19 +24,27 @@ public sealed class McpHotSwapProxy : IAsyncDisposable
     private readonly SemaphoreSlim _stateGate = new(1, 1);
     private readonly SemaphoreSlim _hostWriteGate = new(1, 1);
     private readonly object _inFlightLock = new();
+    private readonly object _logLock = new();
     private readonly HashSet<string> _inFlightIds = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _disposeCts = new();
+    private Task? _pollTask;
 
     private sealed class ChildState
     {
         public volatile bool IntentionalStop;
+        public Task? StdoutPumpTask;
+        public Task? StderrPumpTask;
     }
 
+    private sealed record ActiveSubscription(string RawIdJson, string RawRequestJson, bool WantsToolsListChanged);
+
+    private readonly Dictionary<string, ActiveSubscription> _activeSubscriptions = new(StringComparer.Ordinal);
     private Process? _child;
     private ChildState? _childState;
     private string? _activeTargetDir;
     private string? _cachedInitializeParamsJson;
     private string? _cachedInitializedNotificationJson;
+    private volatile bool _isPerRequestProtocol;
     private int _reinitSeq;
     private int _swapCount;
     private int _disposed;
@@ -73,6 +81,7 @@ public sealed class McpHotSwapProxy : IAsyncDisposable
         CancellationToken token = linked.Token;
 
         Task pollTask = RunIdlePollLoopAsync(token);
+        _pollTask = pollTask;
         try
         {
             while (!token.IsCancellationRequested)
@@ -109,6 +118,10 @@ public sealed class McpHotSwapProxy : IAsyncDisposable
         string? requestIdKey = null;
         string? method = null;
         string? initializeParamsJson = null;
+        string? cancelledRequestIdKey = null;
+        bool isSubscriptionListen = false;
+        bool wantsToolsListChanged = true;
+        bool isPerRequestMsg = false;
 
         try
         {
@@ -128,6 +141,42 @@ public sealed class McpHotSwapProxy : IAsyncDisposable
                         ? pEl.GetRawText()
                         : "{}";
                 }
+                else if (string.Equals(method, "server/discover", StringComparison.Ordinal))
+                {
+                    isPerRequestMsg = true;
+                }
+                else if (string.Equals(method, "subscriptions/listen", StringComparison.Ordinal))
+                {
+                    isPerRequestMsg = true;
+                    isSubscriptionListen = requestIdKey is not null;
+                    if (root.TryGetProperty("params", out var subParams) &&
+                        subParams.ValueKind == JsonValueKind.Object &&
+                        subParams.TryGetProperty("notifications", out var notifObj) &&
+                        notifObj.ValueKind == JsonValueKind.Object &&
+                        notifObj.TryGetProperty("toolsListChanged", out var tlcEl) &&
+                        tlcEl.ValueKind == JsonValueKind.False)
+                    {
+                        wantsToolsListChanged = false;
+                    }
+                }
+                else if (string.Equals(method, "notifications/cancelled", StringComparison.Ordinal) &&
+                         root.TryGetProperty("params", out var cancelParams) &&
+                         cancelParams.ValueKind == JsonValueKind.Object &&
+                         cancelParams.TryGetProperty("requestId", out var cancelIdEl) &&
+                         cancelIdEl.ValueKind != JsonValueKind.Null)
+                {
+                    cancelledRequestIdKey = cancelIdEl.GetRawText();
+                }
+
+                if (!isPerRequestMsg &&
+                    root.TryGetProperty("params", out var paramsEl) &&
+                    paramsEl.ValueKind == JsonValueKind.Object &&
+                    paramsEl.TryGetProperty("_meta", out var metaEl) &&
+                    metaEl.ValueKind == JsonValueKind.Object &&
+                    metaEl.TryGetProperty("io.modelcontextprotocol/protocolVersion", out _))
+                {
+                    isPerRequestMsg = true;
+                }
             }
         }
         catch (JsonException ex)
@@ -139,27 +188,67 @@ public sealed class McpHotSwapProxy : IAsyncDisposable
             _cachedInitializeParamsJson = initializeParamsJson;
         if (string.Equals(method, "notifications/initialized", StringComparison.Ordinal))
             _cachedInitializedNotificationJson = line;
+        if (isPerRequestMsg)
+            _isPerRequestProtocol = true;
+
+        bool trackedAsInFlight = false;
+        bool trackedAsSubscription = false;
+        ActiveSubscription? previousSubscription = null;
+        bool hadPreviousSubscription = false;
 
         await _stateGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (cancelledRequestIdKey is not null)
+            {
+                lock (_inFlightLock)
+                {
+                    _inFlightIds.Remove(cancelledRequestIdKey);
+                    _activeSubscriptions.Remove(cancelledRequestIdKey);
+                }
+            }
+
             bool wasIdle;
             lock (_inFlightLock)
                 wasIdle = _inFlightIds.Count == 0;
 
             bool needsSpawn = _child is null || _child.HasExited;
             bool targetChanged = !needsSpawn && wasIdle && HasTargetChanged();
+            bool swappedOnThisLine = false;
 
             if (needsSpawn || targetChanged)
             {
-                bool isHotSwap = _activeTargetDir is not null && !string.Equals(method, "initialize", StringComparison.Ordinal);
-                await SpawnOrSwapChildLockedAsync(isHotSwap, ct).ConfigureAwait(false);
+                bool hasEstablishedSession = _activeTargetDir is not null && (_cachedInitializeParamsJson is not null || _isPerRequestProtocol);
+                bool isHotSwap = hasEstablishedSession && !string.Equals(method, "initialize", StringComparison.Ordinal);
+                try
+                {
+                    await SpawnOrSwapChildLockedAsync(isHotSwap, ct).ConfigureAwait(false);
+                    swappedOnThisLine = true;
+                }
+                catch (Exception swapEx) when (!needsSpawn && _child is not null && !_child.HasExited && swapEx is not OperationCanceledException)
+                {
+                    Log($"Inline hot-swap failed (keeping previous child alive): {swapEx.Message}");
+                }
             }
 
-            if (requestIdKey is not null)
+            // If we just hot-swapped because the last in-flight request was cancelled, the old child is already gone.
+            if (swappedOnThisLine && cancelledRequestIdKey is not null)
+                return;
+
+            if (isSubscriptionListen && requestIdKey is not null)
+            {
+                lock (_inFlightLock)
+                {
+                    hadPreviousSubscription = _activeSubscriptions.TryGetValue(requestIdKey, out previousSubscription);
+                    _activeSubscriptions[requestIdKey] = new ActiveSubscription(requestIdKey, line, wantsToolsListChanged);
+                }
+                trackedAsSubscription = true;
+            }
+            else if (requestIdKey is not null)
             {
                 lock (_inFlightLock)
                     _inFlightIds.Add(requestIdKey);
+                trackedAsInFlight = true;
             }
 
             if (_child is null || _child.HasExited)
@@ -171,10 +260,23 @@ public sealed class McpHotSwapProxy : IAsyncDisposable
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Log($"Error forwarding host message: {ex.Message}");
-            if (requestIdKey is not null)
+            if (trackedAsInFlight && requestIdKey is not null)
             {
                 lock (_inFlightLock)
                     _inFlightIds.Remove(requestIdKey);
+            }
+            if (trackedAsSubscription && requestIdKey is not null)
+            {
+                lock (_inFlightLock)
+                {
+                    if (hadPreviousSubscription && previousSubscription is not null)
+                        _activeSubscriptions[requestIdKey] = previousSubscription;
+                    else
+                        _activeSubscriptions.Remove(requestIdKey);
+                }
+            }
+            if (requestIdKey is not null)
+            {
                 await SendJsonRpcErrorToHostAsync(requestIdKey, -32603, $"solidedge-mcp-proxy error: {ex.Message}", ct).ConfigureAwait(false);
             }
         }
@@ -192,13 +294,20 @@ public sealed class McpHotSwapProxy : IAsyncDisposable
         using var timer = new PeriodicTimer(_pollInterval);
         while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
         {
-            await TryHotSwapIfIdleAsync(ct).ConfigureAwait(false);
+            try
+            {
+                await TryHotSwapIfIdleAsync(ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Log($"Idle poll error: {ex.Message}");
+            }
         }
     }
 
     private async Task TryHotSwapIfIdleAsync(CancellationToken ct)
     {
-        if (_activeTargetDir is null || _cachedInitializeParamsJson is null)
+        if (_activeTargetDir is null || (_cachedInitializeParamsJson is null && !_isPerRequestProtocol))
             return;
 
         lock (_inFlightLock)
@@ -238,13 +347,12 @@ public sealed class McpHotSwapProxy : IAsyncDisposable
 
     private async Task SpawnOrSwapChildLockedAsync(bool isHotSwap, CancellationToken ct)
     {
-        string resolvedDir = ResolveTargetDirectory(_currentDir);
+        if (!TryResolveTargetDirectory(_currentDir, out string resolvedDir))
+            throw new DirectoryNotFoundException($"Target MCP directory '{_currentDir}' is unavailable.");
+
         string exePath = Path.Combine(resolvedDir, _exeName);
         if (!File.Exists(exePath))
             throw new FileNotFoundException($"Target MCP binary not found at '{exePath}'.", exePath);
-
-        // Stop existing child cleanly before starting the replacement
-        await StopChildLockedAsync().ConfigureAwait(false);
 
         var psi = new ProcessStartInfo(exePath)
         {
@@ -261,33 +369,179 @@ public sealed class McpHotSwapProxy : IAsyncDisposable
         foreach (string arg in _childArgs)
             psi.ArgumentList.Add(arg);
 
-        var proc = Process.Start(psi)
+        // Start and handshake the replacement BEFORE tearing down the working child,
+        // so a broken/crashing new build never kills the active session or commits _activeTargetDir.
+        var newProc = Process.Start(psi)
             ?? throw new InvalidOperationException($"Failed to start '{exePath}'.");
 
-        var state = new ChildState();
-        _child = proc;
-        _childState = state;
+        var newState = new ChildState();
         string? previousDir = _activeTargetDir;
-        _activeTargetDir = resolvedDir;
-
         Log(isHotSwap
-            ? $"Hot-swapping child: '{previousDir}' -> '{resolvedDir}' (PID {proc.Id})"
-            : $"Started child: '{resolvedDir}' (PID {proc.Id})");
+            ? $"Starting replacement child: '{previousDir}' -> '{resolvedDir}' (PID {newProc.Id})"
+            : $"Started child: '{resolvedDir}' (PID {newProc.Id})");
 
-        // Forward child stderr immediately so diagnostics stay visible
-        _ = Task.Run(() => PumpChildStderrAsync(proc), CancellationToken.None);
+        newState.StderrPumpTask = Task.Run(() => PumpChildStderrAsync(newProc), CancellationToken.None);
 
-        if (isHotSwap && _cachedInitializeParamsJson is not null)
+        var deferredHostLines = new List<string>();
+        var rejectedSubIds = new List<string>();
+        ActiveSubscription[] replayedSubs = [];
+
+        if (isHotSwap)
         {
-            await ReplayInitializeHandshakeAsync(proc, ct).ConfigureAwait(false);
-            Interlocked.Increment(ref _swapCount);
-            await WriteHostLineAsync("""{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}""", ct).ConfigureAwait(false);
+            try
+            {
+                if (_cachedInitializeParamsJson is not null)
+                {
+                    await ReplayInitializeHandshakeAsync(newProc, deferredHostLines, ct).ConfigureAwait(false);
+                }
+                else if (_isPerRequestProtocol)
+                {
+                    lock (_inFlightLock)
+                        replayedSubs = [.. _activeSubscriptions.Values];
+
+                    if (replayedSubs.Length > 0)
+                        await ReplaySubscriptionsAsync(newProc, replayedSubs, deferredHostLines, rejectedSubIds, ct).ConfigureAwait(false);
+                }
+            }
+            catch
+            {
+                await StopProcessAndPumpsAsync(newProc, newState).ConfigureAwait(false);
+                throw;
+            }
         }
 
-        _ = Task.Run(() => PumpChildStdoutAsync(proc, state), CancellationToken.None);
+        // Replacement is ready — now cleanly stop previous child and commit the swap.
+        await StopChildLockedAsync().ConfigureAwait(false);
+
+        _child = newProc;
+        _childState = newState;
+        _activeTargetDir = resolvedDir;
+
+        if (rejectedSubIds.Count > 0)
+        {
+            lock (_inFlightLock)
+            {
+                foreach (string id in rejectedSubIds)
+                    _activeSubscriptions.Remove(id);
+            }
+        }
+
+        if (isHotSwap)
+        {
+            Interlocked.Increment(ref _swapCount);
+
+            foreach (string deferred in deferredHostLines)
+                await WriteHostLineAsync(deferred, ct).ConfigureAwait(false);
+
+            if (_cachedInitializeParamsJson is not null)
+            {
+                await WriteHostLineAsync("""{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}""", ct).ConfigureAwait(false);
+            }
+            else if (_isPerRequestProtocol)
+            {
+                if (replayedSubs.Length == 0)
+                {
+                    // No active subscriptions at all — emit unscoped notification.
+                    await WriteHostLineAsync("""{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}""", ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    var rejectedSet = rejectedSubIds.Count > 0
+                        ? new HashSet<string>(rejectedSubIds, StringComparer.Ordinal)
+                        : null;
+                    foreach (var sub in replayedSubs)
+                    {
+                        if (rejectedSet is not null && rejectedSet.Contains(sub.RawIdJson))
+                            continue;
+                        if (!sub.WantsToolsListChanged)
+                            continue;
+                        string notif = $"{{\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\",\"params\":{{\"_meta\":{{\"io.modelcontextprotocol/subscriptionId\":{sub.RawIdJson}}}}}}}";
+                        await WriteHostLineAsync(notif, ct).ConfigureAwait(false);
+                    }
+                }
+            }
+        }
+
+        newState.StdoutPumpTask = Task.Run(() => PumpChildStdoutAsync(newProc, newState), CancellationToken.None);
     }
 
-    private async Task ReplayInitializeHandshakeAsync(Process proc, CancellationToken ct)
+    private async Task ReplaySubscriptionsAsync(
+        Process proc,
+        ActiveSubscription[] subscriptions,
+        List<string> deferredHostLines,
+        List<string> rejectedSubIds,
+        CancellationToken ct)
+    {
+        foreach (var sub in subscriptions)
+        {
+            await proc.StandardInput.WriteLineAsync(sub.RawRequestJson.AsMemory(), ct).ConfigureAwait(false);
+            await proc.StandardInput.FlushAsync(ct).ConfigureAwait(false);
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(10));
+
+            while (true)
+            {
+                string? line = await proc.StandardOutput.ReadLineAsync(timeoutCts.Token).ConfigureAwait(false);
+                if (line is null)
+                    throw new InvalidOperationException($"New child process exited before acknowledging replayed subscription {sub.RawIdJson}.");
+                if (string.IsNullOrWhiteSpace(line))
+                    continue;
+
+                bool matchedAck = false;
+                bool matchedErrorOrResponse = false;
+                try
+                {
+                    using var doc = JsonDocument.Parse(line);
+                    var root = doc.RootElement;
+                    if (root.ValueKind == JsonValueKind.Object)
+                    {
+                        if (root.TryGetProperty("method", out var mEl) &&
+                            mEl.ValueKind == JsonValueKind.String &&
+                            string.Equals(mEl.GetString(), "notifications/subscriptions/acknowledged", StringComparison.Ordinal) &&
+                            root.TryGetProperty("params", out var pEl) &&
+                            pEl.ValueKind == JsonValueKind.Object &&
+                            pEl.TryGetProperty("_meta", out var metaEl) &&
+                            metaEl.ValueKind == JsonValueKind.Object &&
+                            metaEl.TryGetProperty("io.modelcontextprotocol/subscriptionId", out var subIdEl) &&
+                            string.Equals(subIdEl.GetRawText(), sub.RawIdJson, StringComparison.Ordinal))
+                        {
+                            matchedAck = true;
+                        }
+                        else if (root.TryGetProperty("id", out var idEl) &&
+                                 idEl.ValueKind != JsonValueKind.Null &&
+                                 !root.TryGetProperty("method", out _) &&
+                                 string.Equals(idEl.GetRawText(), sub.RawIdJson, StringComparison.Ordinal))
+                        {
+                            matchedErrorOrResponse = true;
+                        }
+                    }
+                }
+                catch (JsonException) { }
+
+                if (matchedAck)
+                {
+                    Log($"Replayed subscription {sub.RawIdJson} acknowledged by new child (suppressed duplicate ack).");
+                    break;
+                }
+
+                if (matchedErrorOrResponse)
+                {
+                    rejectedSubIds.Add(sub.RawIdJson);
+                    deferredHostLines.Add(line);
+                    Log($"Replayed subscription {sub.RawIdJson} was rejected/closed by new child; forwarding response to host.");
+                    break;
+                }
+
+                deferredHostLines.Add(line);
+            }
+        }
+    }
+
+    private async Task ReplayInitializeHandshakeAsync(
+        Process proc,
+        List<string> deferredHostLines,
+        CancellationToken ct)
     {
         string synthId = $"\"__proxy_reinit_{Interlocked.Increment(ref _reinitSeq)}\"";
         string initMsg = $"{{\"jsonrpc\":\"2.0\",\"id\":{synthId},\"method\":\"initialize\",\"params\":{_cachedInitializeParamsJson}}}";
@@ -309,17 +563,19 @@ public sealed class McpHotSwapProxy : IAsyncDisposable
             try
             {
                 using var doc = JsonDocument.Parse(line);
-                if (doc.RootElement.ValueKind == JsonValueKind.Object &&
-                    doc.RootElement.TryGetProperty("id", out var idEl) &&
+                var root = doc.RootElement;
+                if (root.ValueKind == JsonValueKind.Object &&
+                    root.TryGetProperty("id", out var idEl) &&
                     string.Equals(idEl.GetRawText(), synthId, StringComparison.Ordinal))
                 {
+                    if (root.TryGetProperty("error", out var errEl))
+                        throw new InvalidOperationException($"Replacement child rejected replayed initialize: {errEl.GetRawText()}");
                     break; // Handshake complete; consume synthetic initialize response
                 }
             }
             catch (JsonException) { }
 
-            // Any server notification emitted during init can be forwarded cleanly
-            await WriteHostLineAsync(line, ct).ConfigureAwait(false);
+            deferredHostLines.Add(line);
         }
 
         string initializedNotification = _cachedInitializedNotificationJson
@@ -335,6 +591,8 @@ public sealed class McpHotSwapProxy : IAsyncDisposable
             while (true)
             {
                 string? line = await proc.StandardOutput.ReadLineAsync().ConfigureAwait(false);
+                if (state.IntentionalStop)
+                    break;
                 if (line is null)
                     break;
                 if (string.IsNullOrWhiteSpace(line))
@@ -363,6 +621,7 @@ public sealed class McpHotSwapProxy : IAsyncDisposable
                     lock (_inFlightLock)
                     {
                         _inFlightIds.Remove(responseIdKey);
+                        _activeSubscriptions.Remove(responseIdKey);
                         becameIdle = _inFlightIds.Count == 0;
                     }
                 }
@@ -412,8 +671,11 @@ public sealed class McpHotSwapProxy : IAsyncDisposable
             {
                 string? line = await proc.StandardError.ReadLineAsync().ConfigureAwait(false);
                 if (line is null) break;
-                await _log.WriteLineAsync(line).ConfigureAwait(false);
-                await _log.FlushAsync().ConfigureAwait(false);
+                lock (_logLock)
+                {
+                    _log.WriteLine(line);
+                    _log.Flush();
+                }
             }
         }
         catch { }
@@ -432,15 +694,17 @@ public sealed class McpHotSwapProxy : IAsyncDisposable
         }
     }
 
-    private async Task StopChildLockedAsync()
+    private Task StopChildLockedAsync()
     {
         Process? proc = _child;
         ChildState? state = _childState;
         _child = null;
         _childState = null;
-        if (proc is null)
-            return;
+        return proc is null ? Task.CompletedTask : StopProcessAndPumpsAsync(proc, state);
+    }
 
+    private static async Task StopProcessAndPumpsAsync(Process proc, ChildState? state)
+    {
         if (state is not null)
             state.IntentionalStop = true;
         try
@@ -457,10 +721,23 @@ public sealed class McpHotSwapProxy : IAsyncDisposable
             }
         }
         catch { }
-        finally
+
+        if (state is not null)
         {
-            proc.Dispose();
+            var pumps = new List<Task>(2);
+            if (state.StdoutPumpTask is not null) pumps.Add(state.StdoutPumpTask);
+            if (state.StderrPumpTask is not null) pumps.Add(state.StderrPumpTask);
+            if (pumps.Count > 0)
+            {
+                try
+                {
+                    await Task.WhenAll(pumps).WaitAsync(TimeSpan.FromMilliseconds(500)).ConfigureAwait(false);
+                }
+                catch { }
+            }
         }
+
+        try { proc.Dispose(); } catch { }
     }
 
     private bool HasTargetChanged()
@@ -469,8 +746,40 @@ public sealed class McpHotSwapProxy : IAsyncDisposable
             return false;
         try
         {
-            string resolved = ResolveTargetDirectory(_currentDir);
+            if (!TryResolveTargetDirectory(_currentDir, out string resolved))
+                return false;
+            if (!File.Exists(Path.Combine(resolved, _exeName)))
+                return false;
             return !string.Equals(resolved, _activeTargetDir, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static bool TryResolveTargetDirectory(string currentDir, out string resolvedDir)
+    {
+        resolvedDir = string.Empty;
+        try
+        {
+            string full = Path.GetFullPath(currentDir);
+            if (!Directory.Exists(full))
+                return false;
+
+            var info = new DirectoryInfo(full);
+            FileSystemInfo? resolved = info.ResolveLinkTarget(returnFinalTarget: true);
+            if (resolved is not null)
+            {
+                string target = Path.TrimEndingDirectorySeparator(Path.GetFullPath(resolved.FullName));
+                if (!Directory.Exists(target))
+                    return false;
+                resolvedDir = target;
+                return true;
+            }
+
+            resolvedDir = Path.TrimEndingDirectorySeparator(full);
+            return true;
         }
         catch
         {
@@ -480,16 +789,9 @@ public sealed class McpHotSwapProxy : IAsyncDisposable
 
     public static string ResolveTargetDirectory(string currentDir)
     {
-        string full = Path.GetFullPath(currentDir);
-        try
-        {
-            var info = new DirectoryInfo(full);
-            FileSystemInfo? resolved = info.ResolveLinkTarget(returnFinalTarget: true);
-            if (resolved is not null)
-                return Path.GetFullPath(resolved.FullName).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        }
-        catch { }
-        return full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (TryResolveTargetDirectory(currentDir, out string resolved))
+            return resolved;
+        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(currentDir));
     }
 
     private async Task WriteHostLineAsync(string line, CancellationToken ct)
@@ -517,8 +819,11 @@ public sealed class McpHotSwapProxy : IAsyncDisposable
     {
         try
         {
-            _log.WriteLine($"[solidedge-mcp-proxy] {message}");
-            _log.Flush();
+            lock (_logLock)
+            {
+                _log.WriteLine($"[solidedge-mcp-proxy] {message}");
+                _log.Flush();
+            }
         }
         catch { }
     }
@@ -528,6 +833,10 @@ public sealed class McpHotSwapProxy : IAsyncDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
         await _disposeCts.CancelAsync().ConfigureAwait(false);
+        if (_pollTask is not null)
+        {
+            try { await _pollTask.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); } catch { }
+        }
         await StopChildAsync().ConfigureAwait(false);
         _disposeCts.Dispose();
     }

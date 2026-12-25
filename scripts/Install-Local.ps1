@@ -128,29 +128,133 @@ if (Test-Path -LiteralPath $currentLink) {
 New-Item -ItemType Junction -Path $currentLink -Target $targetDir | Out-Null
 Write-Host "Updated junction: $currentLink -> $targetDir" -ForegroundColor Green
 
-# Install the permanent hot-swapping stdio proxy once (or when -UpdateProxy is requested)
+# Install/update the permanent hot-swapping stdio proxy.
+# - Filter running proxy processes strictly to executables living under $proxyDir.
+# - Whenever a matching proxy process is running, stage to a temp directory and swap via
+#   rename-aside (.old with unique GUID) with rollback on partial failure.
 $proxyDir = Join-Path $InstallRoot "proxy"
 $proxyExe = Join-Path $proxyDir "solidedge-mcp-proxy.exe"
-if ((Test-Path -LiteralPath $proxyProjectPath) -and ($UpdateProxy -or -not (Test-Path -LiteralPath $proxyExe))) {
-    Write-Host "Publishing hot-swap stdio proxy -> $proxyDir" -ForegroundColor Cyan
-    New-Item -ItemType Directory -Path $proxyDir -Force | Out-Null
-    $proxyPublishArgs = @(
-        "publish", $proxyProjectPath,
-        "-c", $Configuration,
-        "-r", "win-x64",
-        "-o", $proxyDir,
-        "--nologo", "-v", "q"
-    )
-    if ($SelfContained) {
-        $proxyPublishArgs += @("--self-contained", "true", "-p:PublishSingleFile=true", "-p:IncludeNativeLibrariesForSelfExtract=true")
+$normalizedProxyDir = [System.IO.Path]::GetFullPath($proxyDir).TrimEnd('\') + '\'
+$runningProxies = @(Get-Process -Name "solidedge-mcp-proxy" -ErrorAction SilentlyContinue | Where-Object {
+    try {
+        $procPath = $_.Path
+        if ([string]::IsNullOrWhiteSpace($procPath)) { return $true }
+        [System.IO.Path]::GetFullPath($procPath).StartsWith($normalizedProxyDir, [StringComparison]::OrdinalIgnoreCase)
+    } catch {
+        # Conservatively treat unreadable process path as matching
+        return $true
+    }
+})
+$proxyRunning = $runningProxies.Count -gt 0
+
+if (Test-Path -LiteralPath $proxyProjectPath) {
+    $shouldPublishProxy = $UpdateProxy -or (-not (Test-Path -LiteralPath $proxyExe)) -or (-not $proxyRunning)
+    if ($shouldPublishProxy) {
+        New-Item -ItemType Directory -Path $proxyDir -Force | Out-Null
+        # Clean up any leftover .old files from a previous staged upgrade (best-effort)
+        Get-ChildItem -LiteralPath $proxyDir -Filter "*.old" -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+            try { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop } catch { }
+        }
+
+        $stagingDir = if ($proxyRunning) {
+            Join-Path $InstallRoot ("proxy-staging-" + [Guid]::NewGuid().ToString("N"))
+        } else {
+            $proxyDir
+        }
+
+        Write-Host "Publishing hot-swap stdio proxy -> $stagingDir" -ForegroundColor Cyan
+        New-Item -ItemType Directory -Path $stagingDir -Force | Out-Null
+        $proxyPublishArgs = @(
+            "publish", $proxyProjectPath,
+            "-c", $Configuration,
+            "-r", "win-x64",
+            "-o", $stagingDir,
+            "--nologo", "-v", "q"
+        )
+        if ($SelfContained) {
+            $proxyPublishArgs += @("--self-contained", "true", "-p:PublishSingleFile=true", "-p:IncludeNativeLibrariesForSelfExtract=true")
+        } else {
+            $proxyPublishArgs += @("--self-contained", "false")
+        }
+        & dotnet @proxyPublishArgs
+        if ($LASTEXITCODE -ne 0) {
+            if ($stagingDir -ne $proxyDir -and (Test-Path -LiteralPath $stagingDir)) {
+                try { Remove-Item -LiteralPath $stagingDir -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+            }
+            throw "dotnet publish for CadMcp.Proxy failed with exit code $LASTEXITCODE."
+        }
+
+        $stagedProxyExe = Join-Path $stagingDir "solidedge-mcp-proxy.exe"
+        if (-not (Test-Path -LiteralPath $stagedProxyExe)) {
+            if ($stagingDir -ne $proxyDir -and (Test-Path -LiteralPath $stagingDir)) {
+                try { Remove-Item -LiteralPath $stagingDir -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+            }
+            throw "Expected published proxy binary not found at '$stagedProxyExe'."
+        }
+
+        if ($stagingDir -ne $proxyDir) {
+            $movedBackups = New-Object System.Collections.Generic.List[hashtable]
+            $copiedNew = New-Object System.Collections.Generic.List[string]
+            try {
+                $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+                $shortId = [Guid]::NewGuid().ToString("N").Substring(0, 8)
+                $stagingFull = [System.IO.Path]::GetFullPath($stagingDir).TrimEnd('\') + '\'
+                foreach ($stagedFile in Get-ChildItem -LiteralPath $stagingDir -Recurse -File) {
+                    $relPath = [System.IO.Path]::GetFullPath($stagedFile.FullName).Substring($stagingFull.Length)
+                    $destFile = Join-Path $proxyDir $relPath
+                    $destDir = Split-Path -Parent $destFile
+                    if (-not (Test-Path -LiteralPath $destDir)) {
+                        New-Item -ItemType Directory -Path $destDir -Force | Out-Null
+                    }
+                    if (Test-Path -LiteralPath $destFile) {
+                        try {
+                            Copy-Item -LiteralPath $stagedFile.FullName -Destination $destFile -Force -ErrorAction Stop
+                        } catch {
+                            # Rename locked file aside with unique suffix so the new binary lands at the canonical path
+                            $oldPath = "$destFile.$stamp.$shortId.old"
+                            Move-Item -LiteralPath $destFile -Destination $oldPath -Force -ErrorAction Stop
+                            $movedBackups.Add(@{ Original = $destFile; Backup = $oldPath })
+                            Copy-Item -LiteralPath $stagedFile.FullName -Destination $destFile -Force -ErrorAction Stop
+                        }
+                    } else {
+                        Copy-Item -LiteralPath $stagedFile.FullName -Destination $destFile -Force -ErrorAction Stop
+                        $copiedNew.Add($destFile)
+                    }
+                }
+                if (-not (Test-Path -LiteralPath $proxyExe)) {
+                    throw "Expected proxy binary missing at '$proxyExe' after staged swap."
+                }
+                Write-Host "Staged hot-swap proxy update into '$proxyDir'. Restart your MCP client once to load the updated proxy binary." -ForegroundColor Yellow
+            } catch {
+                # Roll back newly copied files and moved backups on partial failure
+                foreach ($newFile in $copiedNew) {
+                    try { if (Test-Path -LiteralPath $newFile) { Remove-Item -LiteralPath $newFile -Force -ErrorAction SilentlyContinue } } catch { }
+                }
+                foreach ($entry in $movedBackups) {
+                    try {
+                        if (Test-Path -LiteralPath $entry.Original) { Remove-Item -LiteralPath $entry.Original -Force -ErrorAction SilentlyContinue }
+                        if (Test-Path -LiteralPath $entry.Backup) { Move-Item -LiteralPath $entry.Backup -Destination $entry.Original -Force -ErrorAction SilentlyContinue }
+                    } catch { }
+                }
+                throw "Failed to swap updated proxy into '$proxyDir' while proxy is running (rolled back partial changes). Close MCP sessions and re-run Install-Local.ps1 -UpdateProxy. Detail: $($_.Exception.Message)"
+            } finally {
+                if (Test-Path -LiteralPath $stagingDir) {
+                    try { Remove-Item -LiteralPath $stagingDir -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+                }
+            }
+        } else {
+            if (-not (Test-Path -LiteralPath $proxyExe)) {
+                throw "Expected proxy binary missing at '$proxyExe' after publish."
+            }
+            $proxyVerOut = & $proxyExe --version
+            if ($LASTEXITCODE -ne 0) {
+                throw "Verification failed: '$proxyExe --version' exited with code $LASTEXITCODE."
+            }
+            Write-Host "Hot-swap proxy ready & verified: $proxyExe ($proxyVerOut)" -ForegroundColor Green
+        }
     } else {
-        $proxyPublishArgs += @("--self-contained", "false")
+        Write-Host "Note: solidedge-mcp-proxy is currently running; leaving proxy binary untouched. Run 'scripts\Install-Local.ps1 -UpdateProxy' to stage an updated proxy binary." -ForegroundColor Yellow
     }
-    & dotnet @proxyPublishArgs
-    if ($LASTEXITCODE -ne 0) {
-        throw "dotnet publish for CadMcp.Proxy failed with exit code $LASTEXITCODE."
-    }
-    Write-Host "Hot-swap proxy ready: $proxyExe" -ForegroundColor Green
 }
 
 # Ensure $currentLink is ahead of %USERPROFILE%\.dotnet\tools in User PATH

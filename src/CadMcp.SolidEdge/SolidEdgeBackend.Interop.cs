@@ -543,10 +543,19 @@ public sealed partial class SolidEdgeBackend
     private static extern bool IsIconic(nint hWnd);
 
     public Task<ExportResult> ExportAsync(string outputPath, CadExportFormat format, CancellationToken ct = default) =>
+        ExportAsync(outputPath, format, chordToleranceMm: null, angleToleranceDeg: null, ct);
+
+    public Task<ExportResult> ExportAsync(
+        string outputPath,
+        CadExportFormat format,
+        double? chordToleranceMm,
+        double? angleToleranceDeg,
+        CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
             if (string.IsNullOrWhiteSpace(outputPath))
                 throw new ArgumentException("Output path cannot be empty.", nameof(outputPath));
+            FacetMeshExporter.ValidateToleranceParameters(chordToleranceMm, angleToleranceDeg);
             string seExt = format switch
             {
                 CadExportFormat.ParasolidText => ".x_t",
@@ -576,7 +585,25 @@ public sealed partial class SolidEdgeBackend
 
             long bytes;
             string notes;
-            if (format == CadExportFormat.Dxf)
+            if (format is CadExportFormat.ThreeMf or CadExportFormat.Stl or CadExportFormat.Obj)
+            {
+                double reqChord = chordToleranceMm ?? FacetMeshExporter.DefaultChordToleranceMm;
+                double reqAngle = angleToleranceDeg ?? FacetMeshExporter.DefaultAngleToleranceDeg;
+                var (bodies, minEffectiveChordMm, maxEffectiveChordMm) = FacetMeshExporter.ExtractDocumentFacets((object)doc, reqChord, reqAngle, _logger);
+                MeshExportSummary summary = format switch
+                {
+                    CadExportFormat.ThreeMf => FacetMeshExporter.WriteThreeMf(full, bodies, minEffectiveChordMm),
+                    CadExportFormat.Stl => FacetMeshExporter.WriteBinaryStl(full, bodies, minEffectiveChordMm),
+                    CadExportFormat.Obj => FacetMeshExporter.WriteObj(full, bodies, minEffectiveChordMm),
+                    _ => throw new InvalidOperationException($"Unexpected mesh format: {format}.")
+                };
+                bytes = ReferenceResolver.EnsureNonEmptyFile(full, $"Export({format})");
+                string chordReport = Math.Abs(maxEffectiveChordMm - minEffectiveChordMm) < 1e-6
+                    ? $"{minEffectiveChordMm:G4}"
+                    : $"{minEffectiveChordMm:G4}..{maxEffectiveChordMm:G4}";
+                notes = $"Exported {format} via Body.GetFacetData (units=mm, bodies={summary.BodyCount}, verts={summary.VertexCount}, tris={summary.TriangleCount}, effectiveChordTolMm={chordReport}, requestedChordMm={reqChord:G4}, requestedAngleDeg={reqAngle:G4}).";
+            }
+            else if (format == CadExportFormat.Dxf)
             {
                 int docType = Convert.ToInt32(doc.Type);
                 DxfEntitiesSummary? dxfSummary = null;

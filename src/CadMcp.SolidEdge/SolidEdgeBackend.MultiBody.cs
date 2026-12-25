@@ -215,11 +215,12 @@ public sealed partial class SolidEdgeBackend
             "PAR" or "PART" => ".par",
             "THREEMF" or "3MF" => ".3mf",
             "STL" => ".stl",
+            "OBJ" => ".obj",
             "STEP" or "STP" => ".stp",
             "PARASOLIDTEXT" or "X_T" => ".x_t",
             "PARASOLIDBINARY" or "X_B" => ".x_b",
             _ => throw new ArgumentException(
-                $"Unsupported split exportFormat '{exportFormat}'. Expected Par, ThreeMf (.3mf), Stl (.stl), Step (.stp), ParasolidText (.x_t), or ParasolidBinary (.x_b).",
+                $"Unsupported split exportFormat '{exportFormat}'. Expected Par, ThreeMf (.3mf), Stl (.stl), Obj (.obj), Step (.stp), ParasolidText (.x_t), or ParasolidBinary (.x_b).",
                 nameof(exportFormat))
         };
     }
@@ -232,10 +233,23 @@ public sealed partial class SolidEdgeBackend
         string? exportPrefix = null,
         string? exportFormat = null,
         CancellationToken ct = default) =>
+        SplitBodyAsync(bodyNameOrIndex, splitPlane, planeOffsetMm, exportDirectory, exportPrefix, exportFormat, chordToleranceMm: null, angleToleranceDeg: null, ct);
+
+    public Task<OperationResult> SplitBodyAsync(
+        string bodyNameOrIndex,
+        PlaneReference splitPlane,
+        double planeOffsetMm,
+        string? exportDirectory,
+        string? exportPrefix,
+        string? exportFormat,
+        double? chordToleranceMm,
+        double? angleToleranceDeg,
+        CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
             if (!double.IsFinite(planeOffsetMm))
                 throw new ArgumentException("Plane offset must be a finite number.", nameof(planeOffsetMm));
+            FacetMeshExporter.ValidateToleranceParameters(chordToleranceMm, angleToleranceDeg);
 
             string? normalizedExportDir = string.IsNullOrWhiteSpace(exportDirectory) || string.Equals(exportDirectory.Trim(), "null", StringComparison.OrdinalIgnoreCase)
                 ? null
@@ -314,10 +328,41 @@ public sealed partial class SolidEdgeBackend
                         dynamic bm = doc.Models.Item(idx);
                         string bName = ComInterop.TryGetName((object)bm, $"Body_{idx}");
                         string outPath = Path.Combine(outDir, $"{safePrefix}_part{partNum}{exportExt}");
+                        bool isMeshExport =
+                            exportExt.Equals(".3mf", StringComparison.OrdinalIgnoreCase) ||
+                            exportExt.Equals(".stl", StringComparison.OrdinalIgnoreCase) ||
+                            exportExt.Equals(".obj", StringComparison.OrdinalIgnoreCase);
+
+                        long bytes;
+                        if (isMeshExport)
+                        {
+                            double reqChord = chordToleranceMm ?? FacetMeshExporter.DefaultChordToleranceMm;
+                            double reqAngle = angleToleranceDeg ?? FacetMeshExporter.DefaultAngleToleranceDeg;
+                            var (meshBody, effectiveChordMm) = FacetMeshExporter.ExtractSingleModelFacets((object)bm, bName, reqChord, reqAngle, _logger);
+                            MeshExportSummary summary = exportExt.ToLowerInvariant() switch
+                            {
+                                ".3mf" => FacetMeshExporter.WriteThreeMf(outPath, [meshBody], effectiveChordMm),
+                                ".stl" => FacetMeshExporter.WriteBinaryStl(outPath, [meshBody], effectiveChordMm),
+                                ".obj" => FacetMeshExporter.WriteObj(outPath, [meshBody], effectiveChordMm),
+                                _ => throw new InvalidOperationException($"Unexpected mesh extension: {exportExt}.")
+                            };
+                            bytes = ReferenceResolver.EnsureNonEmptyFile(outPath, $"SplitBody.Export({bName})");
+                            exportedFiles.Add(new
+                            {
+                                BodyIndex = idx,
+                                BodyName = bName,
+                                FilePath = outPath,
+                                Bytes = bytes,
+                                Vertices = summary.VertexCount,
+                                Triangles = summary.TriangleCount,
+                                EffectiveChordToleranceMm = summary.EffectiveChordToleranceMm
+                            });
+                            continue;
+                        }
+
                         if (File.Exists(outPath))
                             File.Delete(outPath);
 
-                        long bytes;
                         if (exportExt.Equals(".x_t", StringComparison.OrdinalIgnoreCase))
                         {
                             ComInterop.Invoke((object)bm, "SaveBody", _logger, outPath, SeConstants.SeSaveBodyAsParasolidText);
@@ -332,7 +377,7 @@ public sealed partial class SolidEdgeBackend
                         {
                             // Export the individual body as lossless Parasolid (.x_t), import into a fresh Part as a
                             // self-contained active design body (avoiding SaveBodyAsPartDocument's empty/locked PartCopy
-                            // documents — issue #53), verify body geometry, SaveAs to target format (.par/.3mf/.stl/.stp),
+                            // documents — issue #53), verify body geometry, SaveAs to target format (.par/.stp),
                             // and close the temporary document cleanly.
                             string tempXt = Path.Combine(outDir, $"{safePrefix}._split_tmp_{partNum}_{Guid.NewGuid():N}.x_t");
                             dynamic? tempDoc = null;
