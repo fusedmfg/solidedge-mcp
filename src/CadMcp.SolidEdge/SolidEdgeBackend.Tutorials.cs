@@ -42,43 +42,28 @@ public sealed partial class SolidEdgeBackend
             ReferenceResolver.EnsureOrderedMode(doc);
             dynamic refPlane = ReferenceResolver.ResolveRefPlane(doc, request.Plane, request.PlaneOffsetMm);
 
-            dynamic profileSet = doc.ProfileSets.Add();
-            dynamic profile = profileSet.Profiles.Add(refPlane);
+            var builder = SketchProfileBuilder.Begin(doc, refPlane, _logger);
+            BuiltProfile built;
+            string featName;
             int totalSegments = 0;
-
-            foreach (var loop in loops)
+            try
             {
-                dynamic? firstLine = null;
-                dynamic? prevLine = null;
-                for (int i = 0; i < loop.Count; i++)
+                foreach (var loop in loops)
                 {
-                    var p1 = loop[i];
-                    var p2 = loop[(i + 1) % loop.Count];
-                    dynamic line = profile.Lines2d.AddBy2Points(
-                        SeConstants.MmToM(p1.X), SeConstants.MmToM(p1.Y),
-                        SeConstants.MmToM(p2.X), SeConstants.MmToM(p2.Y));
-                    firstLine ??= line;
-                    if (prevLine is not null)
-                        profile.Relations2d.AddKeypoint(prevLine, SeConstants.IgLineEnd, line, SeConstants.IgLineStart);
-                    prevLine = line;
-                    totalSegments++;
+                    builder.AddClosedPolygon(loop);
+                    totalSegments += loop.Count;
                 }
-                if (prevLine is not null && firstLine is not null)
-                    profile.Relations2d.AddKeypoint(prevLine, SeConstants.IgLineEnd, firstLine, SeConstants.IgLineStart);
-            }
 
-            int endStatus = (int)profile.End(SeConstants.IgProfileClosed);
-            if (endStatus != 0)
+                built = builder.CompleteClosed("Text", allowNested: loops.Count > 1);
+                featName = ExtrudeProfileInternal(doc, built.Profile, request.DepthMm, request.Direction, request.IsCutout);
+            }
+            catch
             {
-                _logger.LogDebug("Text profile.End(IgProfileClosed) returned {Status}; retrying with IgProfileClosed|IgProfileAllowNested.", endStatus);
-                endStatus = (int)profile.End(SeConstants.IgProfileClosed | SeConstants.IgProfileAllowNested);
+                builder.DeleteProfileSet();
+                throw;
             }
-            if (endStatus != 0)
-                throw new InvalidOperationException($"Text profile for '{request.Text}' failed validation (Profile.End status={endStatus}).");
 
-            string featName = ExtrudeProfileInternal(doc, profile, request.DepthMm, request.Direction, request.IsCutout);
-            try { profile.Visible = false; } catch (Exception ex) { _logger.LogDebug(ex, "Could not hide text profile."); }
-            try { profileSet.Visible = false; } catch (Exception ex) { _logger.LogDebug(ex, "Could not hide text profileSet."); }
+            built.Hide();
             ReferenceResolver.FitActiveView(doc);
 
             return new OperationResult(
@@ -86,6 +71,34 @@ public sealed partial class SolidEdgeBackend
                 $"{(request.IsCutout ? "Engraved" : "Extruded")} 3D text \"{request.Text}\" ({effectiveFont}, {request.HeightMm:F1} mm high × {request.DepthMm:F2} mm deep, {loops.Count} loops).",
                 featName,
                 new { LoopCount = loops.Count, SegmentCount = totalSegments, FontName = effectiveFont, request.HeightMm, request.DepthMm });
+        }, ct);
+
+    internal Task<int> CountVisibleProfilesAsync(CancellationToken ct = default) =>
+        _session.RunOnStaAsync(() =>
+        {
+            dynamic doc = GetActiveDoc();
+            int visibleCount = 0;
+            dynamic profileSets = doc.ProfileSets;
+            int setCount = (int)profileSets.Count;
+            for (int si = 1; si <= setCount; si++)
+            {
+                dynamic ps = profileSets.Item(si);
+                dynamic profiles = ps.Profiles;
+                int profCount = (int)profiles.Count;
+                for (int pi = 1; pi <= profCount; pi++)
+                {
+                    try
+                    {
+                        if (Convert.ToBoolean(profiles.Item(pi).Visible))
+                            visibleCount++;
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogDebug(ex, "Could not read ProfileSet[{Set}].Profiles[{Prof}].Visible.", si, pi);
+                    }
+                }
+            }
+            return visibleCount;
         }, ct);
 
     // === G3: Composite 2D Sketch Extrusion / Cutout (Lines + Circular Arcs + Circles) ===
@@ -215,8 +228,7 @@ public sealed partial class SolidEdgeBackend
 
             int? profileSideOverride = ResolveSketchProfileSide(request.Segments, request.IsCutout, request.ProfileSide);
             string featName = ExtrudeProfileInternal(doc, profile, request.DepthMm, request.Direction, request.IsCutout, profileSideOverride);
-            try { profile.Visible = false; } catch (Exception ex) { _logger.LogDebug(ex, "Could not hide composite sketch profile."); }
-            try { profileSet.Visible = false; } catch (Exception ex) { _logger.LogDebug(ex, "Could not hide composite sketch profileSet."); }
+            SketchProfileBuilder.HideProfileSet((object)profile, _logger);
             ReferenceResolver.FitActiveView(doc);
 
             return new OperationResult(

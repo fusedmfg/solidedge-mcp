@@ -127,8 +127,7 @@ public sealed partial class SolidEdgeBackend
                     throw new InvalidOperationException($"Solid Edge rejected naming standalone sketch '{requestedName}' (actual name: '{readBack}').");
             }
 
-            try { profile.Visible = visible; }
-            catch (Exception ex) { _logger.LogDebug(ex, "Could not set Profile.Visible on sketch '{Label}'.", label); }
+            SketchProfileBuilder.SetProfileSetVisible((object)profile, visible, _logger);
 
             string actualName = ComInterop.TryGetName(sketch, string.IsNullOrWhiteSpace(name) ? label : name.Trim());
             return (actualName, loopCount, totalPts);
@@ -541,9 +540,7 @@ public sealed partial class SolidEdgeBackend
                         dynamic profile = profileObj;
                         string featName = ExtrudeProfileInternal(doc, profile, request.DepthMm, request.Direction, request.IsCutout);
                         if (request.HideSketchesAfter)
-                        {
-                            try { profile.Visible = false; } catch { /* best effort */ }
-                        }
+                            SketchProfileBuilder.HideProfileSet((object)profile, _logger);
                         createdFeatures.Add(featName);
                     }
                     catch (Exception ex) when (request.ContinueOnError && targets.Count > 1)
@@ -685,9 +682,7 @@ public sealed partial class SolidEdgeBackend
             if (request.HideSketchesAfter)
             {
                 foreach (object pObj in profiles)
-                {
-                    try { ((dynamic)pObj).Visible = false; } catch { /* best effort */ }
-                }
+                    SketchProfileBuilder.HideProfileSet(pObj, _logger);
             }
 
             ReferenceResolver.FitActiveView(doc);
@@ -894,7 +889,7 @@ public sealed partial class SolidEdgeBackend
                     dynamic prof = profileObj;
                     bool wasVis = Convert.ToBoolean(prof.Visible);
                     prevVisible[i] = wasVis;
-                    if (!wasVis) prof.Visible = true;
+                    if (!wasVis) SketchProfileBuilder.SetProfileSetVisible(profileObj, visible: true, _logger);
                 }
                 catch (Exception ex)
                 {
@@ -999,10 +994,7 @@ public sealed partial class SolidEdgeBackend
                 {
                     bool? targetVis = (succeeded && request.HideSketchesAfter) ? false : prevVisible[i];
                     if (targetVis.HasValue)
-                    {
-                        try { ((dynamic)sectionObjs[i]).Visible = targetVis.Value; }
-                        catch (Exception ex) { _logger.LogDebug(ex, "Could not restore visibility on sketch '{SketchName}'.", resolvedNames[i]); }
-                    }
+                        SketchProfileBuilder.SetProfileSetVisible(sectionObjs[i], targetVis.Value, _logger);
                 }
             }
         }, ct);

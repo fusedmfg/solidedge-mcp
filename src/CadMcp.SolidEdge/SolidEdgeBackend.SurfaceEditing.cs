@@ -97,7 +97,7 @@ public sealed partial class SolidEdgeBackend
                         throw new InvalidOperationException("ProjectCurveToFace produced a construction curve with 0 edges.");
 
                     // Hide helper projection profile; keep projection surface available for SplitFace via ProjectionSurfaceConstructionIndex
-                    try { projProfile.Visible = false; } catch { /* best effort */ }
+                    SketchProfileBuilder.HideProfileSet((object)projProfile, _logger);
                     ReferenceResolver.FitActiveView(doc);
 
                     return new OperationResult(
@@ -213,9 +213,7 @@ public sealed partial class SolidEdgeBackend
                     throw new InvalidOperationException($"SplitFace did not increase body face count (remained {facesAfter}; ensure the splitting tool intersects the target face(s)).");
 
                 if (tempProjProf is not null)
-                {
-                    try { tempProjProf.Visible = false; } catch { /* best effort */ }
-                }
+                    SketchProfileBuilder.HideProfileSet((object)tempProjProf, _logger);
 
                 var newFaceIndices = Enumerable.Range(facesBefore + 1, facesAfter - facesBefore).ToList();
                 ReferenceResolver.FitActiveView(doc);

@@ -213,7 +213,14 @@ public static class GlyphOutlineExtractor
                     cleaned.RemoveAt(cleaned.Count - 1);
 
                 if (cleaned.Count >= 3)
+                {
+                    double area = ComputeSignedArea(cleaned);
+                    if (Math.Abs(area) < 1e-8)
+                        continue;
+                    if (area < 0)
+                        cleaned.Reverse();
                     result.Add(cleaned);
+                }
             }
 
             if (result.Count == 0)
@@ -226,5 +233,21 @@ public static class GlyphOutlineExtractor
             if (hFont != IntPtr.Zero) DeleteObject(hFont);
             DeleteDC(hdc);
         }
+    }
+
+    /// <summary>
+    /// Computes the signed 2D area of a closed polygon loop using the shoelace formula.
+    /// Positive values indicate counter-clockwise (CCW) winding; negative values indicate clockwise (CW).
+    /// </summary>
+    internal static double ComputeSignedArea(IReadOnlyList<Point2D> loop)
+    {
+        double area2 = 0.0;
+        for (int i = 0; i < loop.Count; i++)
+        {
+            var a = loop[i];
+            var b = loop[(i + 1) % loop.Count];
+            area2 += (a.X * b.Y) - (b.X * a.Y);
+        }
+        return 0.5 * area2;
     }
 }
