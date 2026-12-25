@@ -12,8 +12,8 @@
 [![Downloads](https://img.shields.io/github/downloads/fusedmfg/solidedge-mcp/total?label=Downloads)](https://github.com/fusedmfg/solidedge-mcp/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4.svg)](https://dotnet.microsoft.com/)
-[![MCP Tools: 229](https://img.shields.io/badge/MCP%20Tools-229-0ea5e9.svg)](#complete-tool-catalog-229-mcp-tools)
-[![Live Solid Edge 2026 Verified](https://img.shields.io/badge/Solid%20Edge%202026-431%2F431%20Tests%20Passing-16a34a.svg)](#live-verified-engineering-benchmark)
+[![MCP Tools: 246](https://img.shields.io/badge/MCP%20Tools-246-0ea5e9.svg)](#complete-tool-catalog-246-mcp-tools)
+[![Live Solid Edge 2026 Verified](https://img.shields.io/badge/Solid%20Edge%202026-480%2F480%20Tests%20Passing-16a34a.svg)](#live-verified-engineering-benchmark)
 [![Changelog](https://img.shields.io/badge/What's%20New-CHANGELOG.md-f59e0b.svg)](CHANGELOG.md)
 
 **SolidEdge-MCP** is an open-source [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that gives AI agents—**Claude, Gemini, Cursor, VS Code Copilot, Windsurf, and OpenAI Codex**—direct, closed-loop control over **Siemens Solid Edge 2026**.
@@ -116,15 +116,16 @@ Every release is validated against a **378-test automated headless suite** (enfo
 
 ---
 
-## Complete Tool Catalog (229 MCP Tools)
+## Complete Tool Catalog (246 MCP Tools)
 
 <details>
-<summary><strong>Click to expand all 229 MCP tools across 16 domains</strong></summary>
+<summary><strong>Click to expand all 246 MCP tools across 17 domains</strong></summary>
 
 * **Session & Documents (8):** `cad_connect`, `cad_status`, `cad_new_part`, `cad_open_document`, `cad_select_document`, `cad_save_document`, `cad_close_document`, `cad_list_documents`
 * **Standalone Reusable Sketches (8):** `cad_create_sketch`, `cad_batch_create_sketches`, `cad_list_sketches`, `cad_set_sketch_visible`, `cad_rename_sketch`, `cad_delete_sketch`, `cad_extrude_from_sketch`, `cad_loft_from_sketches` *(plus `cad_bluesurf_from_sketches`)*
 * **3D Parametric Modeling & Batch Slicing (13):** `cad_extrude_box`, `cad_extrude_cylinder`, `cad_extrude_polygon`, `cad_batch_extrude_polygons`, `cad_extrude_slot`, `cad_extrude_spline`, `cad_extrude_sketch`, `cad_extrude_text`, `cad_revolve_profile`, `cad_create_hole`, `cad_fillet_all_edges`, `cad_chamfer_all_edges`, `cad_list_features`
-* **Synchronous Direct Editing (4):** `cad_move_to_synchronous`, `cad_sync_move_faces`, `cad_sync_rotate_faces`, `cad_sync_radiate_faces`
+* **Synchronous & Direct Editing (14):** `cad_move_to_synchronous`, `cad_sync_move_faces`, `cad_sync_rotate_faces`, `cad_sync_radiate_faces`, `cad_replace_face`, `cad_redefine_face`, `cad_resize_holes`, `cad_resize_rounds`, `cad_resize_bends`, `cad_delete_holes`, `cad_delete_blends`, `cad_delete_region`, `cad_offset_edge`, `cad_manage_live_section`
+* **Plastic & Mold Features (7):** `cad_add_mounting_boss`, `cad_add_vent`, `cad_add_lip`, `cad_add_emboss`, `cad_add_enclosure`, `cad_add_parting_surface`, `cad_add_parting_split`
 * **Feature Lifecycle & PathFinder Groups (8):** `cad_set_feature_suppressed`, `cad_rename_feature`, `cad_reorder_feature`, `cad_delete_feature`, `cad_group_features`, `cad_list_feature_groups`, `cad_ungroup_features`, `cad_cleanup_failed_features`
 * **Multi-Body, Booleans, Scaling, Mirroring & Splitting (7):** `cad_list_bodies`, `cad_add_body`, `cad_activate_body`, `cad_boolean_bodies`, `cad_scale_body`, `cad_mirror_body`, `cad_split_body`
 * **Part Families, Configurations, Adjustable, Divided & Derived Parts (10):** `cad_manage_part_family`, `cad_manage_part_configuration`, `cad_get_adjustable_part`, `cad_set_adjustable_part`, `cad_manage_divided_part`, `cad_save_mirror_part`, `cad_insert_copied_part`, `cad_list_copied_parts`, `cad_manage_copied_part`, `cad_pattern_part`
@@ -144,7 +145,7 @@ Every release is validated against a **378-test automated headless suite** (enfo
 
 ## Roadmap, Security & Contributing
 
-SolidEdge-MCP is in active pre-release development toward **100% Siemens Solid Edge 2026 COM SDK coverage** (**Tiers 1–6**, **13/13 tutorial suites**, **#44–#63**, and **Tier 7 #4–#5** complete — **229 MCP tools**, **431/431 unit tests**).
+SolidEdge-MCP is in active pre-release development toward **100% Siemens Solid Edge 2026 COM SDK coverage** (**Tiers 1–6**, **13/13 tutorial suites**, **#44–#63**, and **Tier 7 #4–#6** complete — **246 MCP tools**, **480/480 unit tests**).
 
 - **Roadmap:** [docs/SDK-COVERAGE-ROADMAP.md](docs/SDK-COVERAGE-ROADMAP.md) • [GitHub Project Board](https://github.com/users/fusedmfg/projects/3) • [Milestones](https://github.com/fusedmfg/solidedge-mcp/milestones)
 - **What's New:** [CHANGELOG.md](CHANGELOG.md)
