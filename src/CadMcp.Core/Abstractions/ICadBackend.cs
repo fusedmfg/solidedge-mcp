@@ -360,4 +360,16 @@ public interface ICadBackend : IAsyncDisposable
     Task<OperationResult> AddSketchBlockLabelAsync(AddSketchBlockLabelRequest request, CancellationToken ct = default);
     Task<OperationResult> PlaceSketchBlockAsync(PlaceSketchBlockRequest request, CancellationToken ct = default);
     Task<SketchBlockOccurrenceResult> ManageSketchBlockOccurrenceAsync(ManageSketchBlockOccurrenceRequest request, CancellationToken ct = default);
+
+    // Tier 8 (#7): Assembly-Level Features & Assembly Bodies
+    Task<OperationResult> AddAssemblyExtrudedCutoutAsync(AssemblyExtrudedCutoutRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddAssemblyHoleAsync(AssemblyHoleRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddAssemblyRevolvedCutoutAsync(AssemblyRevolvedCutoutRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddAssemblyExtrudedProtrusionAsync(AssemblyExtrudedProtrusionRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddAssemblyRevolvedProtrusionAsync(AssemblyRevolvedProtrusionRequest request, CancellationToken ct = default);
+    Task<OperationResult> PatternAssemblyFeatureAsync(AssemblyFeaturePatternRequest request, CancellationToken ct = default);
+    Task<OperationResult> MirrorAssemblyFeatureAsync(AssemblyFeatureMirrorRequest request, CancellationToken ct = default);
+    Task<IReadOnlyList<AssemblyFeatureInfo>> ListAssemblyFeaturesAsync(CancellationToken ct = default);
+    Task<OperationResult> ManageAssemblyFeatureAsync(ManageAssemblyFeatureRequest request, CancellationToken ct = default);
+    Task<AssemblyBodyResult> ManageAssemblyBodyAsync(ManageAssemblyBodyRequest request, CancellationToken ct = default);
 }

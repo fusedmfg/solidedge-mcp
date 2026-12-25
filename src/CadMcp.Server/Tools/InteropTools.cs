@@ -99,9 +99,9 @@ public sealed class InteropTools(ICadBackend cad)
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 
-    [McpServerTool(Name = "cad_get_mass_properties"), Description("Compute volume (mm³), surface area (mm²), mass (g), and center of gravity (mm) of the active solid body.")]
+    [McpServerTool(Name = "cad_get_mass_properties"), Description("Compute volume (mm³), surface area (mm², 0 when Solid Edge returns -1 for assemblies), mass (g), and center of gravity (mm) of the active Part, Sheet Metal, or Assembly (.asm) document (reflects AssemblyFeatures and AssemblyBodies on assemblies).")]
     public async Task<string> GetMassPropertiesAsync(
-        [Description("Material density in g/cm³ (default 7.85 for steel; 2.70 for aluminum; 1.24 for PLA).")] double densityGramsPerCm3 = 7.85,
+        [Description("Material density in g/cm³ (default 7.85 for steel; 2.70 for aluminum; 1.24 for PLA). On assemblies, used only when occurrences have no assigned material mass (mass == 0).")] double densityGramsPerCm3 = 7.85,
         CancellationToken ct = default)
     {
         var res = await cad.GetMassPropertiesAsync(densityGramsPerCm3, ct);

@@ -2530,3 +2530,169 @@ public sealed record SketchBlockOccurrenceResult(
     int Count,
     IReadOnlyList<SketchBlockOccurrenceInfo> Occurrences,
     string Message);
+
+// === Tier 8 (#7): Assembly-Level Features & Assembly Bodies ===
+
+public enum AssemblyHoleType
+{
+    Regular,
+    Counterbore,
+    Tapped
+}
+
+public enum AssemblyProfileShape
+{
+    Circle,
+    Rectangle,
+    Polygon
+}
+
+public enum AssemblyCutoutExtentType
+{
+    Finite,
+    ThroughAll
+}
+
+public enum AssemblyFeaturePatternMode
+{
+    Rectangular,
+    Circular
+}
+
+public enum AssemblyFeatureAction
+{
+    Suppress,
+    Unsuppress,
+    Delete,
+    Recompute
+}
+
+public enum AssemblyBodyAction
+{
+    List,
+    SetVisible,
+    Mirror
+}
+
+public sealed record AssemblyExtrudedCutoutRequest(
+    StandardPlane Plane = StandardPlane.TopXY,
+    double PlaneOffsetMm = 0.0,
+    AssemblyProfileShape Shape = AssemblyProfileShape.Circle,
+    double CenterXMm = 0.0,
+    double CenterYMm = 0.0,
+    double? DiameterMm = null,
+    double? WidthMm = null,
+    double? HeightMm = null,
+    IReadOnlyList<Point2D>? PolygonPointsMm = null,
+    AssemblyCutoutExtentType ExtentType = AssemblyCutoutExtentType.Finite,
+    double DepthMm = 0.0,
+    ExtrudeDirection Direction = ExtrudeDirection.Positive,
+    IReadOnlyList<string>? ScopeOccurrences = null);
+
+public sealed record AssemblyHoleRequest(
+    double DiameterMm,
+    StandardPlane Plane = StandardPlane.TopXY,
+    double PlaneOffsetMm = 0.0,
+    double CenterXMm = 0.0,
+    double CenterYMm = 0.0,
+    IReadOnlyList<Point2D>? HoleCentersMm = null,
+    AssemblyHoleType HoleType = AssemblyHoleType.Regular,
+    double DepthMm = 10.0,
+    bool ThroughAll = true,
+    ExtrudeDirection Direction = ExtrudeDirection.Positive,
+    double? CounterboreDiameterMm = null,
+    double? CounterboreDepthMm = null,
+    string? ThreadDesignation = null,
+    IReadOnlyList<string>? ScopeOccurrences = null);
+
+public sealed record AssemblyRevolvedCutoutRequest(
+    IReadOnlyList<Point2D> PolygonPointsMm,
+    Point2D AxisStartMm,
+    Point2D AxisEndMm,
+    StandardPlane Plane = StandardPlane.FrontXZ,
+    double PlaneOffsetMm = 0.0,
+    double AngleDeg = 360.0,
+    ExtrudeDirection Direction = ExtrudeDirection.Positive,
+    IReadOnlyList<string>? ScopeOccurrences = null);
+
+public sealed record AssemblyExtrudedProtrusionRequest(
+    double DepthMm,
+    StandardPlane Plane = StandardPlane.TopXY,
+    double PlaneOffsetMm = 0.0,
+    AssemblyProfileShape Shape = AssemblyProfileShape.Circle,
+    double CenterXMm = 0.0,
+    double CenterYMm = 0.0,
+    double? DiameterMm = null,
+    double? WidthMm = null,
+    double? HeightMm = null,
+    IReadOnlyList<Point2D>? PolygonPointsMm = null,
+    ExtrudeDirection Direction = ExtrudeDirection.Positive);
+
+public sealed record AssemblyRevolvedProtrusionRequest(
+    IReadOnlyList<Point2D> PolygonPointsMm,
+    Point2D AxisStartMm,
+    Point2D AxisEndMm,
+    StandardPlane Plane = StandardPlane.FrontXZ,
+    double PlaneOffsetMm = 0.0,
+    double AngleDeg = 360.0,
+    ExtrudeDirection Direction = ExtrudeDirection.Positive);
+
+public sealed record AssemblyFeaturePatternRequest(
+    IReadOnlyList<string> FeatureNames,
+    AssemblyFeaturePatternMode Mode = AssemblyFeaturePatternMode.Rectangular,
+    StandardPlane Plane = StandardPlane.TopXY,
+    double PlaneOffsetMm = 0.0,
+    int CountX = 2,
+    int CountY = 1,
+    double SpacingXMm = 20.0,
+    double SpacingYMm = 20.0,
+    int CircularCount = 4,
+    double CenterXMm = 0.0,
+    double CenterYMm = 0.0,
+    double RadiusMm = 20.0,
+    double StartAngleDeg = 0.0,
+    double TotalAngleDeg = 360.0);
+
+public sealed record AssemblyFeatureMirrorRequest(
+    IReadOnlyList<string> FeatureNames,
+    StandardPlane MirrorPlane = StandardPlane.RightYZ,
+    double PlaneOffsetMm = 0.0);
+
+public sealed record AssemblyFeatureInfo(
+    int Index,
+    string Name,
+    string Collection,
+    string FeatureType,
+    string Status,
+    bool IsFailed,
+    bool Suppressed,
+    int? ScopePartCount = null,
+    string? AssemblyBodyName = null);
+
+public sealed record ManageAssemblyFeatureRequest(
+    AssemblyFeatureAction Action,
+    string? FeatureName = null);
+
+public sealed record AssemblyBodyInfo(
+    int Index,
+    string Name,
+    string BodyType,
+    bool Visible,
+    string Style,
+    double VolumeCubicMm,
+    int FaceCount,
+    int EdgeCount,
+    Point3D? MinMm,
+    Point3D? MaxMm);
+
+public sealed record ManageAssemblyBodyRequest(
+    AssemblyBodyAction Action = AssemblyBodyAction.List,
+    string? NameOrIndex = null,
+    bool? Visible = null,
+    StandardPlane? MirrorPlane = null,
+    double MirrorPlaneOffsetMm = 0.0);
+
+public sealed record AssemblyBodyResult(
+    int Count,
+    IReadOnlyList<AssemblyBodyInfo> Bodies,
+    string Message);
