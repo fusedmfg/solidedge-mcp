@@ -1,6 +1,6 @@
 # Distribution, Installation & Upgrade Strategy
 
-`solidedge-mcp` is published as pre-release (`0.1.0-preview.5`) across NuGet.org, GitHub Releases (with SLSA provenance), Official MCP Registry, Scoop (`fusedmfg/scoop-bucket`), and Winget (`FusedMfg.SolidEdgeMcp`).
+`solidedge-mcp` is published as pre-release (`0.1.0-preview.6`) across NuGet.org, GitHub Releases (with SLSA provenance), Official MCP Registry, Scoop (`fusedmfg/scoop-bucket`), and Winget (`FusedMfg.SolidEdgeMcp`).
 
 ## 1. Distribution Channels
 
