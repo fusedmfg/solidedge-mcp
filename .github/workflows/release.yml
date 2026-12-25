@@ -128,9 +128,9 @@ jobs:
           $ErrorActionPreference = "Stop"
           $ver = "${{ steps.ver.outputs.version }}"
 
-          # Wait up to 4 minutes for NuGet.org flat-container indexing so MCP Registry verification succeeds
+          # Wait up to 12 minutes for NuGet.org flat-container indexing so MCP Registry verification succeeds
           $indexed = $false
-          for ($attempt = 1; $attempt -le 16; $attempt++) {
+          for ($attempt = 1; $attempt -le 48; $attempt++) {
             try {
               $idx = Invoke-RestMethod "https://api.nuget.org/v3-flatcontainer/fusedmfg.solidedgemcp/index.json" -ErrorAction Stop
               if ($idx.versions -contains $ver) {
@@ -139,7 +139,7 @@ jobs:
                 break
               }
             } catch {
-              Write-Host "Waiting for NuGet.org index (attempt $attempt/16)..."
+              Write-Host "Waiting for NuGet.org index (attempt $attempt/48)..."
             }
             Start-Sleep -Seconds 15
           }
