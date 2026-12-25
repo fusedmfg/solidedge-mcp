@@ -1,6 +1,6 @@
 # SolidEdge-MCP (`FusedMfg.SolidEdgeMcp`)
 
-Open-source Model Context Protocol (MCP) server for **Siemens Solid Edge 2026** — 206 parametric CAD, assembly, sheet metal, surfacing, convergent mesh/RE, 3D PMI, and 2D Draft tools for AI agents (Claude, Gemini, Cursor, VS Code Copilot, Windsurf, OpenAI Codex).
+Open-source Model Context Protocol (MCP) server for **Siemens Solid Edge 2026** — 256 parametric CAD, assembly, sheet metal, surfacing, convergent mesh/RE, 3D PMI, and 2D Draft tools for AI agents (Claude, Gemini, Cursor, VS Code Copilot, Windsurf, OpenAI Codex).
 
 <!-- Official MCP Registry ownership verification -->
 mcp-name: io.github.fusedmfg/solidedge-mcp

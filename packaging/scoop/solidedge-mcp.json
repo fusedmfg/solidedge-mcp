@@ -1,6 +1,6 @@
 {
     "version": "0.1.0-preview.5",
-    "description": "Open-source Model Context Protocol (MCP) server for Siemens Solid Edge 2026 (206 parametric CAD, assembly, sheet metal, surfacing, mesh/RE, PMI & Draft tools).",
+    "description": "Open-source Model Context Protocol (MCP) server for Siemens Solid Edge 2026 (256 parametric CAD, assembly, sheet metal, surfacing, mesh/RE, PMI & Draft tools).",
     "homepage": "https://github.com/fusedmfg/solidedge-mcp",
     "license": "MIT",
     "architecture": {

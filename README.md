@@ -80,7 +80,7 @@ solidedge-mcp doctor
 1. Download **`SolidEdgeMcp-Setup-<version>-win-x64.exe`** from [GitHub Releases](https://github.com/fusedmfg/solidedge-mcp/releases/latest).
 2. *(Optional — verify cryptographic SLSA build provenance & SHA-256 before running)*:
    ```powershell
-   gh attestation verify SolidEdgeMcp-Setup-0.1.0-preview.5-win-x64.exe --repo fusedmfg/solidedge-mcp
+   gh attestation verify SolidEdgeMcp-Setup-0.1.0-preview.6-win-x64.exe --repo fusedmfg/solidedge-mcp
    ```
    *(Because this community preview `.exe` is not yet Authenticode-signed, Windows SmartScreen may show "More info → Run anyway". Use Option A or verify the SLSA attestation above to confirm the binary came directly from GitHub Actions.)*
 3. Run the per-user installer (no admin UAC required, adds `solidedge-mcp` to `PATH`, upgrades cleanly in-place without touching AI client configs).

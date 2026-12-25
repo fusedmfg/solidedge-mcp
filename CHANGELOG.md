@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.1.0-preview.6] — 2026-12-25
+
+**256 MCP tools | 506/506 headless unit tests passing | Tier 7 Complete (100%)**
+
+### Added
+- **Tier 7 Complete — 50 new MCP tools (`206 -> 256`):**
+  - **Family of Parts, Configurations, Adjustable, Divided & Derived Parts ([#4](https://github.com/fusedmfg/solidedge-mcp/issues/4), [#85](https://github.com/fusedmfg/solidedge-mcp/pull/85)):** Family of Parts, Part Configurations, `AdjustableDefinition`, Divided Parts, Linked/Unlinked Mirror Parts, Copied/Derived Parts, and Whole-Body Pattern Parts (10 tools).
+  - **Sheet Metal Completeness ([#5](https://github.com/fusedmfg/solidedge-mcp/issues/5), [#86](https://github.com/fusedmfg/solidedge-mcp/pull/86)):** Lofted & Multi-Edge Flanges, Drawn Cutouts, Break Corners, Bends, `ChangeBendAngle`, Bend Bulge Relief, Tab & Slot, Match Flange Face, `DelSMFaces`, Rip Edges, Convert to Sheet Metal, and `FlatPatternModels` (13 tools).
+  - **Direct Editing & Plastic/Mold Features ([#6](https://github.com/fusedmfg/solidedge-mcp/issues/6), [#92](https://github.com/fusedmfg/solidedge-mcp/pull/92)):** Direct Editing (`ReplaceFace`, `RedefineFace`, `ResizeHoles`/`Rounds`/`Bends`, `DeleteHoles`/`Blends`/`Regions`, `OffsetEdge`, `ManageLiveSection`) & Plastic/Mold Features (`MountingBoss`, `Vent`, `Lip`, `Emboss`, `Enclosure`, `PartingSurface`, `PartingSplit`) (17 tools).
+  - **Top-Down Assembly Layouts & Part/Assembly Sketch Blocks ([#28](https://github.com/fusedmfg/solidedge-mcp/issues/28), [#93](https://github.com/fusedmfg/solidedge-mcp/pull/93)):** `Layouts`, `ComponentLayouts`, `ComponentSketches`, `SketchBlocks`, `SketchBlockViews`, `SketchBlockLabels`, and `SketchBlockOccurrences` (10 tools).
+
+### Fixed
+- Text cutout winding ([#87](https://github.com/fusedmfg/solidedge-mcp/issues/87)), split profile visibility ([#88](https://github.com/fusedmfg/solidedge-mcp/issues/88)), arc edge lengths ([#89](https://github.com/fusedmfg/solidedge-mcp/issues/89)), and `.par` DXF export ([#90](https://github.com/fusedmfg/solidedge-mcp/issues/90)) ([#91](https://github.com/fusedmfg/solidedge-mcp/pull/91)).
+
+### Packaging & Release Supply Chain
+- Passwordless OIDC publishing for NuGet.org (`NuGet/login@v1`, [#79](https://github.com/fusedmfg/solidedge-mcp/pull/79)/[#80](https://github.com/fusedmfg/solidedge-mcp/pull/80)) and Official MCP Registry (`mcp-publisher login github-oidc`, [#81](https://github.com/fusedmfg/solidedge-mcp/pull/81)).
+- Scoop (`fusedmfg/scoop-bucket`) & Winget manifests plus automated `winget-releaser` step ([#82](https://github.com/fusedmfg/solidedge-mcp/pull/82)–[#84](https://github.com/fusedmfg/solidedge-mcp/pull/84)).
+- Upgraded `actions/attest-build-provenance@v4` ([#77](https://github.com/fusedmfg/solidedge-mcp/pull/77)) and added SignPath Privacy Policy ([#76](https://github.com/fusedmfg/solidedge-mcp/pull/76)).
+
+---
+
 ## [0.1.0-preview.5] — 2026-12-20
 
 **206 MCP tools | 336/336 headless unit tests passing | Stable ModelContextProtocol 2.5.0 & SLSA Provenance**
@@ -80,6 +101,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+[0.1.0-preview.6]: https://github.com/fusedmfg/solidedge-mcp/compare/v0.1.0-preview.5...v0.1.0-preview.6
 [0.1.0-preview.5]: https://github.com/fusedmfg/solidedge-mcp/compare/v0.1.0-preview.4...v0.1.0-preview.5
 [0.1.0-preview.4]: https://github.com/fusedmfg/solidedge-mcp/compare/v0.1.0-preview.3...v0.1.0-preview.4
 [0.1.0-preview.3]: https://github.com/fusedmfg/solidedge-mcp/compare/v0.1.0-preview.2...v0.1.0-preview.3
