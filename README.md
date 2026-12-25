@@ -9,6 +9,7 @@
 [![CI](https://github.com/fusedmfg/solidedge-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/fusedmfg/solidedge-mcp/actions/workflows/ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/fusedmfg/solidedge-mcp?include_prereleases&label=Release)](https://github.com/fusedmfg/solidedge-mcp/releases)
 [![NuGet](https://img.shields.io/nuget/vpre/FusedMfg.SolidEdgeMcp?label=NuGet)](https://www.nuget.org/packages/FusedMfg.SolidEdgeMcp)
+[![Official MCP Registry](https://img.shields.io/badge/MCP%20Registry-Official-10b981.svg)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.fusedmfg/solidedge-mcp)
 [![Downloads](https://img.shields.io/github/downloads/fusedmfg/solidedge-mcp/total?label=Downloads)](https://github.com/fusedmfg/solidedge-mcp/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4.svg)](https://dotnet.microsoft.com/)
