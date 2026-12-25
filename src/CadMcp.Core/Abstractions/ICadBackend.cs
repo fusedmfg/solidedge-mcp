@@ -348,4 +348,16 @@ public interface ICadBackend : IAsyncDisposable
     Task<OperationResult> AddEnclosureAsync(EnclosureRequest request, CancellationToken ct = default);
     Task<OperationResult> AddPartingSurfaceAsync(PartingSurfaceRequest request, CancellationToken ct = default);
     Task<OperationResult> AddPartingSplitAsync(PartingSplitRequest request, CancellationToken ct = default);
+
+    // Tier 7 (#28): Top-Down Assembly Layouts & Part/Assembly Sketch Blocks
+    Task<OperationResult> CreateAssemblyLayoutAsync(CreateAssemblyLayoutRequest request, CancellationToken ct = default);
+    Task<IReadOnlyList<AssemblyLayoutInfo>> ListAssemblyLayoutsAsync(CancellationToken ct = default);
+    Task<OperationResult> ManageAssemblyLayoutAsync(ManageAssemblyLayoutRequest request, CancellationToken ct = default);
+    Task<ComponentSketchResult> ManageComponentSketchAsync(ComponentSketchRequest request, CancellationToken ct = default);
+    Task<OperationResult> CreateSketchBlockAsync(CreateSketchBlockRequest request, CancellationToken ct = default);
+    Task<IReadOnlyList<SketchBlockInfo>> ListSketchBlocksAsync(CancellationToken ct = default);
+    Task<OperationResult> ManageSketchBlockAsync(ManageSketchBlockRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddSketchBlockLabelAsync(AddSketchBlockLabelRequest request, CancellationToken ct = default);
+    Task<OperationResult> PlaceSketchBlockAsync(PlaceSketchBlockRequest request, CancellationToken ct = default);
+    Task<SketchBlockOccurrenceResult> ManageSketchBlockOccurrenceAsync(ManageSketchBlockOccurrenceRequest request, CancellationToken ct = default);
 }

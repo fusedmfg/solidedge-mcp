@@ -599,6 +599,24 @@ internal static class SeConstants
     public const int IgEnclosureTypeInsideCylinder = 1;
     public const int IgEnclosureTypeOutsideCylinder = 2;
 
+    // Tier 7 (#28): Assembly Layouts & Sketch Blocks (verified from Solid Edge 2026 interop & live spikes)
+    public const int SeLayoutAddedNewLayout = 0;
+    public const int SeLayoutReturnedExistingLayout = 1;
+    public const int SeLayoutFailedBecauseOfExisting = 2;
+
+    public const int IgBlockLabelTopLeft = 0;
+    public const int IgBlockLabelTopCenter = 1;
+    public const int IgBlockLabelTopRight = 2;
+    public const int IgBlockLabelMiddleLeft = 3;
+    public const int IgBlockLabelMiddleCenter = 4;
+    public const int IgBlockLabelMiddleRight = 5;
+    public const int IgBlockLabelBottomLeft = 6;
+    public const int IgBlockLabelBottomCenter = 7;
+    public const int IgBlockLabelBottomRight = 8;
+    public const int IgBlockLabelUnderLeft = 9;
+    public const int IgBlockLabelUnderCenter = 10;
+    public const int IgBlockLabelUnderRight = 11;
+
     // Unit conversions (Solid Edge internal API uses meters and radians)
     public static double MmToM(double mm) => mm / 1000.0;
     public static double MToMm(double m) => m * 1000.0;

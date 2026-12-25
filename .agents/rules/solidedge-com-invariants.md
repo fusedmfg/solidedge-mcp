@@ -92,6 +92,15 @@ Before implementing any new Solid Edge COM surface, inspect the installed intero
   - `Model.Lips.Add`: `Type` arg uses `LipFeatureConstants` (`seLipTypeLip = 1`, `seLipTypeGroove = 2`), distinct from `FeaturePropertyConstants` (`igLip = 84`, `igGroove = 85`).
   - `Models.AddLocalSimplifyEnclosure`: requires `InvokeByRef([1, 5])` with `ToDispatchArray(faces)` and `ComInterop.NullDispatch` in out slot `[5]`; validate `callArgs[5]` against both `null` and `DispatchWrapper.WrappedObject == null`.
   - `PartingSurfaces` lives on `doc.Constructions.PartingSurfaces` (now included in `ListConstructionSurfacesAsync`); `cad_replace_face` accepts either flat `doc.Constructions` index or explicit `(constructionSurfaceCollection, constructionSurfaceIndex)`.
+- **Tier 7 (#28) — Top-Down Assembly Layouts & Part/Assembly Sketch Blocks (`Layouts`, `ComponentLayouts`, `Blocks`/`SketchBlocks`, `SketchBlockViews`, `SketchBlockLabels`, `SketchBlockOccurrences`, `ComponentSketches`)**:
+  - `AssemblyDocument.AsmRefPlanes`: `Item(1) = Top (xy)`, `Item(2) = Right (yz)`, `Item(3) = Front (xz)` (matches `StandardPlane` enum); offset planes use `assy.AsmRefPlanes.AddParallelByDistance`.
+  - `AssemblyDocument.Layouts` and `ComponentLayouts` share the same backing collection (adding to either increments both `Count`s; `Layouts.Add` names `"Sketch_1"`, `ComponentLayouts.Add` names `"Front (xz)"`). Delete via `assy.Layouts` so `Count` deterministically decrements.
+  - `Layouts.Add(plane, ReturnExisting: true)` still creates a new layout because `Layouts` permits multiple layouts per plane; `ComponentLayouts.Add(plane, ReturnExisting: true)` returns the existing component layout.
+  - `Layouts.AddByTearOff` returns `E_FAIL (0x80004005)` over late-bound COM with `CurveBody.Curves` (do not expose; document limitation).
+  - `doc.Blocks` (`SketchBlocks`), `SketchBlockViews`, `SketchBlockLabels`, and `SketchBlockOccurrences` work identically across `.par`, `.psm`, and `.asm`.
+  - `SketchBlocks.CopyBlock(blk)` is **cross-document only** (same-document calls return the existing block with `Count` unchanged); in-document duplication uses `Blocks.Add` + `CloneBlockViewContents` (explicitly rejecting unsupported `Arcs2d`/`Ellipses2d`/`BSplineCurves2d`/`BlockOccurrences` and preserving source `GetOrigin`).
+  - `SketchBlockOccurrence.ScaleFactor` and `RotationAngle` are **read-only** over COM; mutate via `Scale(relScale)` and `Rotate(deltaRad, oxM, oyM)` and read back.
+  - `ComponentSketches` exists on `.par` and `.psm` documents only (not `.asm`).
 - **COM BSTR out-params & UI-coupled calls**: Sanitize all COM `ref string` / BSTR out-params with `ComInterop.SanitizeBstr` (strips `\0` and control chars that bypass `string.IsNullOrWhiteSpace`). Wrap UI/window-focus-coupled COM calls (`AutoExplode`, `SetCamera`, `PMIModelViews.Add`, `SaveAsImage`, `Occurrence.Adjustable`) in `WithActiveWindow` + `app.DoIdle()`.
 
 ## 3. Live Test & Verification Hygiene
