@@ -1620,6 +1620,145 @@ public sealed class RecordingCadBackend : ICadBackend
             $"FlatPattern {request.Action}"));
     }
 
+    // === Tier 7 (#6): Direct Editing & Plastic/Mold Features ===
+
+    public Task<OperationResult> ReplaceFaceAsync(ReplaceFaceRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("ReplaceFace");
+        _callLog.Add($"ReplaceFace({request.FaceIndex})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> RedefineFaceAsync(RedefineFaceRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("RedefineFace");
+        _callLog.Add($"RedefineFace({request.FaceIndices.Count},{request.TangencyType},{request.PatchTopology})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> ResizeHolesAsync(ResizeHolesRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("ResizeHole");
+        _callLog.Add($"ResizeHoles({request.FaceIndices.Count},{request.DiameterMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> ResizeRoundsAsync(ResizeRoundsRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("ResizeRound");
+        _callLog.Add($"ResizeRounds({request.FaceIndices.Count},{request.RadiusMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> ResizeBendsAsync(ResizeBendsRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("ResizeBend");
+        _callLog.Add($"ResizeBends({request.FaceIndices.Count},{request.RadiusMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> DeleteHolesAsync(DeleteHolesRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("DeleteHole");
+        _callLog.Add($"DeleteHoles({request.FaceIndex?.ToString() ?? $"th:{request.ThresholdDiameterMm}"})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> DeleteBlendAsync(DeleteBlendRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("DeleteBlend");
+        _callLog.Add($"DeleteBlend({request.FaceIndex})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> DeleteRegionAsync(DeleteRegionRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("DeleteRegion");
+        _callLog.Add($"DeleteRegion({request.BoundaryEdgeIndex},{request.SideIndicatorFaceIndex})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> OffsetEdgeAsync(OffsetEdgeRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("OffsetEdge");
+        _callLog.Add($"OffsetEdge({request.EdgeIndex},{request.FaceIndex},{request.OffsetDistanceMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<LiveSectionResult> ManageLiveSectionAsync(LiveSectionRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ManageLiveSection({request.Action})");
+        IReadOnlyList<LiveSectionInfo> list = request.Action == LiveSectionAction.Delete
+            ? []
+            : [new LiveSectionInfo(1, "Live Section_1", 4, true, "OK")];
+        return Task.FromResult(new LiveSectionResult(list.Count, list, $"LiveSection {request.Action}"));
+    }
+
+    public Task<OperationResult> AddMountingBossAsync(MountingBossRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("MountingBoss");
+        _callLog.Add($"AddMountingBoss({request.LocationsMm.Count},{request.BossDiameterMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddVentAsync(VentRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("Vent");
+        _callLog.Add($"AddVent({request.BoundaryShape},{request.ExtentType})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddLipAsync(LipRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature(request.LipType.ToString());
+        _callLog.Add($"AddLip({request.LipType},{request.EdgeIndices.Count})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddEmbossAsync(EmbossRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("Emboss");
+        _callLog.Add($"AddEmboss({request.TargetBody},{request.ToolBodies.Count})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddEnclosureAsync(EnclosureRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"AddEnclosure({request.ShapeType},{request.BodyName})");
+        return Task.FromResult(new OperationResult(true, request.BodyName, request.BodyName));
+    }
+
+    public Task<OperationResult> AddPartingSurfaceAsync(PartingSurfaceRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("PartingSurface");
+        _callLog.Add($"AddPartingSurface({request.EdgeIndices.Count},{request.DistanceMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddPartingSplitAsync(PartingSplitRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("PartingSplit");
+        _callLog.Add($"AddPartingSplit({request.FaceIndices.Count})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     private void EnsureActiveDoc()

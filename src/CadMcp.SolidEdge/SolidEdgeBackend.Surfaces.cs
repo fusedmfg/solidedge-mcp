@@ -392,6 +392,7 @@ public sealed partial class SolidEdgeBackend
             Collect("SurfaceByBoundaries", () => constructions.SurfaceByBoundaries);
             Collect("BlueSurfs", () => constructions.BlueSurfs);
             Collect("MidSurfaces", () => constructions.MidSurfaces);
+            Collect("PartingSurfaces", () => constructions.PartingSurfaces);
 
             return list;
         }, ct);

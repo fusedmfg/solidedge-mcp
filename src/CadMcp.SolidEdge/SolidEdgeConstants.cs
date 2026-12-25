@@ -182,7 +182,20 @@ internal static class SeConstants
         [-476638600] = "RipEdge",
         [451898536] = "ConvToSM",
         [1737031522] = "ConvertPartToSM",
-        [-2099521208] = "Bead"
+        [-2099521208] = "Bead",
+        [424701353] = "PartingSurface",
+        [630099633] = "ReplaceFace",
+        [759182187] = "DeleteBlend",
+        [963690016] = "ResizeRound",
+        [1106163506] = "ResizeBend",
+        [2009702983] = "RedefineFace",
+        [2113150980] = "DeleteRegion",
+        [-2101998503] = "Emboss",
+        [-1887900773] = "ResizeHole",
+        [-1431348508] = "LiveSection",
+        [-1078402089] = "DeleteHole",
+        [-483645223] = "Lip",
+        [-85880079] = "Vent"
     };
 
     public static string FormatFeatureType(int featureTypeCode) =>
@@ -553,6 +566,38 @@ internal static class SeConstants
     public const int IgFlattenPatternModelTypeDevelopable = 0;
     public const int IgFlattenPatternModelTypeNonDevelopable = 1;
     public const int IgFlattenPatternModelTypeFlattenAnything = 2;
+
+    // Tier 7 (#6): Direct Editing & Plastic/Mold Features (verified from Solid Edge 2026 interop & live spikes)
+    public const int IgRedefineFaceNormalToPlane = 20;
+    public const int IgRedefineFaceTangentContinuous = 50;
+    public const int IgRedefineFaceNatural = 113;
+    public const int IgRedefineFaceCurvatureContinuous = 171;
+
+    public const int IgSurfaceByBoundaryMinimal = 1;
+    public const int IgSurfaceByBoundarySingle = 2;
+    public const int IgSurfaceByBoundaryMultiple = 3;
+
+    public const int SeHoleTypeToDeleteFeaturesOnly = 0;
+    public const int SeHoleTypeToDeleteCylindersAndConesOnly = 1;
+    public const int SeHoleTypeToDeleteAll = 2;
+
+    public const int SeVentReverseSketchPlaneNormalSide = 1;
+    public const int SeVentSketchPlaneNormalSide = 2;
+    public const int SeVentDraftSideInward = 4;
+    public const int SeVentDraftSideOutward = 5;
+
+    // LipFeatureConstants (Lips.Add VT_VARIANT Type arg; distinct from FeaturePropertyConstants igLip=84 / igGroove=85)
+    public const int SeLipTypeLip = 1;
+    public const int SeLipTypeGroove = 2;
+
+    public const int IgAddRound = 101;
+    public const int IgNoRound = 102;
+    public const int IgCornerRound = 111;
+    public const int IgNoCornerRound = 112;
+
+    public const int IgEnclosureTypeBox = 0;
+    public const int IgEnclosureTypeInsideCylinder = 1;
+    public const int IgEnclosureTypeOutsideCylinder = 2;
 
     // Unit conversions (Solid Edge internal API uses meters and radians)
     public static double MmToM(double mm) => mm / 1000.0;

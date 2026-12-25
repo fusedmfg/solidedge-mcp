@@ -328,4 +328,24 @@ public interface ICadBackend : IAsyncDisposable
     Task<OperationResult> AddRipEdgesAsync(RipEdgesRequest request, CancellationToken ct = default);
     Task<OperationResult> ConvertToSheetMetalAsync(ConvertToSheetMetalRequest request, CancellationToken ct = default);
     Task<FlatPatternResult> ManageFlatPatternAsync(FlatPatternRequest request, CancellationToken ct = default);
+
+    // Tier 7 (#6): Direct Editing & Plastic/Mold Features
+    Task<OperationResult> ReplaceFaceAsync(ReplaceFaceRequest request, CancellationToken ct = default);
+    Task<OperationResult> RedefineFaceAsync(RedefineFaceRequest request, CancellationToken ct = default);
+    Task<OperationResult> ResizeHolesAsync(ResizeHolesRequest request, CancellationToken ct = default);
+    Task<OperationResult> ResizeRoundsAsync(ResizeRoundsRequest request, CancellationToken ct = default);
+    Task<OperationResult> ResizeBendsAsync(ResizeBendsRequest request, CancellationToken ct = default);
+    Task<OperationResult> DeleteHolesAsync(DeleteHolesRequest request, CancellationToken ct = default);
+    Task<OperationResult> DeleteBlendAsync(DeleteBlendRequest request, CancellationToken ct = default);
+    Task<OperationResult> DeleteRegionAsync(DeleteRegionRequest request, CancellationToken ct = default);
+    Task<OperationResult> OffsetEdgeAsync(OffsetEdgeRequest request, CancellationToken ct = default);
+    Task<LiveSectionResult> ManageLiveSectionAsync(LiveSectionRequest request, CancellationToken ct = default);
+
+    Task<OperationResult> AddMountingBossAsync(MountingBossRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddVentAsync(VentRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddLipAsync(LipRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddEmbossAsync(EmbossRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddEnclosureAsync(EnclosureRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddPartingSurfaceAsync(PartingSurfaceRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddPartingSplitAsync(PartingSplitRequest request, CancellationToken ct = default);
 }

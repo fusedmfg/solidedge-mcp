@@ -2124,3 +2124,219 @@ public sealed record FlatPatternResult(
     double? MaxCutSizeXMm,
     double? MaxCutSizeYMm,
     string Message);
+
+// === Tier 7 (#6): Direct Editing & Plastic/Mold Features ===
+
+public enum RedefineFaceTangencyType
+{
+    Natural,
+    TangentContinuous,
+    CurvatureContinuous,
+    NormalToPlane
+}
+
+public enum RedefineFacePatchTopology
+{
+    Minimal,
+    Single,
+    Multiple
+}
+
+public enum ResizeHoleExtentType
+{
+    ThroughAll,
+    Finite,
+    None
+}
+
+public enum DeleteHoleType
+{
+    FeaturesOnly,
+    CylindersAndConesOnly,
+    All
+}
+
+public enum LiveSectionAction
+{
+    List,
+    Add,
+    Delete
+}
+
+public enum VentExtentType
+{
+    ThroughAll,
+    Finite,
+    ThroughNext
+}
+
+public enum LipFeatureType
+{
+    Lip,
+    Groove
+}
+
+public enum EnclosureShapeType
+{
+    Box,
+    InsideCylinder,
+    OutsideCylinder
+}
+
+public sealed record LineSegment2D(Point2D StartMm, Point2D EndMm);
+
+public sealed record Circle2D(double CenterXMm, double CenterYMm, double DiameterMm);
+
+public sealed record ReplaceFaceRequest(
+    int FaceIndex,
+    PlaneReference? TargetPlane = null,
+    double TargetPlaneOffsetMm = 0.0,
+    int? ConstructionSurfaceIndex = null,
+    int ConstructionFaceIndex = 1,
+    string? ConstructionSurfaceCollection = null);
+
+public sealed record RedefineFaceRequest(
+    IReadOnlyList<int> FaceIndices,
+    IReadOnlyList<int>? BoundaryEdgeIndices = null,
+    RedefineFaceTangencyType TangencyType = RedefineFaceTangencyType.Natural,
+    RedefineFacePatchTopology PatchTopology = RedefineFacePatchTopology.Single,
+    bool ReplaceFacesOnSolidBody = true);
+
+public sealed record ResizeHolesRequest(
+    IReadOnlyList<int> FaceIndices,
+    double DiameterMm,
+    ResizeHoleExtentType ExtentType = ResizeHoleExtentType.ThroughAll);
+
+public sealed record ResizeRoundsRequest(
+    IReadOnlyList<int> FaceIndices,
+    double RadiusMm);
+
+public sealed record ResizeBendsRequest(
+    IReadOnlyList<int> FaceIndices,
+    double RadiusMm);
+
+public sealed record DeleteHolesRequest(
+    int? FaceIndex = null,
+    double? ThresholdDiameterMm = null,
+    DeleteHoleType HoleType = DeleteHoleType.All);
+
+public sealed record DeleteBlendRequest(
+    int FaceIndex);
+
+public sealed record DeleteRegionRequest(
+    int BoundaryEdgeIndex,
+    int SideIndicatorFaceIndex);
+
+public sealed record OffsetEdgeRequest(
+    int EdgeIndex,
+    int FaceIndex,
+    double OffsetDistanceMm,
+    bool ReverseDirection = false);
+
+public sealed record LiveSectionRequest(
+    LiveSectionAction Action = LiveSectionAction.List,
+    PlaneReference? Plane = null,
+    double PlaneOffsetMm = 0.0,
+    string? NameOrIndex = null);
+
+public sealed record LiveSectionInfo(
+    int Index,
+    string Name,
+    int EdgeCount,
+    bool Visible,
+    string Status);
+
+public sealed record LiveSectionResult(
+    int Count,
+    IReadOnlyList<LiveSectionInfo> Sections,
+    string Message);
+
+public sealed record MountingBossRequest(
+    IReadOnlyList<Point2D> LocationsMm,
+    double BossDiameterMm,
+    PlaneReference Plane = default,
+    double PlaneOffsetMm = 0.0,
+    bool FlipSide = false,
+    bool MountingHoleEnabled = true,
+    double? MountingHoleDiameterMm = null,
+    double? MountingHoleDepthMm = null,
+    bool RibsEnabled = false,
+    int NumberOfRibs = 4,
+    double? RibThicknessMm = null,
+    double? RibOffsetMm = null,
+    double? RibExtentMm = null,
+    double RibGradeDeg = 0.0,
+    double RibTaperDeg = 0.0,
+    bool DraftEnabled = false,
+    double DraftAngleDeg = 0.0,
+    bool RoundEnabled = false,
+    double RoundRadiusMm = 0.0);
+
+public sealed record VentRequest(
+    string BoundaryShape,
+    PlaneReference Plane = default,
+    double PlaneOffsetMm = 0.0,
+    VentExtentType ExtentType = VentExtentType.ThroughAll,
+    double? ExtentDepthMm = null,
+    bool ReverseDirection = false,
+    double CenterXMm = 0.0,
+    double CenterYMm = 0.0,
+    double? DiameterMm = null,
+    double? WidthMm = null,
+    double? DepthMm = null,
+    IReadOnlyList<Point2D>? PolygonPointsMm = null,
+    IReadOnlyList<LineSegment2D>? RibsMm = null,
+    double? RibThicknessMm = null,
+    double RibOffsetMm = 0.0,
+    double? RibDepthMm = null,
+    double RibExtensionMm = 0.0,
+    IReadOnlyList<Circle2D>? SparCirclesMm = null,
+    IReadOnlyList<LineSegment2D>? SparLinesMm = null,
+    double? SparThicknessMm = null,
+    double SparOffsetMm = 0.0,
+    double? SparDepthMm = null,
+    double SparExtensionMm = 0.0,
+    bool DraftEnabled = false,
+    double DraftAngleDeg = 0.0,
+    bool DraftFromOutsideEdges = true,
+    bool DraftOutward = false,
+    bool RoundEnabled = false,
+    double RoundRadiusMm = 0.0);
+
+public sealed record LipRequest(
+    IReadOnlyList<int> EdgeIndices,
+    int SideFaceIndex,
+    int CapFaceIndex,
+    double WidthMm,
+    double HeightMm,
+    LipFeatureType LipType = LipFeatureType.Lip);
+
+public sealed record EmbossRequest(
+    string TargetBody,
+    IReadOnlyList<string> ToolBodies,
+    bool Thicken = true,
+    bool FlipSide = false,
+    double ClearanceMm = 0.0,
+    double ThicknessMm = 2.0,
+    bool AddDieRounding = false,
+    double DieRadiusMm = 0.0,
+    bool AddPunchCornerRounding = false,
+    double PunchSideRadiusMm = 0.0);
+
+public sealed record EnclosureRequest(
+    EnclosureShapeType ShapeType = EnclosureShapeType.Box,
+    PlaneReference OrientationPlane = default,
+    double PlaneOffsetMm = 0.0,
+    IReadOnlyList<int>? FaceIndices = null,
+    string BodyName = "Enclosure");
+
+public sealed record PartingSurfaceRequest(
+    IReadOnlyList<int> EdgeIndices,
+    PlaneReference ReferencePlane = default,
+    double DistanceMm = 10.0,
+    bool FlipSide = false);
+
+public sealed record PartingSplitRequest(
+    IReadOnlyList<int> FaceIndices,
+    PlaneReference PartingPlane = default,
+    double PlaneOffsetMm = 0.0);

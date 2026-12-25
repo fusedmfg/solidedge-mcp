@@ -1,6 +1,6 @@
 # SolidEdge-MCP
 
-> Open-source Model Context Protocol (MCP) server for Siemens Solid Edge 2026 — 229 parametric CAD, assembly, sheet metal, surfacing, convergent mesh/RE, 3D PMI, and 2D Draft tools for AI agents (Claude, Gemini, Cursor, VS Code Copilot, Windsurf, OpenAI Codex).
+> Open-source Model Context Protocol (MCP) server for Siemens Solid Edge 2026 — 246 parametric CAD, assembly, sheet metal, surfacing, direct editing, plastic/mold, convergent mesh/RE, 3D PMI, and 2D Draft tools for AI agents (Claude, Gemini, Cursor, VS Code Copilot, Windsurf, OpenAI Codex).
 
 ## Key Capabilities
 - **Parametric Part & Sketch Modeling:** Extrusions, revolves, multi-rail 3D lofts & BlueSurfs, sweeps, standalone reusable `doc.Sketches`, multi-loop/hole-loop batch slicing, ISO/ANSI threads & involute gears, variable/face-blend fillets, conformal face recesses (`ProjectCurveToFace`, `SplitFace`, `OffsetFace`), PathFinder feature groups & health diagnostics, Synchronous direct editing.
