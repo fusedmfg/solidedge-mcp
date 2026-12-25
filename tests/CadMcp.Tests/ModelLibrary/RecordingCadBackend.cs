@@ -1914,6 +1914,63 @@ public sealed class RecordingCadBackend : ICadBackend
         return Task.FromResult(new AssemblyBodyResult(1, [new AssemblyBodyInfo(1, "Protrusion 1", "GenericAssemblyBody", request.Visible ?? true, "", 7853.98, 3, 2, null, null)], $"AssemblyBody {request.Action}"));
     }
 
+    // === Tier 8 (#8): Assembly & Part Weldments ===
+
+    public Task<WeldmentConfigResult> ConfigureWeldmentAsync(ConfigureWeldmentRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ConfigureWeldment(enabled={request.Enabled},mat={request.BeadMaterial},density={request.BeadDensityKgPerM3})");
+        return Task.FromResult(new WeldmentConfigResult(request.Enabled ?? true, request.BeadMaterial ?? "Steel", request.BeadDensityKgPerM3 ?? 7850.0, 0, 0));
+    }
+
+    public Task<OperationResult> AddFilletWeldAsync(FilletWeldRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("FilletWeld");
+        _callLog.Add($"AddFilletWeld(base={request.BaseFaces.Count},target={request.TargetFaces.Count},t={request.BaseThicknessMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddGrooveWeldAsync(GrooveWeldRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("GrooveWeld");
+        _callLog.Add($"AddGrooveWeld(base={request.BaseFaceIndex},target={request.TargetFaceIndex})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddStitchWeldAsync(StitchWeldRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("StitchWeld");
+        _callLog.Add($"AddStitchWeld(bead={request.BeadBodyNameOrIndex},mode={request.Mode},L={request.BeadLengthMm},G={request.GapLengthMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddLabelWeldAsync(LabelWeldRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("LabelWeld");
+        _callLog.Add($"AddLabelWeld(edges={request.Edges.Count},top={request.LabelWeld?.TopType})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<IReadOnlyList<WeldFeatureInfo>> ListWeldsAsync(CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add("ListWelds()");
+        return Task.FromResult<IReadOnlyList<WeldFeatureInfo>>([
+            new WeldFeatureInfo(1, "Fillet Weld 1", WeldKind.Fillet, "Part", 1, "Model_1", "OK", false, false, null, "Fillet Weld 1", 500.0, null)
+        ]);
+    }
+
+    public Task<OperationResult> ManageWeldAsync(ManageWeldRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ManageWeld({request.Action},{request.WeldName})");
+        return Task.FromResult(new OperationResult(true, $"{request.Action}", request.WeldName));
+    }
+
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     private void EnsureActiveDoc()

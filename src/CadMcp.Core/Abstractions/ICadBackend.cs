@@ -376,4 +376,13 @@ public interface ICadBackend : IAsyncDisposable
     Task<IReadOnlyList<AssemblyFeatureInfo>> ListAssemblyFeaturesAsync(CancellationToken ct = default);
     Task<OperationResult> ManageAssemblyFeatureAsync(ManageAssemblyFeatureRequest request, CancellationToken ct = default);
     Task<AssemblyBodyResult> ManageAssemblyBodyAsync(ManageAssemblyBodyRequest request, CancellationToken ct = default);
+
+    // Tier 8 (#8): Assembly & Part Weldments
+    Task<WeldmentConfigResult> ConfigureWeldmentAsync(ConfigureWeldmentRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddFilletWeldAsync(FilletWeldRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddGrooveWeldAsync(GrooveWeldRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddStitchWeldAsync(StitchWeldRequest request, CancellationToken ct = default);
+    Task<OperationResult> AddLabelWeldAsync(LabelWeldRequest request, CancellationToken ct = default);
+    Task<IReadOnlyList<WeldFeatureInfo>> ListWeldsAsync(CancellationToken ct = default);
+    Task<OperationResult> ManageWeldAsync(ManageWeldRequest request, CancellationToken ct = default);
 }
