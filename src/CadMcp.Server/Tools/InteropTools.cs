@@ -22,14 +22,16 @@ public sealed class InteropTools(ICadBackend cad)
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 
-    [McpServerTool(Name = "cad_export_model"), Description("Export the active model to ParasolidText (.x_t), ParasolidBinary (.x_b), Step (.stp), Stl (.stl), ThreeMf (.3mf), Iges (.igs), Obj (.obj), or Dxf (.dxf). For Part (.par) documents, Dxf projects the primary planar face 1:1 in mm and validates a non-empty ENTITIES section.")]
+    [McpServerTool(Name = "cad_export_model"), Description("Export the active model to ParasolidText (.x_t), ParasolidBinary (.x_b), Step (.stp), Stl (.stl), ThreeMf (.3mf), Iges (.igs), Obj (.obj), or Dxf (.dxf). Mesh formats (ThreeMf, Stl, Obj) export watertight millimeters directly via Parasolid Body.GetFacetData (defaults: 0.01 mm chord, 5.0° angle). For Part (.par) documents, Dxf projects the primary planar face 1:1 in mm and validates a non-empty ENTITIES section.")]
     public async Task<string> ExportModelAsync(
         [Description("Destination file path.")] string outputPath,
         [Description("Format: ParasolidText, ParasolidBinary, Step, Stl, ThreeMf, Iges, Obj, or Dxf.")] string format = "ParasolidText",
+        [Description("Optional chord height tolerance in mm for ThreeMf/Stl/Obj mesh exports (default 0.01 mm; range (0, 10]).")] double? chordToleranceMm = null,
+        [Description("Optional surface plane angle tolerance in degrees for ThreeMf/Stl/Obj mesh exports (default 5.0°; range (0, 90]).")] double? angleToleranceDeg = null,
         CancellationToken ct = default)
     {
         var fmt = EnumParser.ParseStrict<CadExportFormat>(format, nameof(format));
-        var res = await cad.ExportAsync(outputPath, fmt, ct);
+        var res = await cad.ExportAsync(outputPath, fmt, chordToleranceMm, angleToleranceDeg, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 

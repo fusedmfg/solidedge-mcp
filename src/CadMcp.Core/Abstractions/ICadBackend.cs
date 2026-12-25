@@ -90,8 +90,10 @@ public interface ICadBackend : IAsyncDisposable
     Task<OperationResult> SetCameraViewAsync(CameraPreset preset, CancellationToken ct = default);
     Task<ScreenshotResult> CaptureViewportAsync(string outputPath, int width = 1280, int height = 720, CancellationToken ct = default);
 
-    // Interchange (Lossless Parasolid .x_t/.x_b, plus STEP/STL/3MF/DXF)
+    // Interchange (Lossless Parasolid .x_t/.x_b, plus STEP/STL/3MF/OBJ/DXF)
     Task<ExportResult> ExportAsync(string outputPath, CadExportFormat format, CancellationToken ct = default);
+    Task<ExportResult> ExportAsync(string outputPath, CadExportFormat format, double? chordToleranceMm, double? angleToleranceDeg, CancellationToken ct = default) =>
+        ExportAsync(outputPath, format, ct);
     Task<OperationResult> ImportParasolidOrStepAsync(string filePath, CancellationToken ct = default);
 
     // Feature Lifecycle (Tier 1)
@@ -151,6 +153,8 @@ public interface ICadBackend : IAsyncDisposable
     // Tier 2: Body Scaling, Splitting & Construction Surfaces
     Task<OperationResult> ScaleBodyAsync(string bodyNameOrIndex, double scaleX, double scaleY, double scaleZ, CancellationToken ct = default);
     Task<OperationResult> SplitBodyAsync(string bodyNameOrIndex, PlaneReference splitPlane, double planeOffsetMm = 0, string? exportDirectory = null, string? exportPrefix = null, string? exportFormat = null, CancellationToken ct = default);
+    Task<OperationResult> SplitBodyAsync(string bodyNameOrIndex, PlaneReference splitPlane, double planeOffsetMm, string? exportDirectory, string? exportPrefix, string? exportFormat, double? chordToleranceMm, double? angleToleranceDeg, CancellationToken ct = default) =>
+        SplitBodyAsync(bodyNameOrIndex, splitPlane, planeOffsetMm, exportDirectory, exportPrefix, exportFormat, ct);
     Task<OperationResult> CreateExtrudedSurfaceAsync(IReadOnlyList<Point2D> pathPointsMm, double depthMm, PlaneReference plane = default, double planeOffsetMm = 0, ExtrudeDirection direction = ExtrudeDirection.Positive, bool closedProfile = false, bool wantEndCaps = false, CancellationToken ct = default);
     Task<OperationResult> CreateOffsetSurfaceAsync(int faceIndex, double offsetMm, bool flipSide = false, CancellationToken ct = default);
     Task<OperationResult> ThickenSurfaceAsync(int surfaceIndex, double thicknessMm, ExtrudeDirection direction = ExtrudeDirection.Positive, bool fromOffsetSurfaces = false, string? surfaceCollection = null, CancellationToken ct = default);

@@ -141,7 +141,7 @@ public static class ModelRecipes
                 foreach (double sy in new[] { -15.5, 15.5 })
                     await rig.Modeling.CreateHoleAsync(sx, sy, diameterMm: 3.4, throughAll: true, counterboreDiameterMm: 6.0, counterboreDepthMm: 3.2, ct: ct);
                 await rig.Modeling.FilletAllEdgesAsync(1.0, ct);
-                await rig.Interop.ExportModelAsync(Path.Combine(outDir, "07_nema17_mount_plate.stp"), "Step", ct);
+                await rig.Interop.ExportModelAsync(Path.Combine(outDir, "07_nema17_mount_plate.stp"), "Step", ct: ct);
                 await rig.Interop.ExportParasolidAsync(Path.Combine(outDir, "07_nema17_mount_plate.x_t"), false, ct);
             }),
 
@@ -176,7 +176,7 @@ public static class ModelRecipes
                     await rig.Modeling.ExtrudeCylinderAsync(diameterMm: 7.0, heightMm: 8.0, centerXMm: sx, centerYMm: sy, planeOffsetMm: 3.0, ct: ct);
                 // Side cable gland port
                 await rig.Modeling.ExtrudeCylinderAsync(diameterMm: 20.5, heightMm: 10.0, plane: "FrontXZ", centerXMm: 0, centerYMm: 18.0, planeOffsetMm: 30.0, isCutout: true, ct: ct);
-                await rig.Interop.ExportModelAsync(Path.Combine(outDir, "09_electronics_enclosure.3mf"), "ThreeMf", ct);
+                await rig.Interop.ExportModelAsync(Path.Combine(outDir, "09_electronics_enclosure.3mf"), "ThreeMf", ct: ct);
             }),
 
         // === DOMAIN 4: FLUID, PIPE & AEROSPACE FLANGES ===

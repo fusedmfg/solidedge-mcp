@@ -62,17 +62,19 @@ public sealed class MultiBodyTools(ICadBackend cad)
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 
-    [McpServerTool(Name = "cad_split_body"), Description("Split a solid design body into separate design bodies using a reference or datum plane (keeping both bodies in the part), optionally exporting each split half cleanly to separate .par, .3mf, .stl, .stp, or Parasolid files.")]
+    [McpServerTool(Name = "cad_split_body"), Description("Split a solid design body into separate design bodies using a reference or datum plane (keeping both bodies in the part), optionally exporting each split half cleanly to separate .par, .3mf, .stl, .obj, .stp, or Parasolid files (mesh exports use fine watertight mm tessellation via Body.GetFacetData).")]
     public async Task<string> SplitBodyAsync(
         [Description("Target body name or 1-based index (e.g. '1').")] string bodyNameOrIndex,
         [Description("Splitting plane: " + ToolDescriptions.BuiltInPlanes + ", or Datum:<name-or-index>.")] string splitPlane = "TopXY",
         [Description("Optional offset from the splitting plane (mm).")] double planeOffsetMm = 0,
         [Description("Optional directory path to export each resulting split half as a separate file.")] string? exportDirectory = null,
         [Description("Optional filename prefix for exported split halves (defaults to the target body name).")] string? exportPrefix = null,
-        [Description("Optional export format when exportDirectory is set: Par (default), ThreeMf (.3mf), Stl (.stl), Step (.stp), ParasolidText (.x_t), or ParasolidBinary (.x_b).")] string? exportFormat = null,
+        [Description("Optional export format when exportDirectory is set: Par (default), ThreeMf (.3mf), Stl (.stl), Obj (.obj), Step (.stp), ParasolidText (.x_t), or ParasolidBinary (.x_b).")] string? exportFormat = null,
+        [Description("Optional chord height tolerance in mm for ThreeMf/Stl/Obj split exports (default 0.01 mm; range (0, 10]).")] double? chordToleranceMm = null,
+        [Description("Optional surface plane angle tolerance in degrees for ThreeMf/Stl/Obj split exports (default 5.0°; range (0, 90]).")] double? angleToleranceDeg = null,
         CancellationToken ct = default)
     {
-        var res = await cad.SplitBodyAsync(bodyNameOrIndex, PlaneReference.Parse(splitPlane), planeOffsetMm, exportDirectory, exportPrefix, exportFormat, ct);
+        var res = await cad.SplitBodyAsync(bodyNameOrIndex, PlaneReference.Parse(splitPlane), planeOffsetMm, exportDirectory, exportPrefix, exportFormat, chordToleranceMm, angleToleranceDeg, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 }
