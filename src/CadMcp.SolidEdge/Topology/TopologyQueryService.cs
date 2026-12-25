@@ -1,5 +1,7 @@
 using CadMcp.Core.Models;
+using CadMcp.SolidEdge.Interop;
 using CadMcp.SolidEdge.Resolution;
+using Microsoft.Extensions.Logging;
 
 namespace CadMcp.SolidEdge.Topology;
 
@@ -72,17 +74,17 @@ internal static class TopologyQueryService
 
             Array minPt = Array.CreateInstance(typeof(double), 3);
             Array maxPt = Array.CreateInstance(typeof(double), 3);
-            edge.GetRange(ref minPt, ref maxPt);
+            try { edge.GetExactRange(ref minPt, ref maxPt); }
+            catch (Exception ex)
+            {
+                ReferenceResolver.DiagnosticsLogger?.LogDebug(ex, "Edge[{Index}].GetExactRange failed; falling back to GetRange.", i);
+                edge.GetRange(ref minPt, ref maxPt);
+            }
             var min = ToPoint3DMm(minPt);
             var max = ToPoint3DMm(maxPt);
 
-            double chord = Math.Sqrt(
-                Math.Pow(end.X - start.X, 2) +
-                Math.Pow(end.Y - start.Y, 2) +
-                Math.Pow(end.Z - start.Z, 2));
-            double approxLen = chord > 1e-4
-                ? Math.Round(chord, 4)
-                : Math.Round(Math.PI * Math.Max(max.X - min.X, Math.Max(max.Y - min.Y, max.Z - min.Z)), 4);
+            double? exactLenMm = TryGetExactEdgeLengthMm((object)edge, out double measuredMm) ? measuredMm : null;
+            double approxLen = ComputeEdgeLengthMm(exactLenMm, start, end, min, max);
 
             if (minLengthMm.HasValue && approxLen < minLengthMm.Value) continue;
             if (maxLengthMm.HasValue && approxLen > maxLengthMm.Value) continue;
@@ -96,6 +98,50 @@ internal static class TopologyQueryService
         }
 
         return results;
+    }
+
+    internal static bool TryGetExactEdgeLengthMm(object edgeObj, out double lengthMm)
+    {
+        lengthMm = 0.0;
+        try
+        {
+            object?[] uArgs = [0.0, 0.0];
+            ComInterop.InvokeByRef(edgeObj, "GetParamExtents", [0, 1], ReferenceResolver.DiagnosticsLogger, uArgs);
+            double uMin = Convert.ToDouble(uArgs[0]);
+            double uMax = Convert.ToDouble(uArgs[1]);
+            if (!double.IsFinite(uMin) || !double.IsFinite(uMax) || Math.Abs(uMax - uMin) <= 1e-12)
+                return false;
+
+            double uStart = Math.Min(uMin, uMax);
+            double uEnd = Math.Max(uMin, uMax);
+            object?[] lArgs = [uStart, uEnd, 0.0];
+            ComInterop.InvokeByRef(edgeObj, "GetLengthAtParam", [2], ReferenceResolver.DiagnosticsLogger, lArgs);
+            double lenM = Convert.ToDouble(lArgs[2]);
+            if (!double.IsFinite(lenM) || lenM <= 1e-9)
+                return false;
+
+            lengthMm = Math.Round(SeConstants.MToMm(lenM), 4);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ReferenceResolver.DiagnosticsLogger?.LogDebug(ex, "Could not query exact Parasolid edge arc length via GetParamExtents/GetLengthAtParam.");
+            return false;
+        }
+    }
+
+    internal static double ComputeEdgeLengthMm(double? exactLengthMm, Point3D startMm, Point3D endMm, Point3D minMm, Point3D maxMm)
+    {
+        if (exactLengthMm.HasValue && double.IsFinite(exactLengthMm.Value) && exactLengthMm.Value > 0.0)
+            return Math.Round(exactLengthMm.Value, 4);
+
+        double chord = Math.Sqrt(
+            Math.Pow(endMm.X - startMm.X, 2) +
+            Math.Pow(endMm.Y - startMm.Y, 2) +
+            Math.Pow(endMm.Z - startMm.Z, 2));
+        return chord > 1e-4
+            ? Math.Round(chord, 4)
+            : Math.Round(Math.PI * Math.Max(maxMm.X - minMm.X, Math.Max(maxMm.Y - minMm.Y, maxMm.Z - minMm.Z)), 4);
     }
 
     public static Point3D ToPoint3DMm(Array pt) => new(

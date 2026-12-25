@@ -1419,10 +1419,7 @@ public sealed partial class SolidEdgeBackend
             }
 
             foreach (var p in createdProfiles)
-            {
-                try { p.Visible = false; }
-                catch (Exception ex) { _logger.LogDebug(ex, "Could not hide guided loft guide profile."); }
-            }
+                SketchProfileBuilder.HideProfileSet((object)p, _logger);
 
             ReferenceResolver.FitActiveView(doc);
             return new OperationResult(
@@ -1984,16 +1981,31 @@ public sealed partial class SolidEdgeBackend
                 try
                 {
                     dynamic e = allEdges.Item(i);
-                    Array minPt = Array.CreateInstance(typeof(double), 3);
-                    Array maxPt = Array.CreateInstance(typeof(double), 3);
-                    e.GetExactRange(ref minPt, ref maxPt);
-                    var a = TopologyQueryService.ToPoint3DMm(minPt);
-                    var b = TopologyQueryService.ToPoint3DMm(maxPt);
-                    double span = Math.Sqrt(Math.Pow(b.X - a.X, 2) + Math.Pow(b.Y - a.Y, 2) + Math.Pow(b.Z - a.Z, 2));
-                    if (span <= wallThicknessMm)
-                        shortEdges.Add($"Edge#{i}(span={span:F2}mm)");
+                    double lenMm;
+                    if (TopologyQueryService.TryGetExactEdgeLengthMm((object)e, out double exactLenMm))
+                    {
+                        lenMm = exactLenMm;
+                    }
+                    else
+                    {
+                        Array minPt = Array.CreateInstance(typeof(double), 3);
+                        Array maxPt = Array.CreateInstance(typeof(double), 3);
+                        e.GetExactRange(ref minPt, ref maxPt);
+                        var a = TopologyQueryService.ToPoint3DMm(minPt);
+                        var b = TopologyQueryService.ToPoint3DMm(maxPt);
+                        Array sPt = Array.CreateInstance(typeof(double), 3);
+                        Array ePt = Array.CreateInstance(typeof(double), 3);
+                        e.GetEndPoints(ref sPt, ref ePt);
+                        lenMm = TopologyQueryService.ComputeEdgeLengthMm(
+                            null,
+                            TopologyQueryService.ToPoint3DMm(sPt),
+                            TopologyQueryService.ToPoint3DMm(ePt),
+                            a, b);
+                    }
+                    if (lenMm <= wallThicknessMm)
+                        shortEdges.Add($"Edge#{i}(len={lenMm:F2}mm)");
                 }
-                catch { /* best effort */ }
+                catch (Exception ex) { _logger.LogDebug(ex, "Could not inspect Edge[{Index}] length in ThinWall diagnostics.", i); }
             }
         }
         catch { /* best effort */ }

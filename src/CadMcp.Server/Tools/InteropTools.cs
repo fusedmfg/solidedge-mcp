@@ -22,7 +22,7 @@ public sealed class InteropTools(ICadBackend cad)
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 
-    [McpServerTool(Name = "cad_export_model"), Description("Export the active model to ParasolidText (.x_t), ParasolidBinary (.x_b), Step (.stp), Stl (.stl), ThreeMf (.3mf), Iges (.igs), Obj (.obj), or Dxf (.dxf).")]
+    [McpServerTool(Name = "cad_export_model"), Description("Export the active model to ParasolidText (.x_t), ParasolidBinary (.x_b), Step (.stp), Stl (.stl), ThreeMf (.3mf), Iges (.igs), Obj (.obj), or Dxf (.dxf). For Part (.par) documents, Dxf projects the primary planar face 1:1 in mm and validates a non-empty ENTITIES section.")]
     public async Task<string> ExportModelAsync(
         [Description("Destination file path.")] string outputPath,
         [Description("Format: ParasolidText, ParasolidBinary, Step, Stl, ThreeMf, Iges, Obj, or Dxf.")] string format = "ParasolidText",

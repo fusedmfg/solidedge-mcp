@@ -249,11 +249,34 @@ public sealed partial class SolidEdgeBackend
             string full = Path.GetFullPath(outputPath);
             if (!full.EndsWith(".dxf", StringComparison.OrdinalIgnoreCase))
                 full = Path.ChangeExtension(full, ".dxf");
-            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-
-            ComInterop.Invoke((object)doc.Models, "SaveAsFlatDXFEx", _logger, full, ComInterop.NullDispatch, ComInterop.NullDispatch, ComInterop.NullDispatch, true);
-            long bytes = ReferenceResolver.EnsureNonEmptyFile(full, "ExportFlatPatternDxf");
-            return new ExportResult(full, CadExportFormat.Dxf, bytes, "Exported sheet metal flat pattern DXF.");
+            string dir = Path.GetDirectoryName(full)!;
+            Directory.CreateDirectory(dir);
+            string tempDxfPath = Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(full)}._se_export_{Guid.NewGuid():N}.dxf");
+            long bytes;
+            DxfEntitiesSummary summary;
+            try
+            {
+                ComInterop.Invoke((object)doc.Models, "SaveAsFlatDXFEx", _logger, tempDxfPath, ComInterop.NullDispatch, ComInterop.NullDispatch, ComInterop.NullDispatch, true);
+                ReferenceResolver.EnsureNonEmptyFile(tempDxfPath, "ExportFlatPatternDxf");
+                summary = DxfFaceExporter.InspectEntitiesFile(tempDxfPath);
+                if (summary.TotalEntities == 0)
+                    throw new InvalidOperationException($"Exported flat pattern DXF '{full}' has an empty ENTITIES section (0 geometric entities).");
+                File.Move(tempDxfPath, full, overwrite: true);
+                bytes = ReferenceResolver.EnsureNonEmptyFile(full, "ExportFlatPatternDxf");
+            }
+            finally
+            {
+                if (File.Exists(tempDxfPath))
+                {
+                    try { File.Delete(tempDxfPath); }
+                    catch (Exception delEx) { _logger.LogDebug(delEx, "Best-effort cleanup of temp flat pattern DXF '{Path}' failed.", tempDxfPath); }
+                }
+            }
+            return new ExportResult(
+                full,
+                CadExportFormat.Dxf,
+                bytes,
+                $"Exported sheet metal flat pattern DXF ({summary.TotalEntities} entities: {summary.Lines} LINE, {summary.Circles} CIRCLE, {summary.Arcs} ARC, {summary.OtherEntities} other).");
         }, ct);
 
     public Task<SheetMetalBendTableResult> GetSheetMetalBendTableAsync(CancellationToken ct = default) =>
@@ -397,7 +420,7 @@ public sealed partial class SolidEdgeBackend
                 throw new InvalidOperationException("Solid Edge could not create the sheet metal jog feature.");
 
             ReferenceResolver.ValidateFeatureStatus(jog, "Jog");
-            try { profile.Visible = false; } catch { }
+            SketchProfileBuilder.HideProfileSet((object)profile, _logger);
             ReferenceResolver.FitActiveView(doc);
             return new OperationResult(
                 true,
@@ -473,7 +496,7 @@ public sealed partial class SolidEdgeBackend
 
             ReferenceResolver.ValidateBaseModel(model, "BaseContourFlange");
             ClearPendingNewBody(doc);
-            try { profile.Visible = false; } catch { }
+            SketchProfileBuilder.HideProfileSet((object)profile, _logger);
             ReferenceResolver.FitActiveView(doc);
 
             int bendCount = 0;
@@ -740,7 +763,7 @@ public sealed partial class SolidEdgeBackend
                 throw new InvalidOperationException("Solid Edge failed to create the sheet metal louver.");
 
             ReferenceResolver.ValidateFeatureStatus(feat, "Louver");
-            try { profile.Visible = false; } catch { }
+            SketchProfileBuilder.HideProfileSet((object)profile, _logger);
             ReferenceResolver.FitActiveView(doc);
 
             return new OperationResult(

@@ -8,12 +8,9 @@ namespace CadMcp.SolidEdge.Sketching;
 /// Result of a validated Solid Edge 2D profile, carrying the COM profile object,
 /// an exact on-curve origin point (in meters) for Loft/Sweep alignment, and optional revolution axis.
 /// </summary>
-internal sealed record BuiltProfile(dynamic Profile, double[] OriginOnCurveM, dynamic? RefAxis = null, object? FirstCurve = null)
+internal sealed record BuiltProfile(dynamic Profile, double[] OriginOnCurveM, dynamic? RefAxis = null, object? FirstCurve = null, ILogger? Logger = null)
 {
-    public void Hide()
-    {
-        try { Profile.Visible = false; } catch { /* ignore */ }
-    }
+    public void Hide() => SketchProfileBuilder.HideProfileSet((object)Profile, Logger);
 }
 
 /// <summary>
@@ -558,6 +555,35 @@ internal sealed class SketchProfileBuilder
         return this;
     }
 
+    /// <summary>
+    /// Sets <c>Visible</c> on a Solid Edge profile and on every sibling profile inside its parent
+    /// <c>ProfileSet.Profiles</c> collection (Solid Edge splits multi-loop profiles into multiple
+    /// <c>Profile</c> items on <c>Profile.End</c>; hiding only item 1 leaves loops 2..N visible in blue).
+    /// </summary>
+    internal static void SetProfileSetVisible(object profileObj, bool visible, ILogger? logger = null)
+    {
+        dynamic profile = profileObj;
+        try { profile.Visible = visible; }
+        catch (Exception ex) { logger?.LogDebug(ex, "Could not set Profile.Visible={Visible}.", visible); }
+
+        try
+        {
+            dynamic? parent = profile.Parent;
+            dynamic? profiles = parent?.Profiles;
+            if (profiles is null) return;
+            int count = (int)profiles.Count;
+            for (int i = 1; i <= count; i++)
+            {
+                try { profiles.Item(i).Visible = visible; }
+                catch (Exception ex) { logger?.LogDebug(ex, "Could not set ProfileSet.Profiles[{Index}].Visible={Visible}.", i, visible); }
+            }
+        }
+        catch (Exception ex) { logger?.LogDebug(ex, "Could not traverse Profile.Parent.Profiles to set Visible={Visible}.", visible); }
+    }
+
+    internal static void HideProfileSet(object profileObj, ILogger? logger = null) =>
+        SetProfileSetVisible(profileObj, visible: false, logger);
+
     public BuiltProfile CompleteClosed(string contextLabel, bool allowNested = false)
     {
         int flags = allowNested
@@ -569,7 +595,7 @@ internal sealed class SketchProfileBuilder
         if (status != 0)
             throw new InvalidOperationException($"{contextLabel} profile validation failed (code {status}).");
 
-        return new BuiltProfile(_profile, _originM, _refAxis, _firstCurve);
+        return new BuiltProfile(_profile, _originM, _refAxis, _firstCurve, _logger);
     }
 
     public BuiltProfile CompleteOpen(string contextLabel = "OpenProfile")
@@ -577,8 +603,14 @@ internal sealed class SketchProfileBuilder
         int status = (int)_profile.End(0);
         if (_logger is not null)
             SolidEdgeLog.ProfileValidated(_logger, contextLabel, status, _segmentCount);
-        return new BuiltProfile(_profile, _originM, _refAxis, _firstCurve);
+        return new BuiltProfile(_profile, _originM, _refAxis, _firstCurve, _logger);
     }
 
-    public BuiltProfile CompleteWithoutEnd() => new(_profile, _originM, _refAxis, _firstCurve);
+    public BuiltProfile CompleteWithoutEnd() => new(_profile, _originM, _refAxis, _firstCurve, _logger);
+
+    internal void DeleteProfileSet()
+    {
+        try { _profile.Parent.Delete(); }
+        catch (Exception ex) { _logger?.LogDebug(ex, "Could not delete profile set during rollback."); }
+    }
 }

@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using CadMcp.Core.Models;
 using CadMcp.SolidEdge.Interop;
 using CadMcp.SolidEdge.Resolution;
+using CadMcp.SolidEdge.Sketching;
 using CadMcp.SolidEdge.Topology;
 using Microsoft.Extensions.Logging;
 
@@ -162,7 +163,7 @@ public sealed partial class SolidEdgeBackend
                 foreach (object? pObj in profiles)
                 {
                     if (pObj is not null)
-                        ComInterop.TrySetProperty(pObj, "Visible", false);
+                        SketchProfileBuilder.HideProfileSet(pObj, _logger);
                 }
             }
         }, ct);
@@ -622,7 +623,7 @@ public sealed partial class SolidEdgeBackend
             }
             finally
             {
-                ComInterop.TrySetProperty((object)profile, "Visible", false);
+                SketchProfileBuilder.HideProfileSet((object)profile, _logger);
             }
         }, ct);
     }

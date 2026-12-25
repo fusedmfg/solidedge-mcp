@@ -517,7 +517,92 @@ public sealed partial class SolidEdgeBackend
             Directory.CreateDirectory(dir);
 
             long bytes;
-            if (preserveAliasExt)
+            string notes;
+            if (format == CadExportFormat.Dxf)
+            {
+                int docType = Convert.ToInt32(doc.Type);
+                DxfEntitiesSummary? dxfSummary = null;
+                bool projectedFromPlanarFace = false;
+                bool flatPatternFallbackUsed = false;
+                string tempDxfPath = Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(full)}._se_export_{Guid.NewGuid():N}.dxf");
+
+                try
+                {
+                    if (docType is SeConstants.IgPartDocument or SeConstants.IgSyncPartDocument &&
+                        (int)doc.Models.Count > 0 && !IsPendingNewBody(doc))
+                    {
+                        dxfSummary = DxfFaceExporter.ExportPrimaryPlanarFaceDxf(doc, tempDxfPath, _logger);
+                        projectedFromPlanarFace = true;
+                    }
+                    else if (docType is SeConstants.IgSheetMetalDocument or SeConstants.IgSyncSheetMetalDocument)
+                    {
+                        // Try unfolded flat pattern export first; avoid silently overwriting target with a stale file.
+                        if ((int)doc.Models.Count > 0 && !IsPendingNewBody(doc))
+                        {
+                            try
+                            {
+                                ComInterop.Invoke((object)doc.Models, "SaveAsFlatDXFEx", _logger, tempDxfPath, ComInterop.NullDispatch, ComInterop.NullDispatch, ComInterop.NullDispatch, true);
+                                if (File.Exists(tempDxfPath))
+                                    dxfSummary = DxfFaceExporter.InspectEntitiesFile(tempDxfPath);
+                            }
+                            catch (Exception ex)
+                            {
+                                _logger.LogWarning(ex, "Sheet metal SaveAsFlatDXFEx failed for DXF export; trying document SaveAs / planar face fallback.");
+                            }
+                        }
+
+                        if (dxfSummary is null || dxfSummary.TotalEntities == 0)
+                        {
+                            try { if (File.Exists(tempDxfPath)) File.Delete(tempDxfPath); }
+                            catch (Exception ex) { _logger.LogDebug(ex, "Could not delete temp DXF '{Path}' before SaveAs fallback.", tempDxfPath); }
+                            doc.SaveAs(tempDxfPath);
+                            if (File.Exists(tempDxfPath))
+                                dxfSummary = DxfFaceExporter.InspectEntitiesFile(tempDxfPath);
+                        }
+
+                        if ((dxfSummary is null || dxfSummary.TotalEntities == 0) &&
+                            (int)doc.Models.Count > 0 && !IsPendingNewBody(doc))
+                        {
+                            try { if (File.Exists(tempDxfPath)) File.Delete(tempDxfPath); }
+                            catch (Exception ex) { _logger.LogDebug(ex, "Could not delete empty temp DXF '{Path}' before planar fallback.", tempDxfPath); }
+                            dxfSummary = DxfFaceExporter.ExportPrimaryPlanarFaceDxf(doc, tempDxfPath, _logger);
+                            projectedFromPlanarFace = true;
+                            flatPatternFallbackUsed = true;
+                        }
+                    }
+                    else
+                    {
+                        doc.SaveAs(tempDxfPath);
+                    }
+
+                    ReferenceResolver.EnsureNonEmptyFile(tempDxfPath, "Export(Dxf)");
+                    dxfSummary ??= DxfFaceExporter.InspectEntitiesFile(tempDxfPath);
+                    if (dxfSummary.TotalEntities == 0)
+                    {
+                        throw new InvalidOperationException(
+                            $"Exported DXF '{full}' has an empty ENTITIES section (0 geometric entities). " +
+                            "For 3D parts without planar faces, create a 2D Drawing (.dft) or Sheet Metal flat pattern (.psm) before exporting to DXF.");
+                    }
+
+                    File.Move(tempDxfPath, full, overwrite: true);
+                    bytes = ReferenceResolver.EnsureNonEmptyFile(full, "Export(Dxf)");
+                }
+                finally
+                {
+                    if (File.Exists(tempDxfPath))
+                    {
+                        try { File.Delete(tempDxfPath); }
+                        catch (Exception delEx) { _logger.LogDebug(delEx, "Best-effort cleanup of temp DXF '{Path}' failed.", tempDxfPath); }
+                    }
+                }
+
+                notes = flatPatternFallbackUsed
+                    ? $"WARNING: Sheet metal flat pattern unfolding failed; exported 1:1 2D DXF from a single primary planar face instead ({dxfSummary.TotalEntities} entities: {dxfSummary.Lines} LINE, {dxfSummary.Circles} CIRCLE, {dxfSummary.Arcs} ARC) in mm."
+                    : projectedFromPlanarFace
+                        ? $"Exported 1:1 2D DXF from primary planar face ({dxfSummary.TotalEntities} entities: {dxfSummary.Lines} LINE, {dxfSummary.Circles} CIRCLE, {dxfSummary.Arcs} ARC) in mm."
+                        : $"Exported DXF file from Solid Edge ({dxfSummary.TotalEntities} entities: {dxfSummary.Lines} LINE, {dxfSummary.Circles} CIRCLE, {dxfSummary.Arcs} ARC, {dxfSummary.OtherEntities} other).";
+            }
+            else if (preserveAliasExt)
             {
                 string tempSePath = Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(full)}._se_export_{Guid.NewGuid():N}{seExt}");
                 try
@@ -541,16 +626,16 @@ public sealed partial class SolidEdgeBackend
                         catch (Exception ex) { _logger.LogDebug(ex, "Best-effort cleanup of temp translator log '{Path}' failed.", tempLogPath); }
                     }
                 }
+                notes = $"Exported {format} file from Solid Edge.";
             }
             else
             {
                 doc.SaveAs(full);
                 bytes = ReferenceResolver.EnsureNonEmptyFile(full, $"Export({format})");
+                notes = format is CadExportFormat.ParasolidText or CadExportFormat.ParasolidBinary
+                    ? "Native Parasolid transmit file — lossless B-rep interchange for any Parasolid-based CAD system."
+                    : $"Exported {format} file from Solid Edge.";
             }
-
-            string notes = format is CadExportFormat.ParasolidText or CadExportFormat.ParasolidBinary
-                ? "Native Parasolid transmit file — lossless B-rep interchange for any Parasolid-based CAD system."
-                : $"Exported {format} file from Solid Edge.";
 
             return new ExportResult(full, format, bytes, notes);
         }, ct);

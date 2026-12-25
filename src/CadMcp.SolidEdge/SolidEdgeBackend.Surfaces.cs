@@ -100,7 +100,7 @@ public sealed partial class SolidEdgeBackend
             int total = (int)doc.Constructions.ExtrudedSurfaces.Count;
             if (total <= beforeCount)
                 throw new InvalidOperationException($"ExtrudedSurfaces.AddFinite did not add a surface (count remained {total}).");
-            try { profile.Visible = false; } catch { }
+            SketchProfileBuilder.HideProfileSet((object)profile, _logger);
             ReferenceResolver.FitActiveView(doc);
 
             return new OperationResult(
@@ -341,7 +341,7 @@ public sealed partial class SolidEdgeBackend
             int total = (int)doc.Constructions.RevolvedSurfaces.Count;
             if (total <= beforeCount)
                 throw new InvalidOperationException($"RevolvedSurfaces.AddFinite did not add a surface (count remained {total}).");
-            try { profile.Visible = false; } catch { }
+            SketchProfileBuilder.HideProfileSet((object)profile, _logger);
             ReferenceResolver.FitActiveView(doc);
 
             return new OperationResult(
@@ -1260,10 +1260,7 @@ public sealed partial class SolidEdgeBackend
                 throw new InvalidOperationException("BlueSurfs.Add succeeded without creating any surface faces.");
 
             foreach (dynamic prof in createdProfiles)
-            {
-                try { prof.Visible = false; }
-                catch (Exception ex) { _logger.LogDebug(ex, "Could not hide BlueSurf section profile."); }
-            }
+                SketchProfileBuilder.HideProfileSet((object)prof, _logger);
 
             ReferenceResolver.FitActiveView(doc);
             string name = ComInterop.TryGetName(surf, $"BlueSurf_{afterCount}");
