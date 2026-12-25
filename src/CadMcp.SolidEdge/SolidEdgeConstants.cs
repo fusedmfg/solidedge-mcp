@@ -195,7 +195,16 @@ internal static class SeConstants
         [-1431348508] = "LiveSection",
         [-1078402089] = "DeleteHole",
         [-483645223] = "Lip",
-        [-85880079] = "Vent"
+        [-85880079] = "Vent",
+        [-1746885455] = "AssemblyExtrudedCutout",
+        [1541369857] = "AssemblyExtrudedProtrusion",
+        [1532784456] = "AssemblyHole",
+        [45018492] = "AssemblyMirror",
+        [-869608965] = "AssemblyPattern",
+        [339062508] = "AssemblyRevolvedCutout",
+        [2079590812] = "AssemblyRevolvedProtrusion",
+        [144813157] = "AssemblySweptProtrusion",
+        [483231468] = "AssemblyThread"
     };
 
     public static string FormatFeatureType(int featureTypeCode) =>
@@ -616,6 +625,12 @@ internal static class SeConstants
     public const int IgBlockLabelUnderLeft = 9;
     public const int IgBlockLabelUnderCenter = 10;
     public const int IgBlockLabelUnderRight = 11;
+
+    // Tier 8 (#7): Assembly Features & Assembly Bodies (verified from Solid Edge 2026 interop & live spikes)
+    public const int SeAssemblyBodyTypeWeldBead = 1;
+    public const int SeAssemblyBodyTypeHarness = 2;
+    public const int SeAssemblyBodyTypeGeneric = 3;
+    public const int MirrorOptionNormal = 1;
 
     // Unit conversions (Solid Edge internal API uses meters and radians)
     public static double MmToM(double mm) => mm / 1000.0;

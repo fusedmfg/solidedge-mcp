@@ -15,7 +15,15 @@ public sealed partial class SolidEdgeBackend
             if (!double.IsFinite(densityGramsPerCm3) || densityGramsPerCm3 <= 0)
                 throw new ArgumentOutOfRangeException(nameof(densityGramsPerCm3), "Density must be a finite positive number.");
 
-            dynamic model = ReferenceResolver.GetPrimaryModel(GetActiveDoc(), requireBody: true);
+            dynamic doc = GetActiveDoc();
+            int docType = Convert.ToInt32(doc.Type);
+
+            if (docType is SeConstants.IgAssemblyDocument or SeConstants.IgSyncAssemblyDocument)
+            {
+                return ComputeAssemblyMassProperties((object)doc, densityGramsPerCm3);
+            }
+
+            dynamic model = ReferenceResolver.GetPrimaryModel(doc, requireBody: true);
             double densityKgM3 = densityGramsPerCm3 * 1000.0;
             double volume = 0, area = 0, mass = 0, relAcc = 0;
             int status = 0;
@@ -42,6 +50,56 @@ public sealed partial class SolidEdgeBackend
                 DensityGramsPerCm3: densityGramsPerCm3,
                 CenterOfGravityMm: TopologyQueryService.ToPoint3DMm(cog));
         }, ct);
+
+    private MassPropertiesResult ComputeAssemblyMassProperties(object assyObj, double densityGramsPerCm3)
+    {
+        dynamic assy = assyObj;
+        dynamic pp = assy.PhysicalProperties;
+        pp.Update();
+
+        double[] d0 = [];
+        object?[] args =
+        [
+            0.0, 0.0, 0.0,
+            d0, d0, d0, d0, d0, d0, d0, d0,
+            false, false
+        ];
+        ComInterop.InvokeByRef((object)pp, "GetAssemblyPhysicalProperties", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], _logger, args);
+
+        double massKg = Convert.ToDouble(args[0]);
+        double volumeM3 = Convert.ToDouble(args[1]);
+        double areaM2 = Convert.ToDouble(args[2]);
+        bool isSick = args[11] is true;
+        bool updateStatus = args[12] is true;
+
+        if (isSick)
+            throw new InvalidOperationException("Solid Edge reported IsSick=true while computing assembly physical properties.");
+        if (!updateStatus)
+            throw new InvalidOperationException("Solid Edge reported UpdateStatus=false while computing assembly physical properties (geometry may be stale or invalid).");
+        if (!double.IsFinite(volumeM3) || volumeM3 <= 0)
+            throw new InvalidOperationException($"Assembly contains no computable solid geometry (PhysicalProperties volume={volumeM3}).");
+        if (!double.IsFinite(massKg) || massKg < 0)
+            throw new InvalidOperationException($"Solid Edge returned invalid assembly mass ({massKg} kg).");
+        if (!double.IsFinite(areaM2))
+            throw new InvalidOperationException($"Solid Edge returned non-finite assembly surface area ({areaM2} m²).");
+
+        var cogArray = (massKg > 0 ? args[3] : args[4]) as Array;
+        if (cogArray is not { Length: >= 3 })
+            throw new InvalidOperationException("Solid Edge GetAssemblyPhysicalProperties returned a missing or incomplete center-of-mass/volume array.");
+        Point3D cogMm = TopologyQueryService.ToPoint3DMm(cogArray);
+
+        double effDensityGcm3 = massKg > 0 ? Math.Round((massKg / volumeM3) / 1000.0, 4) : densityGramsPerCm3;
+        double massGrams = massKg > 0 ? massKg * 1000.0 : volumeM3 * densityGramsPerCm3 * 1e6;
+        // Verified SE 2026 quirk: GetAssemblyPhysicalProperties returns Area=-1 for assemblies.
+        double areaMm2 = areaM2 >= 0 ? Math.Round(areaM2 * 1e6, 4) : 0.0;
+
+        return new MassPropertiesResult(
+            VolumeCubicMm: Math.Round(volumeM3 * 1e9, 4),
+            SurfaceAreaSquareMm: areaMm2,
+            MassGrams: Math.Round(massGrams, 4),
+            DensityGramsPerCm3: effDensityGcm3,
+            CenterOfGravityMm: cogMm);
+    }
 
     public Task<BoundingBoxResult> GetBoundingBoxAsync(CancellationToken ct = default) =>
         GetBoundingBoxAsync(includeHidden: false, includePerOccurrence: false, ct);

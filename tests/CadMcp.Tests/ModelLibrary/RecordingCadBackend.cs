@@ -1837,6 +1837,83 @@ public sealed class RecordingCadBackend : ICadBackend
         return Task.FromResult(new SketchBlockOccurrenceResult(list.Count, list, $"Occurrence {request.Action}"));
     }
 
+    public Task<OperationResult> AddAssemblyExtrudedCutoutAsync(AssemblyExtrudedCutoutRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("AssemblyExtrudedCutout");
+        _callLog.Add($"AddAssemblyExtrudedCutout({request.Shape},{request.ExtentType})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddAssemblyHoleAsync(AssemblyHoleRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("AssemblyHole");
+        _callLog.Add($"AddAssemblyHole({request.HoleType},D={request.DiameterMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddAssemblyRevolvedCutoutAsync(AssemblyRevolvedCutoutRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("AssemblyRevolvedCutout");
+        _callLog.Add($"AddAssemblyRevolvedCutout({request.AngleDeg})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddAssemblyExtrudedProtrusionAsync(AssemblyExtrudedProtrusionRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("AssemblyExtrudedProtrusion");
+        _callLog.Add($"AddAssemblyExtrudedProtrusion({request.Shape},depth={request.DepthMm})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> AddAssemblyRevolvedProtrusionAsync(AssemblyRevolvedProtrusionRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("AssemblyRevolvedProtrusion");
+        _callLog.Add($"AddAssemblyRevolvedProtrusion({request.AngleDeg})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> PatternAssemblyFeatureAsync(AssemblyFeaturePatternRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("AssemblyPattern");
+        _callLog.Add($"PatternAssemblyFeature({request.Mode})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<OperationResult> MirrorAssemblyFeatureAsync(AssemblyFeatureMirrorRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        var feat = AddFeature("AssemblyMirror");
+        _callLog.Add($"MirrorAssemblyFeature({request.MirrorPlane})");
+        return Task.FromResult(new OperationResult(true, feat.Name, feat.Name));
+    }
+
+    public Task<IReadOnlyList<AssemblyFeatureInfo>> ListAssemblyFeaturesAsync(CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add("ListAssemblyFeatures()");
+        return Task.FromResult<IReadOnlyList<AssemblyFeatureInfo>>([new AssemblyFeatureInfo(1, "Cutout 1", "AssemblyFeaturesExtrudedCutouts", "AssemblyExtrudedCutout", "OK", false, false, 1, null)]);
+    }
+
+    public Task<OperationResult> ManageAssemblyFeatureAsync(ManageAssemblyFeatureRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ManageAssemblyFeature({request.Action},{request.FeatureName})");
+        return Task.FromResult(new OperationResult(true, $"{request.Action}", request.FeatureName));
+    }
+
+    public Task<AssemblyBodyResult> ManageAssemblyBodyAsync(ManageAssemblyBodyRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ManageAssemblyBody({request.Action},{request.NameOrIndex})");
+        return Task.FromResult(new AssemblyBodyResult(1, [new AssemblyBodyInfo(1, "Protrusion 1", "GenericAssemblyBody", request.Visible ?? true, "", 7853.98, 3, 2, null, null)], $"AssemblyBody {request.Action}"));
+    }
+
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     private void EnsureActiveDoc()
