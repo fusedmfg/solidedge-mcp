@@ -46,6 +46,8 @@ internal static class ReferenceResolver
         SeConstants.IgPartDocument or SeConstants.IgSyncPartDocument => "Part (.par)",
         SeConstants.IgSheetMetalDocument or SeConstants.IgSyncSheetMetalDocument => "Sheet Metal (.psm)",
         SeConstants.IgAssemblyDocument or SeConstants.IgSyncAssemblyDocument => "Assembly (.asm)",
+        SeConstants.IgWeldmentDocument => "Weldment (.pwd)",
+        SeConstants.IgWeldmentAssemblyDocument => "Weldment Assembly (.asm)",
         SeConstants.IgDraftDocument => "Draft (.dft)",
         _ => $"Unknown({docType})"
     };

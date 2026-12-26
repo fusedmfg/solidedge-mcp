@@ -1971,6 +1971,78 @@ public sealed class RecordingCadBackend : ICadBackend
         return Task.FromResult(new OperationResult(true, $"{request.Action}", request.WeldName));
     }
 
+    // === Tier 8 (#9): Assembly Architecture & Component Management ===
+
+    public Task<AdjustableOccurrenceResult> ManageAdjustableOccurrenceAsync(ManageAdjustableOccurrenceRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ManageAdjustableOccurrence({request.Action},{request.OccurrenceName})");
+        return Task.FromResult(new AdjustableOccurrenceResult(request.OccurrenceName, request.Action != AdjustableOccurrenceAction.Remove, request.AdjustToFit ?? false, false, null, [], $"{request.Action}"));
+    }
+
+    public Task<FastenerSystemListResult> ManageFastenerSystemsAsync(ManageFastenerSystemsRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ManageFastenerSystems({request.Action},{request.NameOrIndex})");
+        return Task.FromResult(new FastenerSystemListResult(0, [], $"{request.Action}"));
+    }
+
+    public Task<VirtualComponentResult> ManageVirtualComponentAsync(ManageVirtualComponentRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ManageVirtualComponent({request.Action},{request.Name})");
+        return Task.FromResult(new VirtualComponentResult(0, [], $"{request.Action}"));
+    }
+
+    public Task<InternalComponentResult> ManageInternalComponentAsync(ManageInternalComponentRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ManageInternalComponent({request.Action},{request.NameOrIndex})");
+        return Task.FromResult(new InternalComponentResult(0, [], $"{request.Action}"));
+    }
+
+    public Task<AssemblyZoneResult> ManageAssemblyZoneAsync(ManageAssemblyZoneRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ManageAssemblyZone({request.Action},{request.Name})");
+        return Task.FromResult(new AssemblyZoneResult(0, null, [], $"{request.Action}"));
+    }
+
+    public Task<AssemblyGroupResult> ManageAssemblyGroupAsync(ManageAssemblyGroupRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ManageAssemblyGroup({request.Action},{request.GroupName})");
+        return Task.FromResult(new AssemblyGroupResult(0, [], $"{request.Action}"));
+    }
+
+    public Task<SimplifiedAssemblyResult> ManageSimplifiedAssemblyAsync(ManageSimplifiedAssemblyRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ManageSimplifiedAssembly({request.Action})");
+        return Task.FromResult(new SimplifiedAssemblyResult(0, false, false, false, [], request.FilePath, $"{request.Action}"));
+    }
+
+    public Task<AssemblyQueryResult> ManageAssemblyQueryAsync(ManageAssemblyQueryRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ManageAssemblyQuery({request.Action},{request.Name})");
+        return Task.FromResult(new AssemblyQueryResult(0, [], $"{request.Action}"));
+    }
+
+    public Task<ItemNumbersResult> ManageItemNumbersAsync(ManageItemNumbersRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ManageItemNumbers({request.Action})");
+        return Task.FromResult(new ItemNumbersResult("Toplevel", false, 1, 1, 1, null, [], $"{request.Action}"));
+    }
+
+    public Task<AssemblyCopyResult> ManageAssemblyCopyAsync(ManageAssemblyCopyRequest request, CancellationToken ct = default)
+    {
+        EnsureActiveDoc();
+        _callLog.Add($"ManageAssemblyCopy({request.Action},{request.CopyName})");
+        return Task.FromResult(new AssemblyCopyResult(0, [], $"{request.Action}"));
+    }
+
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     private void EnsureActiveDoc()
