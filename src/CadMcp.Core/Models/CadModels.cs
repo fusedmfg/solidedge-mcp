@@ -2886,3 +2886,290 @@ public sealed record WeldFeatureInfo(
 public sealed record ManageWeldRequest(
     WeldManageAction Action,
     string? WeldName = null);
+
+// === Tier 8 (#9): Assembly Architecture & Component Management ===
+
+public enum AdjustableOccurrenceAction { Get, MakeAdjustable, SetVariables, Remove }
+
+public sealed record AdjustableOccurrenceMappingEntry(
+    string PartVariableName,
+    string? AssemblyVariableName = null,
+    double? Value = null);
+
+public sealed record AdjustableOccurrenceMappingInfo(
+    string PartVariableName,
+    string PartDisplayName,
+    string? AssemblyVariableName,
+    double? Value,
+    string Units);
+
+public sealed record ManageAdjustableOccurrenceRequest(
+    AdjustableOccurrenceAction Action,
+    string OccurrenceName,
+    IReadOnlyList<AdjustableOccurrenceMappingEntry>? Mappings = null,
+    bool? AdjustToFit = null);
+
+public sealed record AdjustableOccurrenceResult(
+    string OccurrenceName,
+    bool IsAdjustablePart,
+    bool AdjustToFit,
+    bool HasBodyOverride,
+    double? BodyVolumeCubicMm,
+    IReadOnlyList<AdjustableOccurrenceMappingInfo> Mappings,
+    string Message);
+
+public enum FastenerSystemAction { List, Show, Hide, Flip, Delete, AddSuppressionVariable, DeleteSuppressionVariable }
+
+public sealed record ManageFastenerSystemsRequest(
+    FastenerSystemAction Action,
+    string? NameOrIndex = null);
+
+public sealed record FastenerSystemInfo(
+    int Index,
+    string Name,
+    bool Visible,
+    bool HasSuppressionVariable,
+    int ComponentCount,
+    IReadOnlyList<string> ComponentNames);
+
+public sealed record FastenerSystemListResult(
+    int Count,
+    IReadOnlyList<FastenerSystemInfo> Items,
+    string Message);
+
+public enum VirtualComponentAction { List, Add, Position, Show, Hide, SetOrigin, Delete }
+
+public enum VirtualComponentKind { Part, Assembly, SheetMetal }
+
+public sealed record ManageVirtualComponentRequest(
+    VirtualComponentAction Action,
+    string? Name = null,
+    VirtualComponentKind ComponentType = VirtualComponentKind.Part,
+    string? LayoutNameOrIndex = null,
+    double? XMm = null,
+    double? YMm = null,
+    double? AngleDeg = null,
+    string? PublishPath = null,
+    string? TemplateName = null);
+
+public sealed record VirtualComponentInfo(
+    int Index,
+    string Name,
+    string ComponentType,
+    bool IsPositioned,
+    bool IsPreDefined,
+    bool Visible,
+    double? OriginXMm,
+    double? OriginYMm,
+    double AngleDeg,
+    string PublishPath,
+    string TemplateName);
+
+public sealed record VirtualComponentResult(
+    int Count,
+    IReadOnlyList<VirtualComponentInfo> Items,
+    string Message);
+
+public enum InternalComponentAction { List, Activate, Delete }
+
+public sealed record ManageInternalComponentRequest(
+    InternalComponentAction Action,
+    string? NameOrIndex = null);
+
+public sealed record InternalComponentInfo(
+    int Index,
+    string Name,
+    string ComponentType,
+    bool IsActive,
+    int ModelCount,
+    string? MaterialName,
+    string? GageName);
+
+public sealed record InternalComponentResult(
+    int Count,
+    IReadOnlyList<InternalComponentInfo> Items,
+    string Message);
+
+public enum AssemblyZoneAction { List, Add, Update, Delete, Show, Hide, ShowParts, HideParts, ShowOnlyParts, SelectParts }
+
+public sealed record ManageAssemblyZoneRequest(
+    AssemblyZoneAction Action,
+    string? Name = null,
+    string? NewName = null,
+    double? MinXMm = null,
+    double? MinYMm = null,
+    double? MinZMm = null,
+    double? MaxXMm = null,
+    double? MaxYMm = null,
+    double? MaxZMm = null,
+    bool? Overlap = null);
+
+public sealed record AssemblyZoneInfo(
+    int Index,
+    string Name,
+    bool Overlap,
+    bool Visible,
+    Point3D MinPointMm,
+    Point3D MaxPointMm);
+
+public sealed record AssemblyZoneResult(
+    int Count,
+    int? SelectedOccurrenceCount,
+    IReadOnlyList<AssemblyZoneInfo> Zones,
+    string Message);
+
+public enum AssemblyGroupAction { List, Add, AddPacked, AddMembers, RemoveMembers, Rename, Show, Hide, UnGroup, Unpack, Delete }
+
+public sealed record ManageAssemblyGroupRequest(
+    AssemblyGroupAction Action,
+    string? GroupName = null,
+    string? NewName = null,
+    IReadOnlyList<string>? OccurrenceNames = null);
+
+public sealed record AssemblyGroupInfo(
+    int Index,
+    string Name,
+    int ComponentCount,
+    bool Packed,
+    IReadOnlyList<string> ComponentNames);
+
+public sealed record AssemblyGroupResult(
+    int Count,
+    IReadOnlyList<AssemblyGroupInfo> Groups,
+    string Message);
+
+public enum SimplifiedAssemblyAction { Status, CreateModeled, Activate, Deactivate, Update, SaveAs, Delete, SetOccurrenceUseSimplified }
+
+public sealed record ManageSimplifiedAssemblyRequest(
+    SimplifiedAssemblyAction Action,
+    string? FilePath = null,
+    string? OccurrenceName = null,
+    bool? UseSimplified = null);
+
+public sealed record SimplifiedAssemblyInfo(
+    int Index,
+    string SimplificationType,
+    bool IsActive);
+
+public sealed record SimplifiedAssemblyResult(
+    int Count,
+    bool IsAssemblySimplified,
+    bool IsSimplifyStateActive,
+    bool ActivateSimplifiedAssembly,
+    IReadOnlyList<SimplifiedAssemblyInfo> Items,
+    string? SavedFilePath,
+    string Message);
+
+public enum AssemblyQueryAction { List, Create, Run, AddCriteria, ClearCriteria, Rename, Delete }
+
+public enum AssemblyQueryProperty
+{
+    Name,
+    Title,
+    Subject,
+    Author,
+    Manager,
+    Company,
+    Category,
+    Keywords,
+    Comments,
+    DocumentNumber,
+    RevisionNumber,
+    Project,
+    Material,
+    Status,
+    Reference,
+    Custom,
+    CustomOccurrence
+}
+
+public enum AssemblyQueryCondition { Contains, Is, IsNot }
+
+public enum AssemblyQueryScope { AllParts, ShownParts, HiddenParts, SelectedParts }
+
+public sealed record AssemblyQueryCriterion(
+    AssemblyQueryProperty Property,
+    AssemblyQueryCondition Condition,
+    string Value,
+    string CustomPropertyName = "");
+
+public sealed record ManageAssemblyQueryRequest(
+    AssemblyQueryAction Action,
+    string? Name = null,
+    string? NewName = null,
+    AssemblyQueryScope? Scope = null,
+    bool? SearchSubassemblies = null,
+    bool? LoadSubassemblies = null,
+    IReadOnlyList<AssemblyQueryCriterion>? Criteria = null);
+
+public sealed record AssemblyQueryInfo(
+    int Index,
+    string Name,
+    string Scope,
+    bool SearchSubassemblies,
+    bool LoadSubassemblies,
+    int CriteriaCount,
+    int MatchesCount);
+
+public sealed record AssemblyQueryResult(
+    int Count,
+    IReadOnlyList<AssemblyQueryInfo> Queries,
+    string Message);
+
+public enum ItemNumberAction { Get, Configure, Regenerate, RemoveUnused, CheckInUse }
+
+public enum ItemNumberMode { None, Toplevel, Atomic, Exploded, LevelBased }
+
+public sealed record ManageItemNumbersRequest(
+    ItemNumberAction Action,
+    ItemNumberMode? Mode = null,
+    bool? ExpandWeldmentSubassemblies = null,
+    int? StartNumber = null,
+    int? IncrementBy = null,
+    int? CheckNumber = null);
+
+public sealed record OccurrenceItemNumberInfo(
+    int Index,
+    string OccurrenceName,
+    int ItemNumber);
+
+public sealed record ItemNumbersResult(
+    string Mode,
+    bool ExpandWeldmentSubassemblies,
+    int StartNumber,
+    int IncrementBy,
+    int NextAvailableItemNumber,
+    bool? CheckedNumberInUse,
+    IReadOnlyList<OccurrenceItemNumberInfo> OccurrenceItemNumbers,
+    string Message);
+
+public enum AssemblyCopyAction { List, Add, Update, Freeze, Unfreeze }
+
+public enum AssemblyCopyComponentSelection { IncludeAll, ExcludeAll, IncludeSpecified, ExcludeSpecified }
+
+public sealed record ManageAssemblyCopyRequest(
+    AssemblyCopyAction Action,
+    string? CopyName = null,
+    string? SourceAssemblyPath = null,
+    AssemblyCopyComponentSelection ComponentSelection = AssemblyCopyComponentSelection.IncludeAll,
+    string? MirrorPlane = null,
+    bool IncludeAssemblyFeatures = false,
+    bool AddNewComponentsOnUpdate = true);
+
+public sealed record AssemblyCopyInfo(
+    int Index,
+    string Name,
+    string SourceFilename,
+    string CopyType,
+    string Status,
+    bool IsFrozen,
+    bool IsOutOfDate,
+    bool IncludeAssemblyFeatures,
+    bool AddNewComponentsOnUpdate,
+    int InputOccurrenceCount,
+    int OutputOccurrenceCount);
+
+public sealed record AssemblyCopyResult(
+    int Count,
+    IReadOnlyList<AssemblyCopyInfo> Copies,
+    string Message);

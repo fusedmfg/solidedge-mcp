@@ -385,4 +385,16 @@ public interface ICadBackend : IAsyncDisposable
     Task<OperationResult> AddLabelWeldAsync(LabelWeldRequest request, CancellationToken ct = default);
     Task<IReadOnlyList<WeldFeatureInfo>> ListWeldsAsync(CancellationToken ct = default);
     Task<OperationResult> ManageWeldAsync(ManageWeldRequest request, CancellationToken ct = default);
+
+    // Tier 8 (#9): Assembly Architecture & Component Management
+    Task<AdjustableOccurrenceResult> ManageAdjustableOccurrenceAsync(ManageAdjustableOccurrenceRequest request, CancellationToken ct = default);
+    Task<FastenerSystemListResult> ManageFastenerSystemsAsync(ManageFastenerSystemsRequest request, CancellationToken ct = default);
+    Task<VirtualComponentResult> ManageVirtualComponentAsync(ManageVirtualComponentRequest request, CancellationToken ct = default);
+    Task<InternalComponentResult> ManageInternalComponentAsync(ManageInternalComponentRequest request, CancellationToken ct = default);
+    Task<AssemblyZoneResult> ManageAssemblyZoneAsync(ManageAssemblyZoneRequest request, CancellationToken ct = default);
+    Task<AssemblyGroupResult> ManageAssemblyGroupAsync(ManageAssemblyGroupRequest request, CancellationToken ct = default);
+    Task<SimplifiedAssemblyResult> ManageSimplifiedAssemblyAsync(ManageSimplifiedAssemblyRequest request, CancellationToken ct = default);
+    Task<AssemblyQueryResult> ManageAssemblyQueryAsync(ManageAssemblyQueryRequest request, CancellationToken ct = default);
+    Task<ItemNumbersResult> ManageItemNumbersAsync(ManageItemNumbersRequest request, CancellationToken ct = default);
+    Task<AssemblyCopyResult> ManageAssemblyCopyAsync(ManageAssemblyCopyRequest request, CancellationToken ct = default);
 }

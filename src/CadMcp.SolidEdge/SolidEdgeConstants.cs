@@ -17,6 +17,8 @@ internal static class SeConstants
     public const int IgDraftDocument = 2;
     public const int IgAssemblyDocument = 3;
     public const int IgSheetMetalDocument = 4;
+    public const int IgWeldmentDocument = 6;
+    public const int IgWeldmentAssemblyDocument = 7;
     public const int IgSyncPartDocument = 8;
     public const int IgSyncSheetMetalDocument = 9;
     public const int IgSyncAssemblyDocument = 10;
@@ -677,6 +679,94 @@ internal static class SeConstants
     public const int IgDimWeldTreatmentSmoothBlend = 4;
     public const int IgDimWeldTreatmentPermBacking = 5;
     public const int IgDimWeldTreatmentRemBacking = 6;
+
+    // Tier 8 (#9): Assembly Architecture & Component Management (verified from Solid Edge 2026 interop & live spikes)
+    // VirtualComponentTypeConstants
+    public const int SeVirtualComponentTypeUnknown = 1;
+    public const int SeVirtualComponentTypeAssembly = 2;
+    public const int SeVirtualComponentTypePart = 3;
+    public const int SeVirtualComponentTypeSheetMetal = 4;
+
+    // VirtualComponentStatusConstants
+    public const int SeVcStatusSuccess = 1;
+    public const int SeVcStatusFail = 2;
+    public const int SeVcStatusAddUnManagedToManaged = 3;
+    public const int SeVcStatusAddManagedToUnManaged = 4;
+    public const int SeVcStatusReplaceConflictWithVirtualComponent = 5;
+    public const int SeVcStatusSourceFileNotFound = 6;
+    public const int SeVcStatusNameConflictWithVirtualComponent = 7;
+    public const int SeVcStatusNameConflictWithPreDefinedComponent = 8;
+    public const int SeVcStatusDuplicateNameConflictWithVirtualComponent = 9;
+    public const int SeVcStatusCannotAddToComponent = 10;
+    public const int SeVcStatusComponentSketchMissing = 11;
+
+    // InternalComponentTypeConstant
+    public const int InternalComponentTypeUnknown = 0;
+    public const int InternalComponentTypePart = 1;
+    public const int InternalComponentTypeAssembly = 2;
+    public const int InternalComponentTypeSheetMetal = 3;
+
+    // SimplifiedAssemblyMode
+    public const int SeSimplifiedAssemblyModeUnknown = 0;
+    public const int SeSimplifiedAssemblyModeModeled = 1;
+    public const int SeSimplifiedAssemblyModeVisibleFaces = 2;
+
+    // QueryPropertyConstants
+    public const int SeQueryPropertyName = 0;
+    public const int SeQueryPropertyTitle = 1;
+    public const int SeQueryPropertySubject = 2;
+    public const int SeQueryPropertyAuthor = 3;
+    public const int SeQueryPropertyManager = 4;
+    public const int SeQueryPropertyCompany = 5;
+    public const int SeQueryPropertyCategory = 6;
+    public const int SeQueryPropertyKeywords = 7;
+    public const int SeQueryPropertyComments = 8;
+    public const int SeQueryPropertyDocumentNumber = 9;
+    public const int SeQueryPropertyRevisionNumber = 10;
+    public const int SeQueryPropertyProject = 11;
+    public const int SeQueryPropertyMaterial = 12;
+    public const int SeQueryPropertyStatus = 13;
+    public const int SeQueryPropertyReference = 14;
+    public const int SeQueryPropertyCustom = 15;
+    public const int SeQueryPropertyCustomOccurrence = 16;
+
+    // QueryConditionConstants
+    public const int SeQueryConditionContains = 0;
+    public const int SeQueryConditionIs = 1;
+    public const int SeQueryConditionIsNot = 2;
+
+    // QueryScopeConstants
+    public const int SeQueryScopeAllParts = 0;
+    public const int SeQueryScopeShownParts = 1;
+    public const int SeQueryScopeHiddenParts = 2;
+    public const int SeQueryScopeSelectedParts = 3;
+
+    // ItemNumberModeConstants
+    public const int SeItemNumberNone = 0;
+    public const int SeItemNumberToplevel = 1;
+    public const int SeItemNumberAtomic = 2;
+    public const int SeItemNumberExploded = 3;
+    public const int SeItemNumberLevelBased = 4;
+
+    // AssemblyCopyComponentConstants
+    public const int SeAssemblyCopyComponentsIncludeAll = 0;
+    public const int SeAssemblyCopyComponentsExcludeAll = 1;
+    public const int SeAssemblyCopyComponentsIncludeSpecified = 2;
+    public const int SeAssemblyCopyComponentsExcludeSpecified = 3;
+
+    // AssemblyCopyTypeConstants
+    public const int SeAssemblyCopyTypeDefault = 0;
+    public const int SeAssemblyCopyTypeMirror = 1;
+    public const int SeAssemblyCopyTypeMultiBodyPart = 2;
+
+    // AssemblyCopyStatusConstants
+    public const int SeAssemblyCopyStatusOk = 0;
+    public const int SeAssemblyCopyStatusOutOfDate = 1;
+    public const int SeAssemblyCopyStatusFrozen = 2;
+    public const int SeAssemblyCopyStatusPending = 3;
+    public const int SeAssemblyCopyStatusMirrorPlaneMissing = 4;
+    public const int SeAssemblyCopyStatusCoordinateSystemMissing = 5;
+    public const int SeAssemblyCopyStatusFailed = 6;
 
     // Unit conversions (Solid Edge internal API uses meters and radians)
     public static double MmToM(double mm) => mm / 1000.0;
