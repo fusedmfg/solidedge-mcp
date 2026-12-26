@@ -204,7 +204,13 @@ internal static class SeConstants
         [339062508] = "AssemblyRevolvedCutout",
         [2079590812] = "AssemblyRevolvedProtrusion",
         [144813157] = "AssemblySweptProtrusion",
-        [483231468] = "AssemblyThread"
+        [483231468] = "AssemblyThread",
+        [731482635] = "AssemblyFilletWeld",
+        [1498218798] = "AssemblyGrooveWeld",
+        [-489073541] = "AssemblyLabelWeld",
+        [-266365000] = "AssemblyStitchWeld",
+        [-461605375] = "PartFilletWeld",
+        [-1072882524] = "PartLabelWeld"
     };
 
     public static string FormatFeatureType(int featureTypeCode) =>
@@ -631,6 +637,46 @@ internal static class SeConstants
     public const int SeAssemblyBodyTypeHarness = 2;
     public const int SeAssemblyBodyTypeGeneric = 3;
     public const int MirrorOptionNormal = 1;
+
+    // Tier 8 (#8): Assembly & Part Weldments (verified from Solid Edge 2026 interop & live spikes)
+    // FilletWeldSetbackConstants
+    public const int SeFilletWeldEqualSetback = 0;
+    public const int SeFilletWeldUnequalSetback = 1;
+    public const int SeFilletWeldThickness = 2;
+
+    // StitchWeldType
+    public const int SeStitchOnly = 1;
+    public const int SeStitchPlusOffsets = 2;
+    public const int SeOffsetsOnly = 3;
+
+    // StitchWeldAnnotationFormat
+    public const int SeStitchLengthPitch = 1;
+    public const int SeStitchNxL = 2;
+    public const int SeStitchNxL_E = 3;
+
+    // FeaturePropertyConstants (Groove Weld Caps)
+    public const int IgWeldGrooveCapProject = 202;
+    public const int IgWeldGrooveCapSurface = 203;
+    public const int IgWeldGrooveCapSameAsTop = 204;
+
+    // DimWeldTailTypeConstants
+    public const int IgDimWeldTailNone = 0;
+    public const int IgDimWeldTailOpen = 1;
+    public const int IgDimWeldTailClosed = 2;
+
+    // DimWeldDashLineTypeConstants
+    public const int IgDimWeldDashLineNone = 0;
+    public const int IgDimWeldDashLineAbove = 1;
+    public const int IgDimWeldDashLineBelow = 2;
+
+    // DimWeldTreatmentTypeConstants
+    public const int IgDimWeldTreatmentNone = 0;
+    public const int IgDimWeldTreatmentFlush = 1;
+    public const int IgDimWeldTreatmentConcave = 2;
+    public const int IgDimWeldTreatmentConvex = 3;
+    public const int IgDimWeldTreatmentSmoothBlend = 4;
+    public const int IgDimWeldTreatmentPermBacking = 5;
+    public const int IgDimWeldTreatmentRemBacking = 6;
 
     // Unit conversions (Solid Edge internal API uses meters and radians)
     public static double MmToM(double mm) => mm / 1000.0;

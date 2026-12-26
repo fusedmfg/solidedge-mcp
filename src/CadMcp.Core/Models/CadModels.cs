@@ -2696,3 +2696,193 @@ public sealed record AssemblyBodyResult(
     int Count,
     IReadOnlyList<AssemblyBodyInfo> Bodies,
     string Message);
+
+// === Tier 8 (#8): Assembly & Part Weldments ===
+
+public enum FilletWeldSetbackType
+{
+    EqualSetback,
+    UnequalSetback,
+    Thickness
+}
+
+public enum GrooveWeldCapMethod
+{
+    Project,
+    Surface,
+    SameAsTop
+}
+
+public enum StitchWeldMode
+{
+    StitchOnly,
+    StitchPlusOffsets,
+    OffsetsOnly
+}
+
+public enum StitchWeldFormat
+{
+    LengthPitch,
+    NxL,
+    NxL_E
+}
+
+public enum WeldTailType
+{
+    None,
+    Open,
+    Closed
+}
+
+public enum WeldDashLineType
+{
+    None,
+    Above,
+    Below
+}
+
+public enum WeldSurfaceTreatment
+{
+    None,
+    Flush,
+    Concave,
+    Convex,
+    SmoothBlend,
+    PermanentBacking,
+    RemovableBacking
+}
+
+public enum WeldKind
+{
+    Fillet,
+    Groove,
+    Stitch,
+    Label
+}
+
+public enum WeldManageAction
+{
+    Suppress,
+    Unsuppress,
+    Delete,
+    Recompute,
+    Show,
+    Hide
+}
+
+public sealed record WeldFaceTarget(int FaceIndex, string? OccurrenceName = null);
+
+public sealed record WeldEdgeTarget(int EdgeIndex, string? OccurrenceName = null);
+
+public sealed record LabelWeldSpec(
+    WeldSymbolType TopType = WeldSymbolType.Fillet,
+    WeldSymbolType BottomType = WeldSymbolType.None,
+    WeldSurfaceTreatment TopTreatment = WeldSurfaceTreatment.None,
+    WeldSurfaceTreatment BottomTreatment = WeldSurfaceTreatment.None,
+    WeldTailType Tail = WeldTailType.None,
+    WeldDashLineType DashLine = WeldDashLineType.None,
+    string? TopNote1 = null,
+    string? TopNote2 = null,
+    string? TopNote3 = null,
+    string? BottomNote1 = null,
+    string? BottomNote2 = null,
+    string? BottomNote3 = null,
+    string? TailNote = null,
+    bool WeldInField = false,
+    bool WeldAllAround = false,
+    bool Symmetrical = false,
+    bool ZSymbol = false,
+    double? CrossSectionAreaSqMm = null);
+
+public sealed record LabelWeldSummary(
+    string TopType,
+    string BottomType,
+    string TopTreatment,
+    string BottomTreatment,
+    string Tail,
+    string DashLine,
+    string? TopNote1,
+    string? TopNote2,
+    string? TopNote3,
+    string? BottomNote1,
+    string? BottomNote2,
+    string? BottomNote3,
+    string? TailNote,
+    bool WeldInField,
+    bool WeldAllAround,
+    bool Symmetrical,
+    bool ZSymbol,
+    double? CrossSectionAreaSqMm);
+
+public sealed record ConfigureWeldmentRequest(
+    bool? Enabled = null,
+    string? BeadMaterial = null,
+    double? BeadDensityKgPerM3 = null);
+
+public sealed record WeldmentConfigResult(
+    bool IsWeldmentAssembly,
+    string BeadMaterial,
+    double BeadDensityKgPerM3,
+    int AssemblyWeldCount,
+    int WeldBeadBodyCount);
+
+public sealed record FilletWeldRequest(
+    IReadOnlyList<WeldFaceTarget> BaseFaces,
+    IReadOnlyList<WeldFaceTarget> TargetFaces,
+    double BaseThicknessMm,
+    double? TargetThicknessMm = null,
+    FilletWeldSetbackType SetbackType = FilletWeldSetbackType.EqualSetback,
+    LabelWeldSpec? LabelWeld = null,
+    string? BodyNameOrIndex = null);
+
+public sealed record GrooveWeldRequest(
+    int BaseFaceIndex,
+    int TargetFaceIndex,
+    int BaseTopEdgeIndex,
+    int BaseBottomEdgeIndex,
+    int TargetTopEdgeIndex,
+    int TargetBottomEdgeIndex,
+    GrooveWeldCapMethod TopCap = GrooveWeldCapMethod.Project,
+    GrooveWeldCapMethod BottomCap = GrooveWeldCapMethod.Project,
+    GrooveWeldCapMethod StartCap = GrooveWeldCapMethod.Project,
+    GrooveWeldCapMethod EndCap = GrooveWeldCapMethod.Project,
+    double StartOffsetMm = 0.0,
+    double EndOffsetMm = 0.0,
+    LabelWeldSpec? LabelWeld = null,
+    string? BodyNameOrIndex = null);
+
+public sealed record StitchWeldRequest(
+    string BeadBodyNameOrIndex,
+    double BeadLengthMm = 0.0,
+    double GapLengthMm = 0.0,
+    StitchWeldMode Mode = StitchWeldMode.StitchOnly,
+    StitchWeldFormat AnnotationFormat = StitchWeldFormat.LengthPitch,
+    double StartOffsetMm = 0.0,
+    double EndOffsetMm = 0.0,
+    IReadOnlyList<int>? EdgeIndices = null,
+    bool FlipDirection = false,
+    string StyleName = "");
+
+public sealed record LabelWeldRequest(
+    IReadOnlyList<WeldEdgeTarget> Edges,
+    LabelWeldSpec? LabelWeld = null,
+    string? BodyNameOrIndex = null);
+
+public sealed record WeldFeatureInfo(
+    int Index,
+    string Name,
+    WeldKind Kind,
+    string DocumentScope,
+    int? OwnerModelIndex,
+    string? OwnerModelName,
+    string Status,
+    bool IsFailed,
+    bool Suppressed,
+    bool? Visible,
+    string? BeadBodyName,
+    double? BeadVolumeCubicMm,
+    LabelWeldSummary? LabelWeld);
+
+public sealed record ManageWeldRequest(
+    WeldManageAction Action,
+    string? WeldName = null);
