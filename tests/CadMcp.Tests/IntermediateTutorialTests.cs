@@ -920,7 +920,7 @@ public sealed class IntermediateTutorialTests
             await backend.SetCameraViewAsync(CameraPreset.Isometric);
             var shot = await backend.CaptureViewportAsync(renderPath, 1280, 720);
             Assert.True(shot.FileSizeBytes > 8000);
-            await backend.CloseDocumentAsync(false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
 
             // 7. Rocket-3001-Assembly-A.dft -> PDF with Parts List (BOM) & Auto-Balloons
             await backend.CreateNewDraftAsync();
