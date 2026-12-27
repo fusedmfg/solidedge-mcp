@@ -1,3 +1,4 @@
+using CadMcp.Core;
 using CadMcp.Core.Abstractions;
 using CadMcp.Core.Engineering;
 using CadMcp.Core.Models;
@@ -15,6 +16,8 @@ public sealed class RecordingCadBackend : ICadBackend
     private readonly List<FeatureInfo> _features = [];
     private readonly Dictionary<string, CadVariableInfo> _variables = new(StringComparer.OrdinalIgnoreCase);
     private string? _activeDoc;
+    private bool _isDirty;
+    private bool _hasFilePath;
     private int _docCounter;
 
     public IReadOnlyList<string> CallLog => _callLog;
@@ -41,6 +44,8 @@ public sealed class RecordingCadBackend : ICadBackend
         _activeDoc = $"Part{_docCounter}.par";
         _features.Clear();
         _variables.Clear();
+        _isDirty = false;
+        _hasFilePath = false;
         _callLog.Add($"CreateNewPart({_activeDoc})");
         return Task.FromResult(new DocumentInfo(_activeDoc, null, "Part", 0, 0));
     }
@@ -48,6 +53,8 @@ public sealed class RecordingCadBackend : ICadBackend
     public Task<DocumentInfo> OpenDocumentAsync(string filePath, CancellationToken ct = default)
     {
         _activeDoc = Path.GetFileName(filePath);
+        _isDirty = false;
+        _hasFilePath = true;
         _callLog.Add($"OpenDocument({filePath})");
         return Task.FromResult(new DocumentInfo(_activeDoc, filePath, "Part", _features.Count, _variables.Count));
     }
@@ -62,16 +69,34 @@ public sealed class RecordingCadBackend : ICadBackend
     public Task<OperationResult> SaveDocumentAsync(string? filePath = null, CancellationToken ct = default)
     {
         EnsureActiveDoc();
+        _isDirty = false;
+        _hasFilePath = true;
         _callLog.Add($"SaveDocument({filePath ?? _activeDoc})");
         return Task.FromResult(new OperationResult(true, $"Saved {filePath ?? _activeDoc}"));
     }
 
-    public Task<OperationResult> CloseDocumentAsync(bool saveChanges = false, CancellationToken ct = default)
+    public Task<CloseDocumentResult> CloseDocumentAsync(bool saveChanges = false, CancellationToken ct = default) =>
+        CloseDocumentAsync(saveChanges, forceDiscard: false, ct);
+
+    public Task<CloseDocumentResult> CloseDocumentAsync(bool saveChanges, bool forceDiscard, CancellationToken ct = default)
     {
         EnsureActiveDoc();
-        _callLog.Add($"CloseDocument(save={saveChanges})");
+        string docName = _activeDoc!;
+        var decision = CloseDocumentPolicy.Evaluate(
+            docName,
+            _isDirty,
+            _hasFilePath ? docName : "",
+            saveChanges,
+            forceDiscard);
+        _callLog.Add($"CloseDocument(save={saveChanges},forceDiscard={forceDiscard})");
         _activeDoc = null;
-        return Task.FromResult(new OperationResult(true, "Closed"));
+        _isDirty = false;
+        _hasFilePath = false;
+        return Task.FromResult(new CloseDocumentResult(
+            Success: true,
+            Message: $"Closed document '{docName}' (saveChanges={saveChanges}, forceDiscard={forceDiscard}, wasDirty={decision.WasDirty}, saved={decision.ShouldSave}).",
+            WasDirty: decision.WasDirty,
+            Saved: decision.ShouldSave));
     }
 
     public Task<IReadOnlyList<DocumentInfo>> ListOpenDocumentsAsync(CancellationToken ct = default)
@@ -89,6 +114,7 @@ public sealed class RecordingCadBackend : ICadBackend
     {
         EnsureActiveDoc();
         _variables[name] = new CadVariableInfo(name, 0, formulaOrValue, name, "mm");
+        _isDirty = true;
         _callLog.Add($"SetVariable({name}={formulaOrValue})");
         return Task.FromResult(new OperationResult(true, $"Set {name}"));
     }
@@ -97,6 +123,7 @@ public sealed class RecordingCadBackend : ICadBackend
     {
         EnsureActiveDoc();
         _variables[name] = new CadVariableInfo(name, 0, formulaOrValue, name, units);
+        _isDirty = true;
         _callLog.Add($"AddVariable({name}={formulaOrValue} {units})");
         return Task.FromResult(new OperationResult(true, $"Added {name}"));
     }
@@ -410,6 +437,8 @@ public sealed class RecordingCadBackend : ICadBackend
         _docCounter++;
         _activeDoc = $"Assembly{_docCounter}.asm";
         _features.Clear();
+        _isDirty = false;
+        _hasFilePath = false;
         _callLog.Add($"CreateNewAssembly({_activeDoc})");
         return Task.FromResult(new DocumentInfo(_activeDoc, null, "Assembly", 0, 0));
     }
@@ -438,6 +467,8 @@ public sealed class RecordingCadBackend : ICadBackend
         _docCounter++;
         _activeDoc = $"SheetMetal{_docCounter}.psm";
         _features.Clear();
+        _isDirty = true;
+        _hasFilePath = false;
         _callLog.Add($"CreateNewSheetMetal(t={thicknessMm})");
         return Task.FromResult(new DocumentInfo(_activeDoc, null, "SheetMetal", 0, 0));
     }
@@ -470,6 +501,8 @@ public sealed class RecordingCadBackend : ICadBackend
         _docCounter++;
         _activeDoc = $"Drawing{_docCounter}.dft";
         _features.Clear();
+        _isDirty = false;
+        _hasFilePath = false;
         _callLog.Add($"CreateNewDraft({_activeDoc})");
         return Task.FromResult(new DocumentInfo(_activeDoc, null, "Draft", 0, 0));
     }
@@ -494,6 +527,7 @@ public sealed class RecordingCadBackend : ICadBackend
     public Task<OperationResult> SetFeatureSuppressedAsync(string featureName, bool suppressed, CancellationToken ct = default)
     {
         EnsureActiveDoc();
+        _isDirty = true;
         _callLog.Add($"SetFeatureSuppressed({featureName},{suppressed})");
         return Task.FromResult(new OperationResult(true, featureName, featureName));
     }
@@ -501,6 +535,7 @@ public sealed class RecordingCadBackend : ICadBackend
     public Task<OperationResult> RenameFeatureAsync(string featureName, string newName, CancellationToken ct = default)
     {
         EnsureActiveDoc();
+        _isDirty = true;
         _callLog.Add($"RenameFeature({featureName}->{newName})");
         return Task.FromResult(new OperationResult(true, newName, newName));
     }
@@ -508,6 +543,7 @@ public sealed class RecordingCadBackend : ICadBackend
     public Task<OperationResult> ReorderFeatureAsync(string featureName, string targetFeatureName, bool insertBefore = true, CancellationToken ct = default)
     {
         EnsureActiveDoc();
+        _isDirty = true;
         _callLog.Add($"ReorderFeature({featureName},{targetFeatureName},before={insertBefore})");
         return Task.FromResult(new OperationResult(true, featureName, featureName));
     }
@@ -515,6 +551,7 @@ public sealed class RecordingCadBackend : ICadBackend
     public Task<OperationResult> DeleteFeatureAsync(string featureName, CancellationToken ct = default)
     {
         EnsureActiveDoc();
+        _isDirty = true;
         _callLog.Add($"DeleteFeature({featureName})");
         return Task.FromResult(new OperationResult(true, featureName, featureName));
     }
@@ -528,6 +565,7 @@ public sealed class RecordingCadBackend : ICadBackend
     public Task<OperationResult> AddBodyAsync(string name, CancellationToken ct = default)
     {
         EnsureActiveDoc();
+        _isDirty = true;
         _callLog.Add($"AddBody({name})");
         return Task.FromResult(new OperationResult(true, name, name));
     }
@@ -542,6 +580,7 @@ public sealed class RecordingCadBackend : ICadBackend
     public Task<OperationResult> BooleanBodiesAsync(string targetBody, IReadOnlyList<string> toolBodies, BooleanOperation operation, CancellationToken ct = default)
     {
         EnsureActiveDoc();
+        _isDirty = true;
         _callLog.Add($"BooleanBodies({operation},{targetBody},tools={toolBodies.Count})");
         return Task.FromResult(new OperationResult(true, $"Boolean_{operation}", $"Boolean_{operation}"));
     }
@@ -558,6 +597,7 @@ public sealed class RecordingCadBackend : ICadBackend
     public Task<OperationResult> SetMaterialAsync(string materialName, string? libraryName = null, CancellationToken ct = default)
     {
         EnsureActiveDoc();
+        _isDirty = true;
         _callLog.Add($"SetMaterial({materialName},{libraryName})");
         return Task.FromResult(new OperationResult(true, materialName, materialName));
     }
@@ -571,6 +611,7 @@ public sealed class RecordingCadBackend : ICadBackend
     public Task<OperationResult> SetPropertyAsync(string name, string value, string propertySet = "Custom", CancellationToken ct = default)
     {
         EnsureActiveDoc();
+        _isDirty = true;
         _callLog.Add($"SetProperty({propertySet}.{name}={value})");
         return Task.FromResult(new OperationResult(true, name, name));
     }
@@ -578,6 +619,7 @@ public sealed class RecordingCadBackend : ICadBackend
     public Task<OperationResult> DeleteCustomPropertyAsync(string name, CancellationToken ct = default)
     {
         EnsureActiveDoc();
+        _isDirty = true;
         _callLog.Add($"DeleteCustomProperty({name})");
         return Task.FromResult(new OperationResult(true, name, name));
     }
@@ -2052,6 +2094,7 @@ public sealed class RecordingCadBackend : ICadBackend
 
     private FeatureInfo AddFeature(string type)
     {
+        _isDirty = true;
         var f = new FeatureInfo(_features.Count + 1, $"{type}_{_features.Count + 1}", type, false);
         _features.Add(f);
         return f;

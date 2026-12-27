@@ -55,12 +55,13 @@ public sealed class SessionTools(ICadBackend cad)
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 
-    [McpServerTool(Name = "cad_close_document"), Description("Close the active Solid Edge document.")]
+    [McpServerTool(Name = "cad_close_document"), Description("Close the active Solid Edge document. When saveChanges is false, inspects Document.Dirty and refuses to discard unsaved changes unless forceDiscard is true.")]
     public async Task<string> CloseDocumentAsync(
         [Description("Save changes before closing (default false).")] bool saveChanges = false,
+        [Description("Explicitly discard unsaved changes when Document.Dirty is true and saveChanges is false (default false).")] bool forceDiscard = false,
         CancellationToken ct = default)
     {
-        var res = await cad.CloseDocumentAsync(saveChanges, ct);
+        var res = await cad.CloseDocumentAsync(saveChanges, forceDiscard, ct);
         return JsonSerializer.Serialize(res, JsonOpts);
     }
 

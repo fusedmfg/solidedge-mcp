@@ -316,7 +316,7 @@ public sealed class Tier2Tests
             var bendTable = await backend.GetSheetMetalBendTableAsync();
             Assert.Equal(3, bendTable.BendCount); // 1 bend from Hem + 2 bends from Jog
             Assert.All(bendTable.Bends, b => Assert.True(b.BendRadiusMm > 0));
-            await backend.CloseDocumentAsync(saveChanges: false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
 
             // 2. Contour Flange (L-bracket profile -> 1 bend)
             await backend.CreateNewSheetMetalAsync(thicknessMm: 2.0, bendRadiusMm: 2.0, kFactor: 0.33);

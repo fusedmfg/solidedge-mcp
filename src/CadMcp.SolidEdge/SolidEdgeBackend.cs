@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using CadMcp.Core;
 using CadMcp.Core.Abstractions;
 using CadMcp.Core.Models;
 using CadMcp.SolidEdge.Diagnostics;
@@ -187,17 +188,48 @@ public sealed partial class SolidEdgeBackend : ICadBackend
             return new OperationResult(true, $"Saved active document '{ComInterop.TryGetName(doc, "Untitled")}'.");
         }, ct);
 
-    public Task<OperationResult> CloseDocumentAsync(bool saveChanges = false, CancellationToken ct = default) =>
+    public Task<CloseDocumentResult> CloseDocumentAsync(bool saveChanges = false, CancellationToken ct = default) =>
+        CloseDocumentAsync(saveChanges, forceDiscard: false, ct);
+
+    public Task<CloseDocumentResult> CloseDocumentAsync(bool saveChanges, bool forceDiscard, CancellationToken ct = default) =>
         _session.RunOnStaAsync(() =>
         {
             dynamic doc = GetActiveDoc();
             string name = ComInterop.TryGetName(doc, "Untitled");
-            ClearPendingNewBody(doc);
-            UntrackOwnedDocument((object)doc);
-            doc.Close(saveChanges);
+            string docKey = GetDocumentIdentityKey((object)doc);
+            bool? isDirty = TryReadDocumentDirty(doc, name);
+            string docPath = "";
+            try { docPath = ComInterop.SanitizeBstr((object?)doc.Path); }
+            catch (Exception ex) { _logger.LogWarning(ex, "Could not read doc.Path before close for '{Name}'.", name); }
+
+            var decision = CloseDocumentPolicy.Evaluate(name, isDirty, docPath, saveChanges, forceDiscard);
+            doc.Close(decision.ShouldSave);
+
+            // Untrack strictly after doc.Close succeeds so a failed close never drops tracking of a live document.
+            _pendingNewBodyDocs.Remove(docKey);
+            UntrackOwnedDocument((object)doc, docKey);
             ActivateCurrentOwnedDocumentBestEffort();
-            return new OperationResult(true, $"Closed document '{name}' (saveChanges={saveChanges}).");
+            string unknownSuffix = isDirty is null ? ", dirtyStateUnknown=true" : "";
+            return new CloseDocumentResult(
+                Success: true,
+                Message: $"Closed document '{name}' (saveChanges={saveChanges}, forceDiscard={forceDiscard}, wasDirty={decision.WasDirty}, saved={decision.ShouldSave}{unknownSuffix}).",
+                WasDirty: decision.WasDirty,
+                Saved: decision.ShouldSave);
         }, ct);
+
+    private bool? TryReadDocumentDirty(dynamic doc, string name)
+    {
+        try
+        {
+            object? raw = doc.Dirty;
+            return raw is null ? null : Convert.ToBoolean(raw);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not read Document.Dirty for '{Name}'; treating unsaved state as unknown.", name);
+            return null;
+        }
+    }
 
     public Task<IReadOnlyList<DocumentInfo>> ListOpenDocumentsAsync(CancellationToken ct = default) =>
         _session.RunOnStaAsync<IReadOnlyList<DocumentInfo>>(() =>
@@ -225,13 +257,15 @@ public sealed partial class SolidEdgeBackend : ICadBackend
         _ownedDocuments.Add(obj);
     }
 
-    private void UntrackOwnedDocument(object doc)
+    private void UntrackOwnedDocument(object doc, string? precomputedKey = null)
     {
-        string key = GetDocumentIdentityKey(doc);
+        string key = precomputedKey ?? GetDocumentIdentityKey(doc);
+        bool matchByKey = !string.Equals(key, "<active>", StringComparison.OrdinalIgnoreCase);
         _ownedDocuments.RemoveAll(d => ReferenceEquals(d, doc) || !IsDocumentAlive(d) ||
-            string.Equals(GetDocumentIdentityKey(d), key, StringComparison.OrdinalIgnoreCase));
+            (matchByKey && string.Equals(GetDocumentIdentityKey(d), key, StringComparison.OrdinalIgnoreCase)));
         if (ReferenceEquals(_currentDocument, doc) ||
-            (_currentDocument is not null && string.Equals(GetDocumentIdentityKey(_currentDocument), key, StringComparison.OrdinalIgnoreCase)))
+            (_currentDocument is not null && !IsDocumentAlive(_currentDocument)) ||
+            (matchByKey && _currentDocument is not null && string.Equals(GetDocumentIdentityKey(_currentDocument), key, StringComparison.OrdinalIgnoreCase)))
         {
             _currentDocument = _ownedDocuments.Count > 0 ? _ownedDocuments[^1] : null;
         }

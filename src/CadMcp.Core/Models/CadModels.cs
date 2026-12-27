@@ -459,6 +459,12 @@ public sealed record OperationResult(
     string? FeatureName = null,
     object? Details = null);
 
+public sealed record CloseDocumentResult(
+    bool Success,
+    string Message,
+    bool WasDirty,
+    bool Saved);
+
 // === Tier 1: Multi-body Booleans, Materials, Properties, BodyCheck, CSYS, 3D Sketches, PMI ===
 
 public enum BooleanOperation

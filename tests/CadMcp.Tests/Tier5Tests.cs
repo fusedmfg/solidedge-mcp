@@ -232,7 +232,7 @@ public sealed class Tier5Tests
             var boundedItem = Assert.Single(surfaces, s => s.Collection == "SurfaceByBoundaries");
             Assert.True(boundedItem.FaceCount >= 1, $"Expected BoundedSurface to have >= 1 face, got {boundedItem.FaceCount}.");
 
-            await backend.CloseDocumentAsync(saveChanges: false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
 
             // Part 2: MidSurface extraction on a Sheet Metal (.psm) tab
             await backend.CreateNewSheetMetalAsync(thicknessMm: 2.0, bendRadiusMm: 2.0, kFactor: 0.33);
@@ -243,7 +243,7 @@ public sealed class Tier5Tests
             var smSurfaces = await backend.ListConstructionSurfacesAsync();
             var midItem = Assert.Single(smSurfaces, s => s.Collection == "MidSurfaces");
             Assert.True(midItem.FaceCount >= 1, $"Expected MidSurface to have >= 1 face, got {midItem.FaceCount}.");
-            await backend.CloseDocumentAsync(saveChanges: false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
 
             // Part 3: BlueSurf multi-section smooth surface (Circle + Rectangle/Polygon)
             await backend.CreateNewPartAsync();
@@ -273,7 +273,7 @@ public sealed class Tier5Tests
             Assert.All(blueItems, b => Assert.True(b.FaceCount >= 1, $"Expected BlueSurf '{b.Name}' to have >= 1 face."));
             Assert.True(blueItems[1].FaceCount >= 3, $"Expected capped BlueSurf to have >= 3 faces (side + 2 caps), got {blueItems[1].FaceCount}.");
 
-            await backend.CloseDocumentAsync(saveChanges: false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
         }
         finally
         {
@@ -357,7 +357,7 @@ public sealed class Tier5Tests
             Assert.True(File.Exists(pdf.OutputPath));
             Assert.True(pdf.FileSizeBytes > 5000, $"Expected non-empty PDF, got {pdf.FileSizeBytes} bytes.");
 
-            await backend.CloseDocumentAsync(saveChanges: false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
         }
         finally
         {
@@ -431,7 +431,7 @@ public sealed class Tier5Tests
             var famListed = await backend.ManageAssemblyFamilyMemberAsync(AssemblyFamilyMemberAction.List);
             Assert.Equal(2, famListed.Members.Count);
 
-            await backend.CloseDocumentAsync(saveChanges: false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
 
             // 4. Create & save Alternate Position Assembly
             string altPath = Path.Combine(tmpDir, "top_altpos.asm");
@@ -449,7 +449,7 @@ public sealed class Tier5Tests
             var altAct = await backend.ManageAssemblyFamilyMemberAsync(AssemblyFamilyMemberAction.Activate, "PosOpen");
             Assert.Equal("PosOpen", altAct.ActiveMember, ignoreCase: true);
 
-            await backend.CloseDocumentAsync(saveChanges: false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
         }
         finally
         {

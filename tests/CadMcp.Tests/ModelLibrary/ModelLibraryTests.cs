@@ -99,7 +99,7 @@ public sealed class ModelLibraryTests
             }
             finally
             {
-                try { await rig.Session.CloseDocumentAsync(saveChanges: false); } catch { /* ignore cleanup errors */ }
+                try { await rig.Session.CloseDocumentAsync(saveChanges: false, forceDiscard: true); } catch { /* ignore cleanup errors */ }
             }
         }
 

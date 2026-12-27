@@ -307,7 +307,7 @@ public sealed class Tier7Issue4Tests
             Assert.DoesNotContain(deleted.Members, m => m.Name == "XL");
 
             // Open populated member and verify its geometry
-            await backend.CloseDocumentAsync(saveChanges: false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
             await backend.OpenDocumentAsync(smallPath);
             var openedSmallMass = await backend.GetMassPropertiesAsync();
             Assert.InRange(openedSmallMass.VolumeCubicMm, 29900, 30100);
@@ -451,7 +451,7 @@ public sealed class Tier7Issue4Tests
             var deleted = await backend.ManageDividedPartAsync(new DividedPartRequest(DividedPartAction.Delete, DividedPartIndex: 2));
             Assert.Equal(2, deleted.Items.Count);
 
-            await backend.CloseDocumentAsync(saveChanges: false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
             await backend.OpenDocumentAsync(halfA);
             var halfAMass = await backend.GetMassPropertiesAsync();
             Assert.InRange(halfAMass.VolumeCubicMm, 14900, 15100);
@@ -500,7 +500,7 @@ public sealed class Tier7Issue4Tests
             Assert.True(mirRes.Success);
             Assert.True(File.Exists(mirrorPath));
             Assert.True(new FileInfo(mirrorPath).Length > 10_000);
-            await backend.CloseDocumentAsync(saveChanges: false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
 
             // Source part: 50x30x20 box (30,000 mm³) with Family of Parts members Short (10mm) & Tall (40mm)
             await backend.CreateNewPartAsync();
@@ -561,7 +561,7 @@ public sealed class Tier7Issue4Tests
             var delCopy = await backend.ManageCopiedPartAsync(new ManageCopiedPartRequest(CopiedPartAction.Delete, "1"));
             Assert.True(delCopy.Success);
             Assert.Empty(await backend.ListCopiedPartsAsync());
-            await backend.CloseDocumentAsync(saveChanges: false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
 
             // Insert specific Family of Parts member ("Tall" -> 50*30*40 = 60,000 mm³) via AddCopiedPartEx (MergeIntoSingleBody: true)
             await backend.CreateNewPartAsync();
@@ -603,7 +603,7 @@ public sealed class Tier7Issue4Tests
             Assert.True(rectRes.Success);
             var rectMass = await backend.GetMassPropertiesAsync();
             Assert.InRange(rectMass.VolumeCubicMm, 179500, 180500);
-            await backend.CloseDocumentAsync(saveChanges: false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
 
             // Circular 4x whole-body pattern -> 4 * 30,000 = 120,000 mm³
             await backend.CreateNewPartAsync();
@@ -618,7 +618,7 @@ public sealed class Tier7Issue4Tests
             Assert.True(circRes.Success);
             var circMass = await backend.GetMassPropertiesAsync();
             Assert.InRange(circMass.VolumeCubicMm, 119500, 120500);
-            await backend.CloseDocumentAsync(saveChanges: false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
 
             // 1D Rectangular 2x1 whole-body pattern with non-zero PlaneOffsetMm -> 2 * 30,000 = 60,000 mm³
             await backend.CreateNewPartAsync();

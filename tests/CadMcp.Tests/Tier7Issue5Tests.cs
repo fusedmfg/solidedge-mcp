@@ -343,7 +343,7 @@ public sealed class Tier7Issue5Tests
             Assert.True(uMass.VolumeCubicMm > 10000, $"Expected U-channel lofted flange volume > 10,000 mm³, got {uMass.VolumeCubicMm}");
             var uBends = await backend.GetSheetMetalBendTableAsync();
             Assert.True(uBends.BendCount >= 2, $"Expected >= 2 bends on U-channel lofted flange, got {uBends.BendCount}");
-            await backend.CloseDocumentAsync(false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
 
             // 2. Square-to-round transition hopper + DXF export
             await backend.CreateNewSheetMetalAsync(thicknessMm: 2.0, bendRadiusMm: 2.0, kFactor: 0.33);
@@ -400,7 +400,7 @@ public sealed class Tier7Issue5Tests
             Assert.Equal(2, bends.BendCount);
 
             // Fresh tab for BreakCorner (Chamfer & Round) + DrawnCutout
-            await backend.CloseDocumentAsync(false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
             await backend.CreateNewSheetMetalAsync(thicknessMm: 2.0, bendRadiusMm: 2.0, kFactor: 0.33);
             await backend.AddSheetMetalTabAsync(100, 100, thicknessMm: 2.0);
             double volTab2 = (await backend.GetMassPropertiesAsync()).VolumeCubicMm;
@@ -434,7 +434,7 @@ public sealed class Tier7Issue5Tests
                 $"Expected drawn cutout to increase Z span by > 5 mm: {bbBeforeDc.MaxMm.Z - bbBeforeDc.MinMm.Z} -> {bbAfterDc.MaxMm.Z - bbAfterDc.MinMm.Z}");
 
             // Fresh tab for partial centered flange + DeleteSheetMetalFaces(SystemRelief)
-            await backend.CloseDocumentAsync(false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
             await backend.CreateNewSheetMetalAsync(thicknessMm: 2.0, bendRadiusMm: 2.0, kFactor: 0.33);
             await backend.AddSheetMetalTabAsync(100, 100, thicknessMm: 2.0);
             var topEdge = (await backend.QueryEdgesAsync(minLengthMm: 80.0))
@@ -486,7 +486,7 @@ public sealed class Tier7Issue5Tests
                 $"Expected BendAngle ~120° after setting IncludedAngle=60°, got {bt2.Bends[0].BendAngleDeg}° (Included={bt2.Bends[0].IncludedAngleDeg}°)");
 
             // Fresh 90° bend for MatchFlangeFace
-            await backend.CloseDocumentAsync(false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
             await backend.CreateNewSheetMetalAsync(thicknessMm: 2.0, bendRadiusMm: 2.0, kFactor: 0.33);
             await backend.AddSheetMetalTabAsync(100, 100, thicknessMm: 2.0);
             await backend.AddSheetMetalBendAsync(new SheetMetalBendRequest(new Point2D(0, -50), new Point2D(0, 50), 90.0, BendRadiusMm: 3.0));
@@ -504,7 +504,7 @@ public sealed class Tier7Issue5Tests
                 $"Expected MatchFlangeFace to alter geometry/volume (vol {volBeforeMatch}->{volAfterMatch}, X=[{bbBeforeMatch.MinMm.X}..{bbBeforeMatch.MaxMm.X}]->[{bbAfterMatch.MinMm.X}..{bbAfterMatch.MaxMm.X}]).");
 
             // Fresh multi-edge flange for BendBulgeRelief (U-shaped on outer cylindrical bend face)
-            await backend.CloseDocumentAsync(false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
             await backend.CreateNewSheetMetalAsync(thicknessMm: 2.0, bendRadiusMm: 2.0, kFactor: 0.33);
             await backend.AddSheetMetalTabAsync(100, 100, thicknessMm: 2.0);
             var topEdge = (await backend.QueryEdgesAsync(minLengthMm: 80.0))

@@ -343,7 +343,7 @@ public sealed class BeginnerTutorialTests
             await backend.SetCameraViewAsync(CameraPreset.Isometric);
             var expShot = await backend.CaptureViewportAsync(renderExpPath, width: 1280, height: 720);
             Assert.True(File.Exists(renderExpPath) && expShot.FileSizeBytes > 8000);
-            await backend.CloseDocumentAsync(false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
 
             // 10. Synchronous +40mm gable height edit (Page 24 of Siemens PDF)
             await backend.OpenDocumentAsync(sidePath);
@@ -359,7 +359,7 @@ public sealed class BeginnerTutorialTests
             Assert.True(liftRes.Success);
             var afterSync = await backend.GetBoundingBoxAsync();
             Assert.InRange(afterSync.MaxMm.Z - beforeSync.MaxMm.Z, 39.0, 41.0);
-            await backend.CloseDocumentAsync(false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
         }
         finally
         {

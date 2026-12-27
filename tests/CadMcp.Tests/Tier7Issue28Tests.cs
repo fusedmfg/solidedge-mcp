@@ -337,7 +337,7 @@ public sealed class Tier7Issue28Tests
             Assert.Equal(1, csList.Sketches[0].BlockOccurrenceCount);
             var csDel = await backend.ManageComponentSketchAsync(new ComponentSketchRequest(ComponentSketchAction.Delete, NameOrIndex: "1"));
             Assert.Equal(0, csDel.Count);
-            await backend.CloseDocumentAsync(false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
 
             // 2. SheetMetalDocument: SketchBlock + ComponentSketch
             await backend.CreateNewSheetMetalAsync(thicknessMm: 2.0, bendRadiusMm: 2.0, kFactor: 0.33);

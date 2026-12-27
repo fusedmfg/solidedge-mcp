@@ -57,7 +57,7 @@ internal static class LiveTestCleanup
                 var open = await backend.ListOpenDocumentsAsync();
                 if (open.Count == 0)
                     break;
-                await backend.CloseDocumentAsync(saveChanges: false);
+                await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
             }
         }
         catch

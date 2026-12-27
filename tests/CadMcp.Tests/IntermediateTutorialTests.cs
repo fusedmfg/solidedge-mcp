@@ -754,7 +754,7 @@ public sealed class IntermediateTutorialTests
             Assert.True(explodeRes.Success, $"AutoExplode failed: {explodeRes.Message}");
             var cfgRes = await backend.ManageAssemblyConfigurationAsync(AssemblyConfigAction.Add, "EXPLODED");
             Assert.Contains("EXPLODED", cfgRes.Configurations, StringComparer.OrdinalIgnoreCase);
-            await backend.CloseDocumentAsync(false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
 
             // Step 7: 2D Production Drawing (.dft -> .pdf) with Parts List (BOM) & Auto-Balloons
             await backend.CreateNewDraftAsync();

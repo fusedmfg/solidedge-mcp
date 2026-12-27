@@ -252,7 +252,7 @@ public sealed class Issues58To60Tests
             Assert.InRange(bbox.GetProperty("SizeYMm").GetDouble(), 9.5, 10.5);
             Assert.InRange(bbox.GetProperty("SizeZMm").GetDouble(), 9.5, 10.5);
 
-            await backend.CloseDocumentAsync(saveChanges: false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
 
             // 2. Explicit 2x scale across both shells -> 80x20x20 mm, 16000 mm³
             var res2 = await backend.ImportMeshAsync(new ImportMeshRequest(stlPath, ScaleX: 2.0, ScaleY: 2.0, ScaleZ: 2.0, ImportUnits: "mm"));
@@ -459,7 +459,7 @@ public sealed class Issues58To60Tests
             Assert.Equal(3, sketchesAfterExt.Count);
             Assert.False(sketchesAfterExt[0].Visible);
 
-            await backend.CloseDocumentAsync(saveChanges: false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
 
             // 5. Fresh part: create 2 standalone SMOOTH SPLINE sketches and loft across them (tests BSplineCurves2d.GetNode live)
             await backend.CreateNewPartAsync();
