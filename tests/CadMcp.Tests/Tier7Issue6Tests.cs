@@ -412,7 +412,7 @@ public sealed class Tier7Issue6Tests
 
             // ResizeBends must reject Part documents
             await Assert.ThrowsAsync<InvalidOperationException>(() => backend.ResizeBendsAsync(new ResizeBendsRequest([1], 5.0)));
-            await backend.CloseDocumentAsync(false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
 
             // 2. DeleteRegion on a cylindrical boss
             await backend.CreateNewPartAsync();
@@ -520,7 +520,7 @@ public sealed class Tier7Issue6Tests
             Assert.True(mbRes.Success);
             double volAfterMb = (await backend.GetMassPropertiesAsync()).VolumeCubicMm;
             Assert.True(volAfterMb > volPlate + 2000.0, $"Expected MountingBoss volume gain > 2000 mm³: {volPlate} -> {volAfterMb}");
-            await backend.CloseDocumentAsync(false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
 
             // 2a. Vent ThroughAll (Circle + 2 cross ribs + circular spar)
             await backend.CreateNewPartAsync();
@@ -545,7 +545,7 @@ public sealed class Tier7Issue6Tests
             Assert.True(ventThroughRes.Success);
             double volAfterVentThrough = (await backend.GetMassPropertiesAsync()).VolumeCubicMm;
             Assert.True(volAfterVentThrough < volVentPlate - 4000.0, $"Expected Vent ThroughAll volume drop: {volVentPlate} -> {volAfterVentThrough}");
-            await backend.CloseDocumentAsync(false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
 
             // 2b. Vent Finite (boundary only on thicker plate)
             await backend.CreateNewPartAsync();
@@ -561,7 +561,7 @@ public sealed class Tier7Issue6Tests
             Assert.True(ventFinRes.Success);
             double volAfterVentFin = (await backend.GetMassPropertiesAsync()).VolumeCubicMm;
             Assert.True(volAfterVentFin < volVentFinPlate - 4000.0, $"Expected Vent Finite volume drop: {volVentFinPlate} -> {volAfterVentFin}");
-            await backend.CloseDocumentAsync(false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
 
             // 3a. Lip on shelled box
             await backend.CreateNewPartAsync();
@@ -585,7 +585,7 @@ public sealed class Tier7Issue6Tests
             Assert.True(lipRes.Success);
             double volAfterLip = (await backend.GetMassPropertiesAsync()).VolumeCubicMm;
             Assert.True(volAfterLip > volShell + 1000.0, $"Expected Lip volume increase: {volShell} -> {volAfterLip}");
-            await backend.CloseDocumentAsync(false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
 
             // 3b. Groove on a fresh shelled box
             await backend.CreateNewPartAsync();
@@ -608,7 +608,7 @@ public sealed class Tier7Issue6Tests
             Assert.True(grooveRes.Success);
             double volAfterGroove = (await backend.GetMassPropertiesAsync()).VolumeCubicMm;
             Assert.True(volAfterGroove < volShellG - 500.0, $"Expected Groove volume reduction: {volShellG} -> {volAfterGroove}");
-            await backend.CloseDocumentAsync(false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
 
             // 4. Emboss (target plate + cylindrical punch tool body)
             await backend.CreateNewPartAsync();
@@ -657,7 +657,7 @@ public sealed class Tier7Issue6Tests
             Assert.True(encCyl.Success);
             var bodies = await backend.ListBodiesAsync();
             Assert.True(bodies.Count >= 3);
-            await backend.CloseDocumentAsync(false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
 
             // 2. PartingSplit on horizontal cylinder split along TopXY (3 faces -> 4 faces)
             await backend.CreateNewPartAsync();

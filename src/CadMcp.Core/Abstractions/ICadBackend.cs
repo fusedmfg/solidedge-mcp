@@ -20,7 +20,8 @@ public interface ICadBackend : IAsyncDisposable
     Task<DocumentInfo> OpenDocumentAsync(string filePath, CancellationToken ct = default);
     Task<DocumentInfo> SelectDocumentAsync(string documentNameOrPath, CancellationToken ct = default);
     Task<OperationResult> SaveDocumentAsync(string? filePath = null, CancellationToken ct = default);
-    Task<OperationResult> CloseDocumentAsync(bool saveChanges = false, CancellationToken ct = default);
+    Task<CloseDocumentResult> CloseDocumentAsync(bool saveChanges = false, CancellationToken ct = default);
+    Task<CloseDocumentResult> CloseDocumentAsync(bool saveChanges, bool forceDiscard, CancellationToken ct = default);
     Task<IReadOnlyList<DocumentInfo>> ListOpenDocumentsAsync(CancellationToken ct = default);
 
     // Variables & Expressions

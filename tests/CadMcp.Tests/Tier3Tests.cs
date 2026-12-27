@@ -302,7 +302,7 @@ public sealed class Tier3Tests
             Assert.True(volAfterThicken > volBefore, $"Expected thickening revolved surface to increase solid volume ({volBefore} -> {volAfterThicken}).");
 
             // 3. Delete a hole feature's faces on a fresh solid body (healed -> restores full solid box volume & 6 faces)
-            await backend.CloseDocumentAsync(saveChanges: false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
             await backend.CreateNewPartAsync();
             await backend.ExtrudeBoxAsync(new ExtrudeBoxRequest(30, 30, 20));
             var holeRes = await backend.CreateHoleAsync(new HoleRequest(0, 0, 8, 20, ThroughAll: true));
@@ -360,7 +360,7 @@ public sealed class Tier3Tests
             Assert.True(facesAfterLouver > facesBeforeLouver, $"Expected louver to add formed faces ({facesBeforeLouver} -> {facesAfterLouver}).");
 
             // 4. Fresh bent sheet metal part for clean Unbend -> Rebend verification
-            await backend.CloseDocumentAsync(saveChanges: false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
             await backend.CreateNewSheetMetalAsync(thicknessMm: 1.5, bendRadiusMm: 1.5, kFactor: 0.33);
             await backend.AddSheetMetalTabAsync(120, 80, 1.5);
 

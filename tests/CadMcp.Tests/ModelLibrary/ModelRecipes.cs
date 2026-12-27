@@ -337,7 +337,7 @@ public static class ModelRecipes
                 await rig.MultiDoc.AddOccurrenceAsync(Path.Combine(outDir, "01_iso_spur_gear.par"), -30, 0, 10, ct);
                 await rig.MultiDoc.AddMateAsync("03_gear_reduction_plate", "01_iso_spur_gear", "Planar", 1, 1, false, ct);
                 await rig.MultiDoc.AddMateAsync("03_gear_reduction_plate", "01_iso_spur_gear", "Planar", 2, 2, false, ct);
-                await rig.Session.CloseDocumentAsync(saveChanges: false, ct);
+                await rig.Session.CloseDocumentAsync(saveChanges: false, forceDiscard: true, ct: ct);
 
                 await rig.MultiDoc.NewDraftAsync(ct: ct);
                 await rig.MultiDoc.AddDrawingViewsAsync(Path.Combine(outDir, "01_iso_spur_gear.par"), 1.0, true, ct: ct);

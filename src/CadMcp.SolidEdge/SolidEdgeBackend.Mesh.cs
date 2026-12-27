@@ -326,8 +326,17 @@ public sealed partial class SolidEdgeBackend
             {
                 if (doc is not null)
                 {
-                    try { UntrackOwnedDocument((object)doc); } catch { /* rollback */ }
-                    try { doc.Close(false); } catch { /* rollback */ }
+                    try
+                    {
+                        string docKey = GetDocumentIdentityKey((object)doc);
+                        doc.Close(false);
+                        _pendingNewBodyDocs.Remove(docKey);
+                        UntrackOwnedDocument((object)doc, docKey);
+                    }
+                    catch (Exception closeEx)
+                    {
+                        _logger.LogWarning(closeEx, "Could not close temporary imported mesh document during rollback.");
+                    }
                 }
                 throw;
             }

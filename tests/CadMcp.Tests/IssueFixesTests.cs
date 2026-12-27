@@ -618,7 +618,7 @@ public sealed class IssueFixesTests
             Assert.InRange(bbA.SizeXMm, 29.5, 30.5);
 
             // 4. Session A closes its owned Part — must NOT close Session B's Assembly!
-            var closeA = await sessionA.CloseDocumentAsync(saveChanges: false);
+            var closeA = await sessionA.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
             Assert.True(closeA.Success, closeA.Message);
             Assert.Contains(partA.Name, closeA.Message);
 
@@ -1223,7 +1223,7 @@ public sealed class IssueFixesTests
             string stepPath = Path.Combine(tmpDir, "GearBox_47.step");
             var exp = await backend.ExportAsync(stepPath, CadExportFormat.Step);
             Assert.True(exp.FileSizeBytes > 0);
-            await backend.CloseDocumentAsync(false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
 
             // Issue #47: cad_open_document on .step must succeed cleanly instead of throwing COMException
             var opened = await backend.OpenDocumentAsync(stepPath);

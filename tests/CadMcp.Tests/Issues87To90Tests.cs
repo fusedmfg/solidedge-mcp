@@ -352,7 +352,7 @@ public sealed class Issues87To90Tests
         }
         finally
         {
-            await backend.CloseDocumentAsync(saveChanges: false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
         }
     }
 
@@ -412,7 +412,7 @@ public sealed class Issues87To90Tests
         }
         finally
         {
-            await backend.CloseDocumentAsync(saveChanges: false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
         }
     }
 
@@ -463,7 +463,7 @@ public sealed class Issues87To90Tests
         }
         finally
         {
-            await backend.CloseDocumentAsync(saveChanges: false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
         }
     }
 
@@ -521,7 +521,7 @@ public sealed class Issues87To90Tests
             }
             finally
             {
-                await backend.CloseDocumentAsync(saveChanges: false);
+                await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
             }
 
             // 2. Non-planar body (revolved full sphere): zero planar faces -> fail fast with no leftover file
@@ -547,7 +547,7 @@ public sealed class Issues87To90Tests
             }
             finally
             {
-                await backend.CloseDocumentAsync(saveChanges: false);
+                await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
             }
         }
         finally

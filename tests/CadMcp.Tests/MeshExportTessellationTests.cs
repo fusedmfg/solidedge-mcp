@@ -336,7 +336,7 @@ public sealed class MeshExportTessellationTests
             Assert.True(errPct <= 0.20, $"Expected split halves volume sum ({sumVol:F2}) within 0.20% of full ({fullVolMm3:F2}).");
 
             // Also verify STL split export path in millimeters on a fresh Ø20×20 cylinder
-            await backend.CloseDocumentAsync(false);
+            await backend.CloseDocumentAsync(saveChanges: false, forceDiscard: true);
             await backend.CreateNewPartAsync();
             await backend.ExtrudeCylinderAsync(new ExtrudeCylinderRequest(
                 DiameterMm: 20.0,

@@ -129,7 +129,7 @@ public sealed class PlaneReferenceTests
         }
         finally
         {
-            try { await rig.Session.CloseDocumentAsync(saveChanges: false); } catch { }
+            try { await rig.Session.CloseDocumentAsync(saveChanges: false, forceDiscard: true); } catch { }
         }
 
         // 2. Diagonal sweep path using RefPlanes.AddNormalToCurve
@@ -144,7 +144,7 @@ public sealed class PlaneReferenceTests
         }
         finally
         {
-            try { await rig.Session.CloseDocumentAsync(saveChanges: false); } catch { }
+            try { await rig.Session.CloseDocumentAsync(saveChanges: false, forceDiscard: true); } catch { }
         }
 
         // 3. Regression: Obround slot cutout removes ONLY interior (~1,303 mm³), NOT the entire plate!
@@ -178,7 +178,7 @@ public sealed class PlaneReferenceTests
         }
         finally
         {
-            try { await rig.Session.CloseDocumentAsync(saveChanges: false); } catch { }
+            try { await rig.Session.CloseDocumentAsync(saveChanges: false, forceDiscard: true); } catch { }
         }
 
         // 4. Regression: AddSheetMetalTabAsync applies its thicknessMm override to Material_Thickness
@@ -191,7 +191,7 @@ public sealed class PlaneReferenceTests
         }
         finally
         {
-            try { await rig.Session.CloseDocumentAsync(saveChanges: false); } catch { }
+            try { await rig.Session.CloseDocumentAsync(saveChanges: false, forceDiscard: true); } catch { }
         }
     }
 }
