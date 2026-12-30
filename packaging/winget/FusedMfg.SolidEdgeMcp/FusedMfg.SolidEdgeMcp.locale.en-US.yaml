@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
 PackageIdentifier: FusedMfg.SolidEdgeMcp
-PackageVersion: 0.1.0-preview.5
+PackageVersion: 0.1.0-preview.6
 PackageLocale: en-US
 Publisher: FusedMfg
 PublisherUrl: https://github.com/fusedmfg
@@ -25,6 +25,6 @@ Tags:
   - parasolid
   - siemens
   - solidedge
-ReleaseNotesUrl: https://github.com/fusedmfg/solidedge-mcp/releases/tag/v0.1.0-preview.5
+ReleaseNotesUrl: https://github.com/fusedmfg/solidedge-mcp/releases/tag/v0.1.0-preview.6
 ManifestType: defaultLocale
 ManifestVersion: 1.6.0

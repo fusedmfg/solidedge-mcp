@@ -34,7 +34,7 @@ For Solid Edge engineers who do not have the .NET SDK installed:
 - **Install / Upgrade via Scoop:**
   - `scoop bucket add fusedmfg https://github.com/fusedmfg/scoop-bucket`
   - `scoop install solidedge-mcp` / `scoop update solidedge-mcp`
-- **Install / Upgrade via WinGet (`FusedMfg.SolidEdgeMcp`, [PR #513227](https://github.com/microsoft/winget-pkgs/pull/513227)):**
+- **Install / Upgrade via WinGet (`FusedMfg.SolidEdgeMcp`):**
   - `winget install FusedMfg.SolidEdgeMcp`
   - `winget upgrade FusedMfg.SolidEdgeMcp`
 - **Optional Auto-Updater:** [Velopack](https://velopack.io/) can wrap the `win-x64` publish output into a signed Windows installer with delta updates from GitHub Releases if silent background updates are desired.

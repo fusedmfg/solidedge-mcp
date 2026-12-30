@@ -9,6 +9,7 @@
 [![CI](https://github.com/fusedmfg/solidedge-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/fusedmfg/solidedge-mcp/actions/workflows/ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/fusedmfg/solidedge-mcp?include_prereleases&label=Release)](https://github.com/fusedmfg/solidedge-mcp/releases)
 [![NuGet](https://img.shields.io/nuget/vpre/FusedMfg.SolidEdgeMcp?label=NuGet)](https://www.nuget.org/packages/FusedMfg.SolidEdgeMcp)
+[![WinGet](https://img.shields.io/badge/WinGet-FusedMfg.SolidEdgeMcp-0078D4.svg)](#option-b-winget-zero-net-sdk-required)
 [![Official MCP Registry](https://img.shields.io/badge/MCP%20Registry-Official-10b981.svg)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.fusedmfg/solidedge-mcp)
 [![Downloads](https://img.shields.io/github/downloads/fusedmfg/solidedge-mcp/total?label=Downloads)](https://github.com/fusedmfg/solidedge-mcp/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -21,7 +22,7 @@
 
 Instead of generating fragile STL meshes or hallucinated macros, your AI assistant builds **native parametric Siemens Parasolid B-rep parts, multi-rail freeform surfaces, convergent mesh/RE reconstructions, sheet metal chassis, kinematic assemblies, 3D PMI/MBD annotations, and 2D engineering drawings**—verifying feature health, geometry, mass properties, collisions, and viewport renders at every step.
 
-> **30-Second Quick Install (Windows x64 + Solid Edge 2026):** Run `dotnet tool install -g FusedMfg.SolidEdgeMcp --prerelease` (via [NuGet.org](https://www.nuget.org/packages/FusedMfg.SolidEdgeMcp), zero SmartScreen prompt) or install via **[Scoop](#option-b-scoop)** / **[Windows Installer (.exe)](https://github.com/fusedmfg/solidedge-mcp/releases/latest)** (with SHA-256 & SLSA provenance), then run `solidedge-mcp configure claude` (or `cursor` / `vscode` / `windsurf` / `codex`). See [docs/AI-CLIENT-SETUP.md](docs/AI-CLIENT-SETUP.md).
+> **30-Second Quick Install (Windows x64 + Solid Edge 2026):** Run `dotnet tool install -g FusedMfg.SolidEdgeMcp --prerelease` (via [NuGet.org](https://www.nuget.org/packages/FusedMfg.SolidEdgeMcp), zero SmartScreen prompt) or install via **[WinGet](#option-b-winget-zero-net-sdk-required)** (`winget install FusedMfg.SolidEdgeMcp`) / **[Scoop](#option-c-scoop-zero-net-sdk-required)** / **[Windows Installer (.exe)](https://github.com/fusedmfg/solidedge-mcp/releases/latest)** (with SHA-256 & SLSA provenance), then run `solidedge-mcp configure claude` (or `cursor` / `vscode` / `windsurf` / `codex`). See [docs/AI-CLIENT-SETUP.md](docs/AI-CLIENT-SETUP.md).
 
 ---
 
@@ -69,7 +70,14 @@ solidedge-mcp configure claude   # or: cursor | vscode | windsurf | codex
 ```
 *(Update later with `dotnet tool update -g FusedMfg.SolidEdgeMcp --prerelease`.)*
 
-### Option B: Scoop *(Zero .NET SDK Required)*
+### Option B: WinGet *(Zero .NET SDK Required)*
+```powershell
+winget install FusedMfg.SolidEdgeMcp
+solidedge-mcp doctor
+```
+*(Update later with `winget upgrade FusedMfg.SolidEdgeMcp`. Reference manifests live under [`packaging/winget/FusedMfg.SolidEdgeMcp/`](packaging/winget/FusedMfg.SolidEdgeMcp/).)*
+
+### Option C: Scoop *(Zero .NET SDK Required)*
 ```powershell
 scoop bucket add fusedmfg https://github.com/fusedmfg/scoop-bucket
 scoop install solidedge-mcp
@@ -77,7 +85,7 @@ solidedge-mcp doctor
 ```
 *(Update later with `scoop update solidedge-mcp`.)*
 
-### Option C: Standalone Windows Installer (.exe) *(Zero .NET SDK Required)*
+### Option D: Standalone Windows Installer (.exe) *(Zero .NET SDK Required)*
 1. Download **`SolidEdgeMcp-Setup-<version>-win-x64.exe`** from [GitHub Releases](https://github.com/fusedmfg/solidedge-mcp/releases/latest).
 2. *(Optional — verify cryptographic SLSA build provenance & SHA-256 before running)*:
    ```powershell
@@ -87,9 +95,7 @@ solidedge-mcp doctor
 3. Run the per-user installer (no admin UAC required, adds `solidedge-mcp` to `PATH`, upgrades cleanly in-place without touching AI client configs).
 4. Run `solidedge-mcp doctor` and `solidedge-mcp configure claude` (or `cursor` / `vscode` / `windsurf` / `codex`).
 
-*(Winget package `FusedMfg.SolidEdgeMcp` is submitted to `microsoft/winget-pkgs` — [PR #513227](https://github.com/microsoft/winget-pkgs/pull/513227); manifests live under [`packaging/winget/FusedMfg.SolidEdgeMcp/`](packaging/winget/FusedMfg.SolidEdgeMcp/).)*
-
-### Option D: Build & Test from Source
+### Option E: Build & Test from Source
 *Requires **.NET 10 SDK** (cross-platform headless build/tests run on Windows & Linux; live CAD tests require **Windows 10/11 + Siemens Solid Edge 2026**).*
 ```powershell
 # Headless build & unit tests (506/506 tests, < 4 seconds)

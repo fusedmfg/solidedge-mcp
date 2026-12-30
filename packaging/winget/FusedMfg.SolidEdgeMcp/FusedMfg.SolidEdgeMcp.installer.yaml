@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
 PackageIdentifier: FusedMfg.SolidEdgeMcp
-PackageVersion: 0.1.0-preview.5
+PackageVersion: 0.1.0-preview.6
 Platform:
   - Windows.Desktop
 MinimumOSVersion: 10.0.17763.0
@@ -11,7 +11,7 @@ Commands:
   - solidedge-mcp
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/fusedmfg/solidedge-mcp/releases/download/v0.1.0-preview.5/SolidEdgeMcp-Setup-0.1.0-preview.5-win-x64.exe
-    InstallerSha256: D972085A0A2FE4DDA6578E617B435858B553EBE0FE6391FD115AA010A727ED65
+    InstallerUrl: https://github.com/fusedmfg/solidedge-mcp/releases/download/v0.1.0-preview.6/SolidEdgeMcp-Setup-0.1.0-preview.6-win-x64.exe
+    InstallerSha256: F591CC413E61940056577D9B5CFAEBC07A3141C5745BEFEBA102DAC422B1FA1C
 ManifestType: installer
 ManifestVersion: 1.6.0
